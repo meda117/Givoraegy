@@ -1,8 +1,9 @@
 'use client';
-import { useState } from 'react';
-import { FileText, Edit, Check, Sparkles } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { FileText, Check, Sparkles } from 'lucide-react';
+import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase/client';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import type { Locale } from '@/types';
 
@@ -14,24 +15,96 @@ interface PageEntry {
   contentEn: string;
 }
 
-const INITIAL_PAGES: PageEntry[] = [
-  { slug: 'about-us', nameAr: 'من نحن', nameEn: 'About Us', contentAr: 'جيفورا هي وجهتكم الأولى للهدايا الفاخرة والتجارب الرقمية المميزة.', contentEn: 'Givora is your premier luxury gift store and digital experiences platform.' },
-  { slug: 'contact-us', nameAr: 'تواصل معنا', nameEn: 'Contact Us', contentAr: 'فريق خدمة عملاء جيفورا متاح على مدار الساعة للإجابة عن استفساراتكم.', contentEn: 'The Givora concierge team is available 24/7 to assist you.' },
-  { slug: 'faq', nameAr: 'الأسئلة الشائعة', nameEn: 'FAQ', contentAr: 'هل يمكن إخفاء السعر عن المستلم؟ نعم بكل تأكيد عبر تفعيل خيار إخفاء السعر.', contentEn: 'Can I hide prices from the recipient? Yes, via the hide price toggle at checkout.' },
-  { slug: 'privacy-policy', nameAr: 'سياسة الخصوصية', nameEn: 'Privacy Policy', contentAr: 'نلتزم بحماية خصوصية بياناتكم الشخصية وبيانات مستلمي الهدايا.', contentEn: 'We are committed to protecting your personal data and gift recipient information.' },
-  { slug: 'terms-and-conditions', nameAr: 'الشروط والأحكام', nameEn: 'Terms & Conditions', contentAr: 'تخضع جميع الطلبات والخدمات المقدمة للشروط والأنظمة المعمول بها.', contentEn: 'All orders and services are subject to standard e-commerce regulations.' },
-  { slug: 'shipping-policy', nameAr: 'سياسة الشحن', nameEn: 'Shipping Policy', contentAr: 'توصيل سريع لجميع المناطق مع شحن مجاني للطلبات فوق 200 ريال.', contentEn: 'Express delivery to all regions with free shipping on orders over 200 SAR.' },
-  { slug: 'returns-policy', nameAr: 'سياسة الإرجاع', nameEn: 'Returns Policy', contentAr: 'نظراً لخصوصية الهدايا المصممة خصيصاً، الإرجاع متاح فقط للعيوب المصنعية.', contentEn: 'Due to custom craftsmanship, returns are accepted for defects only.' },
+const DEFAULT_PAGES: PageEntry[] = [
+  {
+    slug: 'about-us',
+    nameAr: 'من نحن',
+    nameEn: 'About Us',
+    contentAr: 'جيفورا هو براند هدايا مصري راقي متخصص في تصميم بوكسات الهدايا المنسقة والهدايا المحفورة والمطبوعة بأعلى درجات الفخامة والإتقان.',
+    contentEn: 'Givora is an upscale Egyptian gift brand specializing in curated luxury gift boxes and personalized gifts crafted with utmost elegance.',
+  },
+  {
+    slug: 'contact-us',
+    nameAr: 'تواصل معنا',
+    nameEn: 'Contact Us',
+    contentAr: 'فريق خدمة عملاء جيفورا متاح يومياً لمساعدتك في اختيار وتخصيص هديتك عبر الواتساب والمكالمات على الرقم 01026027582.',
+    contentEn: 'The Givora customer care team is available daily to assist with gift curation via WhatsApp and phone at +201026027582.',
+  },
+  {
+    slug: 'faq',
+    nameAr: 'الأسئلة الشائعة',
+    nameEn: 'FAQ',
+    contentAr: 'هل يمكن إخفاء الأسعار عند التوصيل للمستلم؟ نعم بكل تأكيد، نوفر خيار إخفاء السعر عند إتمام الطلب لتصل الهدية مغلفة بدون أي بيانات مالية.',
+    contentEn: 'Can I hide prices from the recipient? Absolutely, toggle the hide price option at checkout and the order arrives without pricing.',
+  },
+  {
+    slug: 'privacy-policy',
+    nameAr: 'سياسة الخصوصية',
+    nameEn: 'Privacy Policy',
+    contentAr: 'نلتزم التزاماً كاملاً بحماية خصوصية بيانات عملائنا وبيانات مستلمي الهدايا وتشفير كافة العمليات والمعلومات الشخصية.',
+    contentEn: 'We are strictly committed to safeguarding your personal data and gift recipient privacy with high security encryption.',
+  },
+  {
+    slug: 'terms-and-conditions',
+    nameAr: 'الشروط والأحكام',
+    nameEn: 'Terms & Conditions',
+    contentAr: 'تخضع جميع الطلبات والخدمات المقدمة للشروط والأنظمة التجارية المعمول بها لضمان أعلى معايير الجودة ورضا العملاء.',
+    contentEn: 'All orders and services are governed by consumer protection standards to ensure the highest quality experience.',
+  },
+  {
+    slug: 'shipping-policy',
+    nameAr: 'سياسة الشحن',
+    nameEn: 'Shipping Policy',
+    contentAr: 'نوصل لجميع محافظات مصر الـ 27 خلال 24 إلى 48 ساعة فقط، مع شحن مجاني لكافة الطلبات فوق 1000 جنيه مصري.',
+    contentEn: 'We deliver express across all 27 Egyptian governorates within 24-48 hours, with free shipping on orders over 1000 EGP.',
+  },
+  {
+    slug: 'returns-policy',
+    nameAr: 'سياسة الإرجاع',
+    nameEn: 'Returns Policy',
+    contentAr: 'نظراً لأن هدايانا مجهزة ومخصصة بالاسم والصورة حسب طلبك، يتم قبول الإرجاع والاستبدال الفوري في حالة وجود أي عيب مصنعي أو خطأ في التنفيذ.',
+    contentEn: 'Due to custom personalized craftsmanship, returns and instant replacements are guaranteed for manufacturing flaws or execution errors.',
+  },
 ];
 
 export default function AdminPagesManager() {
   const isAr = true;
   const locale: Locale = 'ar';
-  const [pages, setPages] = useState<PageEntry[]>(INITIAL_PAGES);
+  const [pages, setPages] = useState<PageEntry[]>(DEFAULT_PAGES);
   const [selectedSlug, setSelectedSlug] = useState<string>('about-us');
-  const [contentAr, setContentAr] = useState(INITIAL_PAGES[0].contentAr);
-  const [contentEn, setContentEn] = useState(INITIAL_PAGES[0].contentEn);
+  const [contentAr, setContentAr] = useState(DEFAULT_PAGES[0].contentAr);
+  const [contentEn, setContentEn] = useState(DEFAULT_PAGES[0].contentEn);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+
+  useEffect(() => {
+    async function loadPages() {
+      setIsLoading(true);
+      try {
+        const snap = await getDocs(collection(db, 'website_pages'));
+        if (!snap.empty) {
+          const map: Record<string, { contentAr: string; contentEn: string }> = {};
+          snap.forEach((d) => {
+            map[d.id] = d.data() as any;
+          });
+          const merged = DEFAULT_PAGES.map((p) => ({
+            ...p,
+            contentAr: map[p.slug]?.contentAr || p.contentAr,
+            contentEn: map[p.slug]?.contentEn || p.contentEn,
+          }));
+          setPages(merged);
+          setContentAr(merged[0].contentAr);
+          setContentEn(merged[0].contentEn);
+        }
+      } catch (err) {
+        console.warn('Error loading website pages from Firestore:', err);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+    loadPages();
+  }, []);
 
   const handleSelect = (p: PageEntry) => {
     setSelectedSlug(p.slug);
@@ -39,81 +112,113 @@ export default function AdminPagesManager() {
     setContentEn(p.contentEn);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setPages(pages.map(p => p.slug === selectedSlug ? { ...p, contentAr, contentEn } : p));
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2000);
+    setIsSaving(true);
+    try {
+      await setDoc(doc(db, 'website_pages', selectedSlug), {
+        slug: selectedSlug,
+        contentAr,
+        contentEn,
+        updatedAt: new Date().toISOString(),
+      });
+      setPages(pages.map((p) => (p.slug === selectedSlug ? { ...p, contentAr, contentEn } : p)));
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 2500);
+    } catch (err) {
+      console.error('Failed to save page content:', err);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const currentPage = pages.find(p => p.slug === selectedSlug)!;
+  const currentPage = pages.find((p) => p.slug === selectedSlug) || pages[0];
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border-color)]">
         <div>
-          <h1 className="text-2xl font-semibold text-charcoal">
+          <h1 className="text-2xl font-light text-[var(--text-main)]" style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}>
             {isAr ? 'إدارة صفحات ومحتوى الموقع (CMS)' : 'Website Pages (CMS)'}
           </h1>
-          <p className="text-sm text-gray-500 mt-1">
+          <p className="text-xs text-[var(--text-secondary)] mt-1">
             {isAr
-              ? 'تعديل محتوى الصفحات الثابتة (من نحن، السياسات، الأسئلة الشائعة) بالعربية والإنجليزية'
-              : 'Edit static legal and informational page contents in Arabic and English'}
+              ? 'تعديل وحفظ محتوى الصفحات الثابتة (من نحن، السياسات، الأسئلة الشائعة) مباشرة في فايربيز'
+              : 'Edit static legal and informational page contents persisted directly in Firestore'}
           </p>
         </div>
+        {savedSuccess && (
+          <span className="text-xs text-emerald-600 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 rounded font-medium flex items-center gap-1.5 animate-in fade-in">
+            <Check className="h-3.5 w-3.5" />
+            {isAr ? 'تم حفظ التعديلات في فايربيز بنجاح' : 'Changes saved to Firestore'}
+          </span>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
         {/* Pages Menu */}
-        <div className="bg-white p-3 rounded-sm border border-gray-100 space-y-1">
+        <div className="bg-[var(--card-bg)] p-3 rounded-sm border border-[var(--border-color)] space-y-1">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] px-3 py-2">
+            {isAr ? 'قائمة الصفحات' : 'Pages List'}
+          </p>
           {pages.map((p) => (
             <button
               key={p.slug}
+              type="button"
               onClick={() => handleSelect(p)}
-              className={`w-full text-start px-3 py-2.5 rounded-sm text-sm font-medium transition-colors flex items-center justify-between ${
-                selectedSlug === p.slug ? 'bg-charcoal text-white' : 'text-charcoal/70 hover:bg-gray-50'
+              className={`w-full text-start px-3 py-2.5 rounded-sm text-xs font-medium transition-colors flex items-center justify-between ${
+                selectedSlug === p.slug
+                  ? 'bg-black text-white dark:bg-white dark:text-black font-semibold'
+                  : 'text-[var(--text-main)] hover:bg-[var(--bg-secondary)]'
               }`}
             >
-              <span>{p.nameAr}</span>
-              <span className="text-[10px] opacity-60 font-sans" dir="ltr">{p.slug}</span>
+              <span>{isAr ? p.nameAr : p.nameEn}</span>
+              <FileText className="h-3.5 w-3.5 opacity-60" />
             </button>
           ))}
         </div>
 
-        {/* Editor */}
-        <div className="md:col-span-3 bg-white p-6 rounded-sm border border-gray-100">
-          <form onSubmit={handleSave} className="space-y-4">
-            <div className="flex items-center justify-between border-b pb-3">
-              <h2 className="text-base font-semibold text-charcoal">
-                {isAr ? `تعديل صفحة: ${currentPage.nameAr}` : `Editing: ${currentPage.nameEn}`}
+        {/* Editor Form */}
+        <div className="md:col-span-3 bg-[var(--card-bg)] p-6 rounded-sm border border-[var(--border-color)]">
+          <div className="flex items-center justify-between pb-4 mb-5 border-b border-[var(--border-color)]">
+            <div>
+              <h2 className="text-base font-semibold text-[var(--text-main)]">
+                {isAr ? currentPage.nameAr : currentPage.nameEn}
               </h2>
-              {savedSuccess && (
-                <span className="text-xs text-green-600 bg-green-50 px-2.5 py-1 rounded font-medium flex items-center gap-1">
-                  <Check className="h-3 w-3" /> {isAr ? 'تم الحفظ' : 'Saved'}
-                </span>
-              )}
+              <span className="text-xs font-mono text-[var(--text-secondary)]">/{selectedSlug}</span>
             </div>
+          </div>
 
-            <Textarea
-              label={isAr ? 'المحتوى (بالعربية)' : 'Content (Arabic)'}
-              value={contentAr}
-              onChange={(e) => setContentAr(e.target.value)}
-              rows={6}
-              required
-            />
+          {isLoading ? (
+            <div className="py-20 flex justify-center items-center">
+              <div className="w-8 h-8 border-2 border-black dark:border-white border-t-transparent animate-spin rounded-full" />
+            </div>
+          ) : (
+            <form onSubmit={handleSave} className="space-y-5">
+              <Textarea
+                label={isAr ? 'محتوى الصفحة (بالعربية)' : 'Content (Arabic)'}
+                value={contentAr}
+                onChange={(e) => setContentAr(e.target.value)}
+                rows={6}
+                required
+              />
 
-            <Textarea
-              label={isAr ? 'المحتوى (بالإنجليزية)' : 'Content (English)'}
-              value={contentEn}
-              onChange={(e) => setContentEn(e.target.value)}
-              rows={6}
-              dir="ltr"
-            />
+              <Textarea
+                label={isAr ? 'محتوى الصفحة (بالإنجليزية)' : 'Content (English)'}
+                value={contentEn}
+                onChange={(e) => setContentEn(e.target.value)}
+                rows={6}
+                dir="ltr"
+                required
+              />
 
-            <Button type="submit">
-              {isAr ? 'حفظ تعديلات الصفحة' : 'Save Page'}
-            </Button>
-          </form>
+              <div className="pt-2">
+                <Button type="submit" isLoading={isSaving} leftIcon={<Check className="h-4 w-4" />}>
+                  {isAr ? 'حفظ التعديلات في فايربيز' : 'Save Changes'}
+                </Button>
+              </div>
+            </form>
+          )}
         </div>
       </div>
     </div>

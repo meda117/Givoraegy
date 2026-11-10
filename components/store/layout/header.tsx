@@ -1,17 +1,24 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Search, ShoppingBag, Heart, User, Menu, X, Globe } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { GivoraLogo } from '@/components/shared/givora-logo';
 import { ThemeSwitcher } from '@/components/shared/theme-switcher';
+import { useCartStore } from '@/lib/store/cart';
 import { cn } from '@/lib/utils';
 
 export function StoreHeader() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const pathname = usePathname();
   const t = useTranslations('nav');
+  const itemCount = useCartStore((state) => state.getItemCount());
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   // Detect current locale from pathname
   const locale = pathname.startsWith('/en') ? 'en' : 'ar';
@@ -109,9 +116,11 @@ export function StoreHeader() {
               aria-label={t('cart')}
             >
               <ShoppingBag className="h-4 w-4" />
-              <span className="absolute -top-0.5 -end-0.5 h-4 w-4 rounded-full bg-black text-white dark:bg-white dark:text-black text-[10px] font-bold flex items-center justify-center">
-                0
-              </span>
+              {mounted && itemCount > 0 && (
+                <span className="absolute -top-0.5 -end-0.5 h-4 w-4 rounded-full bg-black text-white dark:bg-white dark:text-black text-[10px] font-bold flex items-center justify-center animate-in zoom-in-75 duration-200">
+                  {itemCount > 99 ? '99+' : itemCount}
+                </span>
+              )}
             </Link>
           </div>
         </div>

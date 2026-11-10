@@ -11,7 +11,7 @@ const SUBCATEGORIES = [
   { id: 'chocolates', name: { ar: 'شوكولاتة مخصصة', en: 'Custom Chocolates' } },
 ];
 
-const MOCK_PRODUCTS: Product[] = [
+const DEFAULT_TRENDING_GIFTS: Product[] = [
   {
     id: '2',
     slug: { ar: 'personalized-name-necklace', en: 'personalized-name-necklace', translationStatus: 'auto' },
@@ -63,7 +63,7 @@ export default async function TrendingGiftsPage({ params }: Props) {
       }
       mainCategory="trending-gifts"
       subcategories={SUBCATEGORIES}
-      products={MOCK_PRODUCTS}
+      products={DEFAULT_TRENDING_GIFTS}
       locale={locale as 'ar' | 'en'}
     />
   );

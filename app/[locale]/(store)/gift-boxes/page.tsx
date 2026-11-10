@@ -10,7 +10,7 @@ const SUBCATEGORIES = [
   { id: 'custom', name: { ar: 'بوكسات مخصصة', en: 'Customized Gift Boxes' } },
 ];
 
-const MOCK_PRODUCTS: Product[] = [
+const DEFAULT_GIFT_BOXES: Product[] = [
   {
     id: '1',
     slug: { ar: 'luxury-rose-box', en: 'luxury-rose-box', translationStatus: 'auto' },
@@ -95,7 +95,7 @@ export default async function GiftBoxesPage({ params }: Props) {
       }
       mainCategory="gift-boxes"
       subcategories={SUBCATEGORIES}
-      products={MOCK_PRODUCTS}
+      products={DEFAULT_GIFT_BOXES}
       locale={locale as 'ar' | 'en'}
     />
   );

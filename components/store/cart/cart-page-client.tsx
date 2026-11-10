@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Trash2, Plus, Minus, ArrowRight, ShoppingBag, Tag, Package, Image as ImageIcon, Type, Sparkles } from 'lucide-react';
@@ -8,44 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { EmptyState } from '@/components/ui/empty-state';
 import { formatPrice } from '@/lib/utils';
+import { useCartStore } from '@/lib/store/cart';
 import type { Locale, CartItem } from '@/types';
-
-// Mock cart items showcasing diverse product types & customization snapshots
-const INITIAL_CART_ITEMS: CartItem[] = [
-  {
-    id: 'line-1',
-    productId: '1',
-    productName: { ar: 'بوكس الملكة الفاخر', en: 'Royal Queen Gift Box', translationStatus: 'auto' },
-    productSlug: { ar: 'royal-queen-gift-box', en: 'royal-queen-gift-box', translationStatus: 'auto' },
-    productType: 'gift_box',
-    unitPrice: 1250,
-    customizationPrice: 0,
-    quantity: 1,
-    productImage: 'https://images.unsplash.com/photo-1549465220-1a8b9238cd48?w=500&auto=format&fit=crop&q=80',
-    customizationSnapshot: {
-      productType: 'gift_box',
-      specialInstructions: 'تغليف شريط ساتان أسود فخم',
-    },
-  },
-  {
-    id: 'line-2',
-    productId: '2',
-    productName: { ar: 'سلسلة اسم فضة إيطالي عيار 925 بحفر ليزر', en: 'Italian 925 Silver Engraved Name Necklace', translationStatus: 'auto' },
-    productSlug: { ar: 'engraved-silver-necklace', en: 'engraved-silver-necklace', translationStatus: 'auto' },
-    productType: 'engraved',
-    unitPrice: 480,
-    customizationPrice: 50,
-    quantity: 1,
-    productImage: 'https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?w=500&auto=format&fit=crop&q=80',
-    customizationSnapshot: {
-      productType: 'engraved',
-      nameToEngrave: 'مريم & أحمد',
-      engravingDate: '2026-11-20',
-      fontStyle: 'ديواني فاخر',
-      position: 'الواجهة الأمامية',
-    },
-  },
-];
 
 interface CartPageClientProps {
   locale: Locale;
@@ -54,32 +18,60 @@ interface CartPageClientProps {
 export function CartPageClient({ locale }: CartPageClientProps) {
   const isAr = locale === 'ar';
   const t = useTranslations('cart');
-  const [items, setItems] = useState<CartItem[]>(INITIAL_CART_ITEMS);
-  const [coupon, setCoupon] = useState('');
-  const [couponApplied, setCouponApplied] = useState(false);
-  const [giftMessage, setGiftMessage] = useState('');
-  const [hidePrice, setHidePrice] = useState(false);
+  const [mounted, setMounted] = useState(false);
 
-  const updateQty = (id: string, delta: number) => {
-    setItems(prev => prev.map(item =>
-      item.id === id
-        ? { ...item, quantity: Math.max(1, item.quantity + delta) }
-        : item
-    ));
-  };
+  const items = useCartStore((s) => s.items);
+  const updateQty = useCartStore((s) => s.updateQuantity);
+  const removeItem = useCartStore((s) => s.removeItem);
+  const giftMessage = useCartStore((s) => s.giftMessage);
+  const setGiftMessage = useCartStore((s) => s.setGiftMessage);
+  const hidePrice = useCartStore((s) => s.hidePrice);
+  const setHidePrice = useCartStore((s) => s.setHidePrice);
+  const couponCode = useCartStore((s) => s.couponCode);
+  const discountAmount = useCartStore((s) => s.discountAmount);
+  const applyCouponStore = useCartStore((s) => s.applyCoupon);
+  const removeCouponStore = useCartStore((s) => s.removeCoupon);
 
-  const removeItem = (id: string) => {
-    setItems(prev => prev.filter(item => item.id !== id));
-  };
+  const [couponInput, setCouponInput] = useState('');
+  const [couponError, setCouponError] = useState('');
+  const [couponSuccess, setCouponSuccess] = useState('');
 
-  const subtotal = items.reduce((acc, item) =>
-    acc + (item.unitPrice + item.customizationPrice) * item.quantity, 0
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const subtotal = items.reduce(
+    (acc, item) => acc + ((item.unitPrice || 0) + (item.customizationPrice || 0)) * item.quantity,
+    0
   );
   const freeShippingThreshold = 1000;
   const isFreeShipping = subtotal >= freeShippingThreshold;
   const shipping = isFreeShipping ? 0 : 50;
-  const discount = couponApplied ? Math.round(subtotal * 0.1) : 0;
-  const total = subtotal + shipping - discount;
+  const discount = discountAmount || 0;
+  const total = Math.max(0, subtotal + shipping - discount);
+
+  const handleApplyCoupon = () => {
+    setCouponError('');
+    setCouponSuccess('');
+    const code = couponInput.trim().toUpperCase();
+    if (!code) return;
+
+    if (code === 'GIVORA10' || code === 'WELCOME10') {
+      const calcDiscount = Math.round(subtotal * 0.1);
+      applyCouponStore(code, calcDiscount);
+      setCouponSuccess(isAr ? 'تم تطبيق كود الخصم 10% بنجاح' : '10% discount applied successfully');
+    } else {
+      setCouponError(isAr ? 'كود الخصم غير صحيح أو منتهي الصلاحية' : 'Invalid or expired coupon code');
+    }
+  };
+
+  if (!mounted) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-20 flex justify-center items-center">
+        <div className="w-8 h-8 border-2 border-black dark:border-white border-t-transparent animate-spin rounded-full" />
+      </div>
+    );
+  }
 
   if (items.length === 0) {
     return (
@@ -295,28 +287,48 @@ export function CartPageClient({ locale }: CartPageClientProps) {
             </h2>
 
             {/* Coupon Code Input */}
-            <div className="flex gap-2">
-              <div className="flex-1">
-                <Input
-                  placeholder={isAr ? 'كود الخصم' : 'Discount code'}
-                  value={coupon}
-                  onChange={(e) => setCoupon(e.target.value)}
-                  leftElement={<Tag className="h-4 w-4" />}
-                />
+            <div className="space-y-1.5">
+              <div className="flex gap-2">
+                <div className="flex-1">
+                  <Input
+                    placeholder={isAr ? 'كود الخصم (مثال: GIVORA10)' : 'Discount code (e.g. GIVORA10)'}
+                    value={couponInput}
+                    onChange={(e) => setCouponInput(e.target.value)}
+                    leftElement={<Tag className="h-4 w-4" />}
+                  />
+                </div>
+                <Button
+                  variant="outline"
+                  type="button"
+                  onClick={handleApplyCoupon}
+                >
+                  {isAr ? 'تطبيق' : 'Apply'}
+                </Button>
               </div>
-              <Button
-                variant="outline"
-                onClick={() => { if (coupon.trim()) setCouponApplied(true); }}
-              >
-                {isAr ? 'تطبيق' : 'Apply'}
-              </Button>
-            </div>
 
-            {couponApplied && (
-              <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-                {isAr ? 'تم تطبيق خصم 10% بنجاح' : '10% discount applied'}
-              </p>
-            )}
+              {couponSuccess && (
+                <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                  {couponSuccess}
+                </p>
+              )}
+              {couponError && (
+                <p className="text-xs text-red-600 dark:text-red-400 font-medium">
+                  {couponError}
+                </p>
+              )}
+              {couponCode && !couponSuccess && (
+                <div className="flex items-center justify-between text-xs text-emerald-600">
+                  <span>{isAr ? `كود مفعّل: ${couponCode}` : `Active code: ${couponCode}`}</span>
+                  <button
+                    type="button"
+                    onClick={removeCouponStore}
+                    className="underline text-[var(--text-secondary)] hover:text-red-500"
+                  >
+                    {isAr ? 'إلغاء' : 'Remove'}
+                  </button>
+                </div>
+              )}
+            </div>
 
             {/* Price Breakdown */}
             <div className="space-y-2.5 pt-2 border-t border-[var(--border-color)] text-sm">

@@ -71,7 +71,6 @@ const NAV_GROUPS: NavGroup[] = [
         icon: ShoppingCart,
         label: { ar: 'الطلبات والمبيعات', en: 'Orders' },
         href: '/admin/orders',
-        badge: '4',
       },
       {
         id: 'customers',

@@ -22,6 +22,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { useCartStore } from '@/lib/store/cart';
+import { useWishlistStore } from '@/lib/store/wishlist';
 import { cn, formatPrice, calculateDiscount, t } from '@/lib/utils';
 import type { Locale, Product, OrderCustomizationSnapshot } from '@/types';
 
@@ -33,7 +35,8 @@ interface ProductDetailProps {
 export function ProductDetailClient({ product, locale }: ProductDetailProps) {
   const isAr = locale === 'ar';
   const [quantity, setQuantity] = useState(1);
-  const [isWishlisted, setIsWishlisted] = useState(false);
+  const isWishlisted = useWishlistStore((state) => state.isInWishlist(product.id));
+  const toggleWishlist = useWishlistStore((state) => state.toggleWishlist);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [activeTab, setActiveTab] = useState<'details' | 'contents' | 'shipping'>('details');
   const [addedToCart, setAddedToCart] = useState(false);
@@ -119,7 +122,19 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
       selectedAttributes: Object.keys(selectedAttributes).length > 0 ? selectedAttributes : undefined,
     };
 
-    // Dispatch or store in cart state
+    useCartStore.getState().addItem({
+      id: `cart_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      productId: product.id,
+      productName: product.name,
+      productSlug: product.slug,
+      productImage: product.images?.[0]?.url,
+      productType: product.type,
+      unitPrice: basePriceToUse,
+      customizationPrice: customizationFee,
+      quantity: quantity,
+      customizationSnapshot: snapshot,
+    });
+
     setAddedToCart(true);
     setTimeout(() => setAddedToCart(false), 2500);
   };
@@ -408,7 +423,7 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
               {/* Wishlist Icon */}
               <button
                 type="button"
-                onClick={() => setIsWishlisted(!isWishlisted)}
+                onClick={() => toggleWishlist(product.id)}
                 className="w-11 h-11 rounded-sm border border-neutral-200 dark:border-neutral-700 flex items-center justify-center hover:border-black dark:hover:border-white transition-colors"
                 aria-label="Wishlist"
               >

@@ -1,50 +1,20 @@
 'use client';
-import { useState } from 'react';
-import { Plus, Trash2, Edit, Sparkles, CheckSquare, AlignLeft, Type, Calendar, Image as ImageIcon } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Plus, Trash2, Sparkles } from 'lucide-react';
+import { collection, getDocs, doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { EmptyState } from '@/components/ui/empty-state';
 import type { Locale, CustomFieldType, CustomizationField } from '@/types';
-
-const INITIAL_FIELDS: CustomizationField[] = [
-  {
-    id: 'f1',
-    type: 'text',
-    label: { ar: 'الاسم المراد حفره', en: 'Name to Engrave' },
-    placeholder: { ar: 'اكتب الاسم هنا', en: 'Enter name here' },
-    isRequired: true,
-    order: 1,
-    maxLength: 15,
-  },
-  {
-    id: 'f2',
-    type: 'date',
-    label: { ar: 'التاريخ الخاص', en: 'Special Date' },
-    isRequired: false,
-    order: 2,
-    priceModifier: 15,
-  },
-  {
-    id: 'f3',
-    type: 'image_upload',
-    label: { ar: 'صورة الإهداء', en: 'Gift Photo' },
-    isRequired: false,
-    order: 3,
-    priceModifier: 25,
-  },
-  {
-    id: 'f4',
-    type: 'textarea',
-    label: { ar: 'رسالة إضافية خاصة', en: 'Personal Custom Message' },
-    isRequired: false,
-    order: 4,
-  },
-];
 
 export default function AdminCustomizationPage() {
   const isAr = true;
   const locale: Locale = 'ar';
-  const [fields, setFields] = useState<CustomizationField[]>(INITIAL_FIELDS);
+  const [fields, setFields] = useState<CustomizationField[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
 
   const [labelAr, setLabelAr] = useState('');
@@ -53,35 +23,76 @@ export default function AdminCustomizationPage() {
   const [isRequired, setIsRequired] = useState(true);
   const [priceModifier, setPriceModifier] = useState('');
 
-  const handleAddField = (e: React.FormEvent) => {
+  const loadFields = async () => {
+    setIsLoading(true);
+    try {
+      const snap = await getDocs(collection(db, 'customization_fields'));
+      const loaded: CustomizationField[] = [];
+      snap.forEach((docSnap) => {
+        loaded.push({ id: docSnap.id, ...(docSnap.data() as any) });
+      });
+      loaded.sort((a, b) => (a.order || 0) - (b.order || 0));
+      setFields(loaded);
+    } catch (err) {
+      console.error('Failed to load customization fields:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadFields();
+  }, []);
+
+  const handleAddField = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!labelAr) return;
-    const newF: CustomizationField = {
-      id: `f_${Date.now()}`,
-      type: fieldType,
-      label: { ar: labelAr, en: labelEn || labelAr },
-      isRequired,
-      order: fields.length + 1,
-      priceModifier: priceModifier ? parseFloat(priceModifier) : undefined,
-    };
-    setFields([...fields, newF]);
-    setLabelAr('');
-    setLabelEn('');
-    setPriceModifier('');
-    setShowAddModal(false);
+    setIsSaving(true);
+    try {
+      const newId = `f_${Date.now()}`;
+      const newF: CustomizationField = {
+        id: newId,
+        type: fieldType,
+        label: { ar: labelAr, en: labelEn || labelAr },
+        isRequired,
+        order: fields.length + 1,
+        priceModifier: priceModifier ? parseFloat(priceModifier) : undefined,
+      };
+
+      await setDoc(doc(db, 'customization_fields', newId), newF);
+      setFields([...fields, newF]);
+      setLabelAr('');
+      setLabelEn('');
+      setPriceModifier('');
+      setShowAddModal(false);
+    } catch (err) {
+      console.error('Failed to save customization field:', err);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!confirm(isAr ? 'هل أنت متأكد من حذف هذا الحقل؟' : 'Are you sure you want to delete this field?')) return;
+    try {
+      await deleteDoc(doc(db, 'customization_fields', id));
+      setFields(fields.filter((x) => x.id !== id));
+    } catch (err) {
+      console.error('Failed to delete field:', err);
+    }
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border-color)]">
         <div>
-          <h1 className="text-2xl font-semibold text-charcoal">
+          <h1 className="text-2xl font-light text-[var(--text-main)]" style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}>
             {isAr ? 'مدير نماذج التخصيص' : 'Customization Form Builder'}
           </h1>
-          <p className="text-sm text-gray-500 mt-1">
+          <p className="text-xs text-[var(--text-secondary)] mt-1">
             {isAr
-              ? 'صمم حقول التخصيص للمنتجات (حفر الاسم، رفع الصور، التواريخ، الرسوم الإضافية)'
-              : 'Create custom fields (name engraving, image uploads, dates, price modifiers)'}
+              ? 'صمم حقول التخصيص للمنتجات (حفر الاسم، رفع الصور، التواريخ، الرسوم الإضافية بالجنيه المصري)'
+              : 'Configure custom fields (name engraving, image uploads, dates, price modifiers)'}
           </p>
         </div>
         <Button onClick={() => setShowAddModal(true)} leftIcon={<Plus className="h-4 w-4" />}>
@@ -90,34 +101,34 @@ export default function AdminCustomizationPage() {
       </div>
 
       {showAddModal && (
-        <div className="bg-white p-6 border border-gray-100 rounded-sm shadow-sm space-y-4 max-w-xl">
-          <h2 className="text-sm font-semibold text-charcoal border-b pb-3">
+        <div className="bg-[var(--card-bg)] p-6 border border-[var(--border-color)] rounded-sm shadow-md space-y-4 max-w-xl">
+          <h2 className="text-sm font-semibold text-[var(--text-main)] border-b border-[var(--border-color)] pb-3">
             {isAr ? 'إضافة حقل تخصيص جديد' : 'Add New Custom Field'}
           </h2>
-          <form onSubmit={handleAddField} className="space-y-3">
+          <form onSubmit={handleAddField} className="space-y-4">
             <Input
               label={isAr ? 'عنوان الحقل (بالعربية)' : 'Field Label (Arabic)'}
-              placeholder="مثال: الاسم المراد كتابته"
+              placeholder="مثال: الاسم المراد حفره بالليزر"
               value={labelAr}
               onChange={(e) => setLabelAr(e.target.value)}
               required
             />
             <Input
               label={isAr ? 'عنوان الحقل (بالإنجليزية)' : 'Field Label (English)'}
-              placeholder="e.g. Name to print"
+              placeholder="e.g. Name to engrave"
               value={labelEn}
               onChange={(e) => setLabelEn(e.target.value)}
               dir="ltr"
             />
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1.5">
-                <label className="text-sm font-medium text-charcoal">
+                <label className="text-xs font-semibold text-[var(--text-main)]">
                   {isAr ? 'نوع الحقل' : 'Field Type'}
                 </label>
                 <select
                   value={fieldType}
                   onChange={(e) => setFieldType(e.target.value as CustomFieldType)}
-                  className="h-11 rounded-sm border border-gray-200 px-3 text-sm bg-white"
+                  className="h-11 rounded-sm border border-[var(--border-color)] px-3 text-xs bg-[var(--bg-main)] text-[var(--text-main)] focus:outline-none"
                 >
                   <option value="text">{isAr ? 'نص قصير' : 'Short Text'}</option>
                   <option value="textarea">{isAr ? 'نص طويل / رسالة' : 'Long Text'}</option>
@@ -128,24 +139,24 @@ export default function AdminCustomizationPage() {
                 </select>
               </div>
               <Input
-                label={isAr ? 'رسوم إضافية (اختياري ر.س)' : 'Extra Price (Optional SAR)'}
+                label={isAr ? 'رسوم إضافية (اختياري ج.م)' : 'Extra Price (Optional EGP)'}
                 type="number"
                 placeholder="0"
                 value={priceModifier}
                 onChange={(e) => setPriceModifier(e.target.value)}
               />
             </div>
-            <label className="flex items-center gap-2 text-sm text-charcoal pt-1 cursor-pointer">
+            <label className="flex items-center gap-2 text-xs text-[var(--text-main)] pt-1 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={isRequired}
                 onChange={(e) => setIsRequired(e.target.checked)}
-                className="accent-gold"
+                className="accent-[var(--text-main)] rounded"
               />
               <span>{isAr ? 'هذا الحقل إجباري لإتمام الطلب' : 'Required field'}</span>
             </label>
             <div className="flex gap-2 pt-3">
-              <Button type="submit">{isAr ? 'حفظ الحقل' : 'Save Field'}</Button>
+              <Button type="submit" isLoading={isSaving}>{isAr ? 'حفظ الحقل في فايربيز' : 'Save Field'}</Button>
               <Button type="button" variant="outline" onClick={() => setShowAddModal(false)}>
                 {isAr ? 'إلغاء' : 'Cancel'}
               </Button>
@@ -155,57 +166,85 @@ export default function AdminCustomizationPage() {
       )}
 
       {/* Fields List */}
-      <div className="bg-white rounded-sm border border-gray-100 overflow-hidden">
-        <table className="admin-table">
-          <thead>
-            <tr>
-              <th>{isAr ? 'عنوان الحقل' : 'Field Label'}</th>
-              <th>{isAr ? 'النوع' : 'Type'}</th>
-              <th>{isAr ? 'الحالة' : 'Required'}</th>
-              <th>{isAr ? 'السعر الإضافي' : 'Extra Price'}</th>
-              <th>{isAr ? 'الترتيب' : 'Order'}</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {fields.map((f) => (
-              <tr key={f.id}>
-                <td>
-                  <div>
-                    <p className="font-medium text-charcoal">{f.label[locale]}</p>
-                    <p className="text-xs text-gray-400">{f.label.en}</p>
-                  </div>
-                </td>
-                <td>
-                  <Badge variant="default">
-                    {f.type === 'text' ? (isAr ? 'نص' : 'Text')
-                      : f.type === 'image_upload' ? (isAr ? 'صورة' : 'Image')
-                      : f.type === 'date' ? (isAr ? 'تاريخ' : 'Date')
-                      : f.type}
-                  </Badge>
-                </td>
-                <td>
-                  <span className={`text-xs px-2.5 py-1 rounded-full font-medium ${f.isRequired ? 'bg-red-50 text-red-700' : 'bg-gray-100 text-gray-600'}`}>
-                    {f.isRequired ? (isAr ? 'مطلوب' : 'Required') : (isAr ? 'اختياري' : 'Optional')}
-                  </span>
-                </td>
-                <td className="font-medium">
-                  {f.priceModifier ? `+${f.priceModifier} ر.س` : (isAr ? 'مجاني' : 'Free')}
-                </td>
-                <td>{f.order}</td>
-                <td>
-                  <button
-                    onClick={() => setFields(fields.filter(x => x.id !== f.id))}
-                    className="p-1.5 text-gray-400 hover:text-red-500 rounded"
-                    aria-label="Delete"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </td>
+      <div className="bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] overflow-hidden">
+        {isLoading ? (
+          <div className="p-16 flex justify-center items-center">
+            <div className="w-8 h-8 border-2 border-black dark:border-white border-t-transparent animate-spin rounded-full" />
+          </div>
+        ) : fields.length > 0 ? (
+          <table className="admin-table w-full text-start">
+            <thead>
+              <tr>
+                <th>{isAr ? 'عنوان الحقل' : 'Field Label'}</th>
+                <th>{isAr ? 'النوع' : 'Type'}</th>
+                <th>{isAr ? 'الحالة' : 'Required'}</th>
+                <th>{isAr ? 'السعر الإضافي' : 'Extra Price'}</th>
+                <th>{isAr ? 'الترتيب' : 'Order'}</th>
+                <th></th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {fields.map((f) => (
+                <tr key={f.id}>
+                  <td>
+                    <div>
+                      <p className="font-medium text-[var(--text-main)]">{f.label[locale] || f.label.ar}</p>
+                      <p className="text-xs text-[var(--text-secondary)]">{f.label.en}</p>
+                    </div>
+                  </td>
+                  <td>
+                    <Badge variant="default">
+                      {f.type === 'text'
+                        ? isAr ? 'نص' : 'Text'
+                        : f.type === 'image_upload'
+                        ? isAr ? 'صورة' : 'Image'
+                        : f.type === 'date'
+                        ? isAr ? 'تاريخ' : 'Date'
+                        : f.type}
+                    </Badge>
+                  </td>
+                  <td>
+                    <span
+                      className={`text-xs px-2.5 py-0.5 rounded-full font-medium ${
+                        f.isRequired ? 'bg-red-500/10 text-red-600 dark:text-red-400' : 'bg-neutral-500/10 text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {f.isRequired ? (isAr ? 'مطلوب' : 'Required') : (isAr ? 'اختياري' : 'Optional')}
+                    </span>
+                  </td>
+                  <td className="font-medium text-[var(--text-main)]">
+                    {f.priceModifier ? `+${f.priceModifier} ج.م` : isAr ? 'مجاني' : 'Free'}
+                  </td>
+                  <td className="text-[var(--text-secondary)]">{f.order}</td>
+                  <td>
+                    <button
+                      onClick={() => handleDelete(f.id)}
+                      className="p-1.5 text-[var(--text-secondary)] hover:text-red-500 rounded transition-colors"
+                      aria-label="Delete"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <EmptyState
+            icon={<Sparkles className="h-8 w-8 text-[var(--text-secondary)]" />}
+            title={isAr ? 'لا توجد حقول تخصيص بعد' : 'No customization fields yet'}
+            description={
+              isAr
+                ? 'أضف حقول التخصيص الأولى لتمكين عملائك من تخصيص الهدايا (حفر الاسم، رفع الصور، اختيار التواريخ)'
+                : 'Create your first custom field to let customers personalize gifts.'
+            }
+            action={
+              <Button onClick={() => setShowAddModal(true)} leftIcon={<Plus className="h-4 w-4" />}>
+                {isAr ? 'إضافة أول حقل' : 'Create First Field'}
+              </Button>
+            }
+          />
+        )}
       </div>
     </div>
   );

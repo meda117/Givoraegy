@@ -1,7 +1,19 @@
+'use client';
+import { useState, useEffect } from 'react';
 import { Star } from 'lucide-react';
+import { collection, getDocs, query, where, limit } from 'firebase/firestore';
+import { db } from '@/lib/firebase/client';
 import type { Locale } from '@/types';
 
-const MOCK_TESTIMONIALS = [
+interface TestimonialItem {
+  id: string;
+  name: { ar: string; en: string };
+  rating: number;
+  body: { ar: string; en: string };
+  date: string;
+}
+
+const SHOWCASE_TESTIMONIALS: TestimonialItem[] = [
   {
     id: '1',
     name: { ar: 'سارة من المعادي', en: 'Sara (Maadi, Cairo)' },
@@ -35,6 +47,43 @@ const MOCK_TESTIMONIALS = [
 ];
 
 export function TestimonialsSection({ locale }: { locale: Locale }) {
+  const [testimonials, setTestimonials] = useState<TestimonialItem[]>(SHOWCASE_TESTIMONIALS);
+
+  useEffect(() => {
+    let mounted = true;
+    async function fetchLiveReviews() {
+      try {
+        const snap = await getDocs(collection(db, 'reviews'));
+        if (!mounted) return;
+
+        if (!snap.empty) {
+          const live: TestimonialItem[] = [];
+          snap.forEach((d) => {
+            const data = d.data();
+            if (data.status === 'approved' && data.isFeatured) {
+              live.push({
+                id: d.id,
+                name: { ar: data.customerName, en: data.customerName },
+                rating: data.rating || 5,
+                body: { ar: data.comment, en: data.comment },
+                date: data.date || '',
+              });
+            }
+          });
+          if (live.length > 0) {
+            setTestimonials(live.slice(0, 3));
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to load live reviews for testimonials:', err);
+      }
+    }
+    fetchLiveReviews();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   return (
     <section className="py-20 px-4 sm:px-6 bg-neutral-50 dark:bg-[#111111] border-y border-neutral-200 dark:border-neutral-800">
       <div className="max-w-7xl mx-auto">
@@ -51,7 +100,7 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {MOCK_TESTIMONIALS.map((testimonial) => (
+          {testimonials.map((testimonial) => (
             <div
               key={testimonial.id}
               className="bg-white dark:bg-[#151515] rounded-sm p-6 border border-neutral-200 dark:border-neutral-800 flex flex-col justify-between"
@@ -66,7 +115,7 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
 
                 {/* Body */}
                 <p className="text-xs text-neutral-700 dark:text-neutral-300 leading-relaxed mb-6">
-                  &ldquo;{testimonial.body[locale]}&rdquo;
+                  &ldquo;{testimonial.body[locale] || testimonial.body.ar}&rdquo;
                 </p>
               </div>
 
@@ -74,11 +123,11 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
               <div className="flex items-center gap-3 pt-4 border-t border-neutral-100 dark:border-neutral-800">
                 <div className="w-8 h-8 rounded-full bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center border border-neutral-200 dark:border-neutral-700">
                   <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">
-                    {testimonial.name[locale].charAt(0)}
+                    {(testimonial.name[locale] || testimonial.name.ar).charAt(0)}
                   </span>
                 </div>
                 <div>
-                  <p className="text-xs font-semibold text-neutral-900 dark:text-white">{testimonial.name[locale]}</p>
+                  <p className="text-xs font-semibold text-neutral-900 dark:text-white">{testimonial.name[locale] || testimonial.name.ar}</p>
                   <p className="text-[11px] text-neutral-400 dark:text-neutral-500">{locale === 'ar' ? 'طلب مؤكد من مصر' : 'Verified Buyer in Egypt'}</p>
                 </div>
               </div>

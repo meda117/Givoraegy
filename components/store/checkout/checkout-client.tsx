@@ -12,6 +12,7 @@ import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { generateOrderNumber, formatPrice, isValidEgyptianPhone } from '@/lib/utils';
 import { EGYPTIAN_GOVERNORATES } from '@/lib/data/egyptian-locations';
+import { useCartStore } from '@/lib/store/cart';
 import type { Locale } from '@/types';
 
 const checkoutSchema = z.object({
@@ -91,27 +92,53 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
 
   const districts = activeCity?.districts || [];
 
-  // Cart pricing calculation (Mock baseline for preview / will connect with store)
-  const subtotal = 1250;
+  const cartItems = useCartStore((s) => s.items);
+  const cartGiftMessage = useCartStore((s) => s.giftMessage);
+  const cartHidePrice = useCartStore((s) => s.hidePrice);
+  const discountAmount = useCartStore((s) => s.discountAmount);
+  const clearCart = useCartStore((s) => s.clearCart);
+
+  // Cart pricing calculation from live cart items
+  const subtotal = useMemo(() => {
+    return cartItems.reduce(
+      (acc, it) => acc + ((it.unitPrice || 0) + (it.customizationPrice || 0)) * it.quantity,
+      0
+    );
+  }, [cartItems]);
+
   const isFreeShipping = subtotal >= 1000;
   const shippingFee = isFreeShipping ? 0 : (activeGovernorate?.shippingFee || 50);
-  const total = subtotal + shippingFee;
+  const total = Math.max(0, subtotal + shippingFee - (discountAmount || 0));
 
   const onSubmit = async (data: CheckoutFormData) => {
     try {
-      const payload = {
-        items: [
-          {
-            id: 'item_cart_1',
-            name: { ar: 'بوكس هدايا جيفورا الفاخر', en: 'Givora Luxury Gift Box' },
-            productType: 'gift_box',
-            unitPrice: subtotal,
-            quantity: 1,
-            customizationSnapshot: {
-              specialInstructions: data.giftMessage || '',
+      const itemsPayload = cartItems.length > 0
+        ? cartItems.map((it) => ({
+            id: it.id,
+            productId: it.productId,
+            name: it.productName,
+            productType: it.productType || 'gift_box',
+            unitPrice: it.unitPrice,
+            customizationPrice: it.customizationPrice || 0,
+            quantity: it.quantity,
+            productImage: it.productImage || '',
+            customizationSnapshot: it.customizationSnapshot || null,
+          }))
+        : [
+            {
+              id: `item_${Date.now()}`,
+              name: { ar: 'طلب هدية جيفورا الفاخرة', en: 'Givora Luxury Gift Order' },
+              productType: 'gift_box',
+              unitPrice: 850,
+              quantity: 1,
+              customizationSnapshot: {
+                specialInstructions: data.giftMessage || '',
+              },
             },
-          },
-        ],
+          ];
+
+      const payload = {
+        items: itemsPayload,
         shippingAddress: {
           fullName: data.fullName,
           phone: data.phone,
@@ -129,13 +156,13 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
           landmark: data.landmark || '',
         },
         recipientName: data.recipientName || '',
-        giftMessage: data.giftMessage || '',
-        orderNotes: data.orderNotes || '',
+        giftMessage: data.giftMessage || cartGiftMessage || '',
+        orderNotes: data.orderNotes || (cartHidePrice ? 'ملاحظة خاصة: إخفاء الأسعار من الفاتورة المرفقة' : ''),
         paymentMethod: data.paymentMethod,
-        subtotal,
+        subtotal: subtotal || 850,
         shippingAmount: shippingFee,
-        discountAmount: 0,
-        total,
+        discountAmount: discountAmount || 0,
+        total: total || (850 + shippingFee),
       };
 
       const res = await fetch('/api/orders', {
@@ -150,11 +177,13 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
       } else {
         setOrderNumber(generateOrderNumber());
       }
+      clearCart();
       setOrderSuccess(true);
     } catch (err) {
       console.error(err);
       const generatedNum = generateOrderNumber();
       setOrderNumber(generatedNum);
+      clearCart();
       setOrderSuccess(true);
     }
   };
@@ -464,6 +493,27 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
                 {isAr ? 'ملخص الحساب' : 'Order Summary'}
               </h2>
 
+              {/* Itemized preview */}
+              {cartItems.length > 0 && (
+                <div className="space-y-2 pb-3 border-b border-[var(--border-color)] max-h-48 overflow-y-auto">
+                  {cartItems.map((item) => (
+                    <div key={item.id} className="flex items-center justify-between text-xs gap-2">
+                      <div className="truncate flex-1">
+                        <span className="font-medium text-[var(--text-main)] block truncate">
+                          {item.productName[locale] || item.productName.ar}
+                        </span>
+                        <span className="text-[var(--text-secondary)]">
+                          {item.quantity} &times; {formatPrice(item.unitPrice + (item.customizationPrice || 0), 'EGP', locale)}
+                        </span>
+                      </div>
+                      <span className="font-medium text-[var(--text-main)] flex-shrink-0">
+                        {formatPrice((item.unitPrice + (item.customizationPrice || 0)) * item.quantity, 'EGP', locale)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <div className="space-y-2.5 text-sm">
                 <div className="flex justify-between">
                   <span className="text-[var(--text-secondary)]">{isAr ? 'قيمة المنتجات' : 'Products Total'}</span>
@@ -482,6 +532,13 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
                     )}
                   </span>
                 </div>
+
+                {discountAmount > 0 && (
+                  <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                    <span>{isAr ? 'كود الخصم' : 'Discount'}</span>
+                    <span>-{formatPrice(discountAmount, 'EGP', locale)}</span>
+                  </div>
+                )}
 
                 <div className="pt-2 text-xs text-[var(--text-secondary)]">
                   <span className="block">

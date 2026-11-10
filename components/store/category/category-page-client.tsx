@@ -1,5 +1,8 @@
 'use client';
-import { useState } from 'react';
+
+import { useState, useEffect } from 'react';
+import { collection, getDocs } from 'firebase/firestore';
+import { db } from '@/lib/firebase/client';
 import { ProductCard } from '@/components/store/product/product-card';
 import type { Locale, MainCategory, Product } from '@/types';
 
@@ -21,10 +24,46 @@ export function CategoryPageClient({
   locale,
 }: CategoryPageClientProps) {
   const isAr = locale === 'ar';
+  const [items, setItems] = useState<Product[]>(products || []);
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'featured' | 'price_low' | 'price_high' | 'newest'>('featured');
 
-  const filtered = products
+  useEffect(() => {
+    let mounted = true;
+    async function loadLiveProducts() {
+      try {
+        const snap = await getDocs(collection(db, 'products'));
+        if (!mounted) return;
+        if (!snap.empty) {
+          const live: Product[] = [];
+          snap.forEach((docSnap) => {
+            const data = docSnap.data() as Product;
+            if (data.status === 'published' || !data.status) {
+              const matchesCategory =
+                !mainCategory ||
+                data.mainCategory === mainCategory ||
+                (mainCategory === 'gift-boxes' && (data.type === 'gift_box' || data.type === 'gift-box')) ||
+                (mainCategory === 'trending-gifts' && data.type !== 'gift_box' && data.type !== 'gift-box');
+              if (matchesCategory) {
+                live.push({ ...(data as object), id: docSnap.id } as Product);
+              }
+            }
+          });
+          if (live.length > 0) {
+            setItems(live);
+          }
+        }
+      } catch (err) {
+        console.warn('Error fetching live category products:', err);
+      }
+    }
+    loadLiveProducts();
+    return () => {
+      mounted = false;
+    };
+  }, [mainCategory]);
+
+  const filtered = items
     .filter(p => selectedSubcategory === 'all' || p.categoryIds?.includes(selectedSubcategory))
     .sort((a, b) => {
       if (sortBy === 'price_low') return a.basePrice - b.basePrice;

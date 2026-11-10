@@ -18,6 +18,7 @@
   --bg-main: #FFFFFF;
   --bg-secondary: #F7F7F7;
   --text-main: #171717;
+  --text-secondary: #737373;
   --text-muted: #737373;
   --border-color: #EAEAEA;
   --btn-primary-bg: #000000;
@@ -30,6 +31,7 @@
   --bg-main: #111111;
   --bg-secondary: #1A1A1A;
   --text-main: #FFFFFF;
+  --text-secondary: #A3A3A3;
   --text-muted: #A3A3A3;
   --border-color: #262626;
   --btn-primary-bg: #FFFFFF;
@@ -137,11 +139,38 @@ body {
   scrollbar-width: none;
 }
 
-/* Hide Next.js development indicator icon and overlay */
+/* Button responsiveness & tactile interaction speed */
+button,
+a[role="button"],
+input[type="submit"],
+input[type="button"] {
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Eradicate Next.js & Turbopack bottom dev indicator & overlays completely */
 nextjs-portal,
-[data-nextjs-toast-wrapper],
 [data-nextjs-portal],
-#__next-build-watcher {
+[data-nextjs-toast],
+[data-nextjs-toast-wrapper],
+[data-nextjs-indicator],
+[data-nextjs-router-indicator],
+[data-turbopack-indicator],
+[data-nextjs-dev-indicator],
+#__next-build-watcher,
+[class*="dev-overlay"],
+[class*="devIndicator"],
+[aria-label*="Next.js" i],
+button[aria-label*="Next.js" i],
+div:has(> svg[aria-label*="Next.js" i]),
+div:has(> [data-nextjs-indicator]),
+body > div[style*="z-index: 99999"],
+body > div[style*="position: fixed"][style*="bottom:"] {
   display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  clip-path: inset(100%) !important;
 }
 
