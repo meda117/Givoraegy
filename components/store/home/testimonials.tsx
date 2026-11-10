@@ -61,10 +61,7 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
     <section className="py-20 px-4 sm:px-6 bg-neutral-50 dark:bg-[#111111] border-y border-neutral-200 dark:border-neutral-800">
       <div className="max-w-7xl mx-auto">
         <div className="text-center mb-12 space-y-2">
-          <h2
-            className="text-3xl md:text-4xl font-light text-neutral-950 dark:text-white"
-            style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
-          >
+          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-neutral-950 dark:text-white">
             {locale === 'ar' ? 'فرحة عملائنا بهدايانا' : 'What Our Customers Say'}
           </h2>
           <p className="text-xs text-neutral-500 dark:text-neutral-400">

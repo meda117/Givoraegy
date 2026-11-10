@@ -12,16 +12,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Upload,
-  Calendar,
-  Layers,
   ShieldCheck,
   Truck,
 } from 'lucide-react';
-import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Badge } from '@/components/ui/badge';
 import { useCartStore } from '@/lib/store/cart';
 import { useWishlistStore } from '@/lib/store/wishlist';
 import { cn, formatPrice, calculateDiscount, t } from '@/lib/utils';
@@ -65,6 +60,13 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
   const hasDiscount = !!product.discountedPrice && product.discountedPrice < product.basePrice;
   const basePriceToUse = hasDiscount ? product.discountedPrice! : product.basePrice;
 
+  // Safe image helper
+  const imagesList: string[] = (product.images || [])
+    .map((img: any) => (typeof img === 'string' ? img : img?.url))
+    .filter(Boolean);
+
+  const activeImageSrc = imagesList[currentImageIndex] || imagesList[0] || '';
+
   // Calculate extra customization fee if configured
   const customizationFee =
     product.type === 'printed'
@@ -98,7 +100,6 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
         const data = await res.json();
         setUploadedImages([...uploadedImages, { url: data.url, fileName: file.name }]);
       } else {
-        // Fallback demo URL if offline/dev test
         const fallbackUrl = URL.createObjectURL(file);
         setUploadedImages([...uploadedImages, { url: fallbackUrl, fileName: file.name }]);
       }
@@ -127,7 +128,7 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
       productId: product.id,
       productName: product.name,
       productSlug: product.slug,
-      productImage: product.images?.[0]?.url,
+      productImage: activeImageSrc || undefined,
       productType: product.type,
       unitPrice: basePriceToUse,
       customizationPrice: customizationFee,
@@ -142,22 +143,22 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
   const audienceLabels: Record<string, { ar: string; en: string }> = {
     women: { ar: 'بوكس حريمي فاخر', en: "Women's Luxury Box" },
     men: { ar: 'بوكس رجالي فاخر', en: "Men's Luxury Box" },
-    couples: { ar: 'بوكس كابلز رومانسي', en: "Couples Gift Box" },
+    couples: { ar: 'بوكس كابلز رومانسي', en: 'Couples Gift Box' },
     unisex: { ar: 'بوكس يناسب الجميع', en: 'Unisex Gift Box' },
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 md:py-14">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-14">
         {/* Gallery Section */}
         <div className="space-y-4">
           <div className="relative aspect-square rounded-sm overflow-hidden bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
-            {product.images && product.images.length > 0 ? (
+            {activeImageSrc ? (
               <Image
-                src={product.images[currentImageIndex]?.url}
+                src={activeImageSrc}
                 alt={name}
                 fill
-                className="object-cover"
+                className="object-cover transition-opacity duration-300"
                 sizes="(max-width: 1024px) 100vw, 50vw"
                 priority
               />
@@ -176,19 +177,21 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
               </div>
             )}
 
-            {product.images && product.images.length > 1 && (
+            {imagesList.length > 1 && (
               <>
                 <button
+                  type="button"
                   onClick={() => setCurrentImageIndex((i) => Math.max(0, i - 1))}
-                  className="absolute start-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-xs bg-white/90 dark:bg-black/90 text-neutral-800 dark:text-neutral-200 border border-neutral-200 dark:border-neutral-700 flex items-center justify-center hover:bg-white transition-colors"
-                  aria-label="Previous"
+                  className="absolute start-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xs bg-white/95 dark:bg-black/95 text-neutral-900 dark:text-white border border-neutral-200 dark:border-neutral-700 flex items-center justify-center hover:bg-white dark:hover:bg-neutral-900 transition-colors shadow-sm"
+                  aria-label="Previous image"
                 >
                   <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
                 </button>
                 <button
-                  onClick={() => setCurrentImageIndex((i) => Math.min(product.images.length - 1, i + 1))}
-                  className="absolute end-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-xs bg-white/90 dark:bg-black/90 text-neutral-800 dark:text-neutral-200 border border-neutral-200 dark:border-neutral-700 flex items-center justify-center hover:bg-white transition-colors"
-                  aria-label="Next"
+                  type="button"
+                  onClick={() => setCurrentImageIndex((i) => Math.min(imagesList.length - 1, i + 1))}
+                  className="absolute end-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xs bg-white/95 dark:bg-black/95 text-neutral-900 dark:text-white border border-neutral-200 dark:border-neutral-700 flex items-center justify-center hover:bg-white dark:hover:bg-neutral-900 transition-colors shadow-sm"
+                  aria-label="Next image"
                 >
                   <ChevronRight className="h-4 w-4 rtl:rotate-180" />
                 </button>
@@ -197,18 +200,22 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
           </div>
 
           {/* Thumbnails */}
-          {product.images && product.images.length > 1 && (
-            <div className="flex gap-2 overflow-x-auto pb-1">
-              {product.images.map((img, i) => (
+          {imagesList.length > 1 && (
+            <div className="flex gap-2.5 overflow-x-auto pb-1 scrollbar-hide">
+              {imagesList.map((url, i) => (
                 <button
-                  key={img.id}
+                  key={i}
+                  type="button"
                   onClick={() => setCurrentImageIndex(i)}
                   className={cn(
-                    'flex-shrink-0 w-16 h-16 rounded-xs overflow-hidden border-2 transition-colors',
-                    i === currentImageIndex ? 'border-black dark:border-white' : 'border-transparent opacity-60'
+                    'relative flex-shrink-0 w-20 h-20 rounded-xs overflow-hidden border-2 transition-all cursor-pointer',
+                    i === currentImageIndex
+                      ? 'border-black dark:border-white opacity-100 ring-1 ring-black dark:ring-white'
+                      : 'border-neutral-200 dark:border-neutral-800 opacity-60 hover:opacity-100'
                   )}
+                  aria-label={`Thumbnail ${i + 1}`}
                 >
-                  <Image src={img.url} alt="" width={64} height={64} className="object-cover w-full h-full" />
+                  <Image src={url} alt="" fill className="object-cover" />
                 </button>
               ))}
             </div>
@@ -225,26 +232,24 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
               </span>
             )}
             {product.isBestSeller && (
-              <span className="text-[11px] font-semibold tracking-wider uppercase px-2 py-0.5 border border-neutral-300 dark:border-neutral-700 text-neutral-800 dark:text-neutral-200 rounded-xs">
+              <span className="text-[11px] font-semibold tracking-wider uppercase px-2.5 py-0.5 border border-neutral-300 dark:border-neutral-700 text-neutral-800 dark:text-neutral-200 rounded-xs">
                 {isAr ? 'الأكثر طلباً' : 'Best Seller'}
               </span>
             )}
             {hasDiscount && (
-              <span className="text-[11px] font-bold tracking-wider uppercase px-2 py-0.5 bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black rounded-xs">
+              <span className="text-[11px] font-bold tracking-wider uppercase px-2.5 py-0.5 bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black rounded-xs">
                 {calculateDiscount(product.basePrice, product.discountedPrice!)}% {isAr ? 'خصم' : 'OFF'}
               </span>
             )}
           </div>
 
-          <div>
-            <h1
-              className="text-3xl sm:text-4xl font-light text-neutral-950 dark:text-white leading-tight"
-              style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
-            >
+          {/* Product Title & Subtitle — Balanced, Elegant Sizing */}
+          <div className="space-y-2">
+            <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-neutral-950 dark:text-white leading-snug tracking-tight">
               {name}
             </h1>
             {shortDescription && (
-              <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-400 mt-2 leading-relaxed">
+              <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
                 {shortDescription}
               </p>
             )}
@@ -256,18 +261,18 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
               {formatPrice(unitPrice, 'EGP', locale)}
             </span>
             {hasDiscount && (
-              <span className="text-sm text-neutral-400 line-through">
+              <span className="text-sm text-neutral-400 dark:text-neutral-500 line-through">
                 {formatPrice(product.basePrice, 'EGP', locale)}
               </span>
             )}
-            <span className="text-xs text-neutral-500 ms-auto">
-              {isAr ? 'شامل ضريبة القيمة المضافة والتغليف الفاخر' : 'Includes luxury packaging & VAT'}
+            <span className="text-xs text-neutral-500 dark:text-neutral-400 ms-auto">
+              {isAr ? 'شامل التغليف الفاخر والضريبة' : 'Includes luxury packaging & VAT'}
             </span>
           </div>
 
           {/* CUSTOMIZATION WORKFLOW 1: PRINTED PRODUCT */}
           {(product.type === 'printed' || product.printedCustomization) && (
-            <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#151515] space-y-4">
+            <div className="p-4 sm:p-5 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#151515] space-y-4">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-neutral-900 dark:text-white">
                 <Printer className="h-4 w-4" />
                 <span>{isAr ? 'بيانات الطباعة المخصصة' : 'Custom Print Information'}</span>
@@ -306,7 +311,7 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
                 </div>
                 {uploadedImages.length > 0 && (
                   <div className="flex items-center gap-2 pt-1 text-xs text-neutral-800 dark:text-neutral-200">
-                    <Check className="h-3.5 w-3.5 text-green-600" />
+                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                     <span>{isAr ? 'تم رفع الصورة وتأكيد ارتباطها بالطلب' : 'Image uploaded successfully'}</span>
                   </div>
                 )}
@@ -316,7 +321,7 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
 
           {/* CUSTOMIZATION WORKFLOW 2: ENGRAVED PRODUCT */}
           {(product.type === 'engraved' || product.engravedCustomization) && (
-            <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#151515] space-y-4">
+            <div className="p-4 sm:p-5 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#151515] space-y-4">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-neutral-900 dark:text-white">
                 <Sparkles className="h-4 w-4" />
                 <span>{isAr ? 'تخصيص الحفر بالليزر' : 'Laser Engraving Options'}</span>
@@ -344,7 +349,7 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
                   <select
                     value={selectedFont}
                     onChange={(e) => setSelectedFont(e.target.value)}
-                    className="w-full h-11 px-3 rounded-sm border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-[#1A1A1A] text-xs font-medium"
+                    className="w-full h-11 px-3 rounded-sm border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-[#1A1A1A] text-neutral-900 dark:text-neutral-100 text-xs font-medium"
                   >
                     <option value="ruqaa">{isAr ? 'خط رقعة عربي فخم' : 'Classic Ruqaa Arabic'}</option>
                     <option value="diwani">{isAr ? 'خط ديواني ملوكي' : 'Royal Diwani Arabic'}</option>
@@ -386,21 +391,25 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
 
           {/* Quantity & Add to Cart Controls */}
           <div className="space-y-3 pt-2">
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-3">
               {/* Qty Counter */}
-              <div className="flex items-center border border-neutral-200 dark:border-neutral-700 rounded-sm bg-white dark:bg-[#1A1A1A]">
+              <div className="flex items-center border border-neutral-200 dark:border-neutral-700 rounded-sm bg-white dark:bg-[#1A1A1A] h-11">
                 <button
                   type="button"
                   onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                  className="w-9 h-11 flex items-center justify-center text-sm font-bold hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  className="w-9 h-full flex items-center justify-center text-sm font-bold text-neutral-800 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  aria-label="Decrease quantity"
                 >
                   -
                 </button>
-                <span className="w-10 text-center text-xs font-bold">{quantity}</span>
+                <span className="w-10 text-center text-xs font-bold text-neutral-900 dark:text-white">
+                  {quantity}
+                </span>
                 <button
                   type="button"
                   onClick={() => setQuantity((q) => q + 1)}
-                  className="w-9 h-11 flex items-center justify-center text-sm font-bold hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  className="w-9 h-full flex items-center justify-center text-sm font-bold text-neutral-800 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  aria-label="Increase quantity"
                 >
                   +
                 </button>
@@ -413,7 +422,7 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
                 fullWidth
                 onClick={handleAddToCart}
                 leftIcon={<ShoppingBag className="h-4 w-4" />}
-                className="h-11"
+                className="h-11 flex-1 font-semibold"
               >
                 {addedToCart
                   ? (isAr ? 'تمت الإضافة للسلة ✓' : 'Added to Cart ✓')
@@ -424,7 +433,7 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
               <button
                 type="button"
                 onClick={() => toggleWishlist(product.id)}
-                className="w-11 h-11 rounded-sm border border-neutral-200 dark:border-neutral-700 flex items-center justify-center hover:border-black dark:hover:border-white transition-colors"
+                className="w-11 h-11 flex-shrink-0 rounded-sm border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-[#1A1A1A] text-neutral-800 dark:text-neutral-200 flex items-center justify-center hover:border-black dark:hover:border-white transition-colors"
                 aria-label="Wishlist"
               >
                 <Heart className="h-4 w-4" fill={isWishlisted ? 'currentColor' : 'none'} />
@@ -454,7 +463,7 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
                   'pb-3 text-xs font-bold uppercase tracking-wider transition-colors border-b-2 -mb-[1px]',
                   activeTab === 'details'
                     ? 'border-black text-black dark:border-white dark:text-white'
-                    : 'border-transparent text-neutral-400 hover:text-neutral-700'
+                    : 'border-transparent text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200'
                 )}
               >
                 {isAr ? 'تفاصيل الهدية' : 'Details'}
@@ -467,7 +476,7 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
                     'pb-3 ms-6 text-xs font-bold uppercase tracking-wider transition-colors border-b-2 -mb-[1px]',
                     activeTab === 'contents'
                       ? 'border-black text-black dark:border-white dark:text-white'
-                      : 'border-transparent text-neutral-400 hover:text-neutral-700'
+                      : 'border-transparent text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200'
                   )}
                 >
                   {isAr ? 'محتويات البوكس المشمولة' : 'Included Contents'}
@@ -483,7 +492,7 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
 
             {activeTab === 'contents' && (
               <div className="space-y-3">
-                <p className="text-xs text-neutral-500">
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
                   {isAr ? 'يحتوي هذا البوكس على المكونات التالية كاملة داخل علبة هدايا فاخرة:' : 'This box includes all the following curated items inside a luxury gift packaging:'}
                 </p>
                 <div className="divide-y divide-neutral-100 dark:divide-neutral-800 border border-neutral-200 dark:border-neutral-800 rounded-sm">
@@ -498,7 +507,7 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
                         <span className="w-4 text-neutral-400">{idx + 1}.</span>
                         <span className="font-semibold text-neutral-900 dark:text-white">{item.name}</span>
                       </div>
-                      <span className="text-neutral-500">× {item.qty}</span>
+                      <span className="text-neutral-500 dark:text-neutral-400">× {item.qty}</span>
                     </div>
                   ))}
                 </div>

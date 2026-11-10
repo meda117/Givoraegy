@@ -74,11 +74,8 @@ export function CategoryPageClient({
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
       {/* Category Header */}
-      <div className="text-center max-w-2xl mx-auto mb-12 space-y-3">
-        <h1
-          className="text-4xl md:text-5xl font-light text-neutral-950 dark:text-white"
-          style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
-        >
+      <div className="text-center max-w-2xl mx-auto mb-10 space-y-2">
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-neutral-950 dark:text-white">
           {title}
         </h1>
         <p className="text-neutral-600 dark:text-neutral-400 text-xs sm:text-sm leading-relaxed">

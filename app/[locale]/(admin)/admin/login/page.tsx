@@ -123,10 +123,7 @@ export default function AdminLoginPage({ params }: { params: Promise<{ locale: s
               {isAr ? 'بوابة الإدارة المركزية الفاخرة' : 'EXECUTIVE MANAGEMENT PORTAL'}
             </span>
           </div>
-          <h1
-            className="text-2xl sm:text-3xl font-light tracking-wide text-[var(--text-main)]"
-            style={{ fontFamily: "'Cormorant Garamond', serif" }}
-          >
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-main)]">
             {isAr ? 'تسجيل دخول المشرفين' : 'Administrative Sign In'}
           </h1>
           <p className="text-xs text-[var(--text-muted)] mt-1.5 max-w-xs mx-auto leading-relaxed">

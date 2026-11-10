@@ -1,64 +1,84 @@
+import { notFound } from 'next/navigation';
+import type { Metadata } from 'next';
+import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
+import { db } from '@/lib/firebase/client';
 import { ProductDetailClient } from '@/components/store/product/product-detail-client';
-import type { Product } from '@/types';
+import { t } from '@/lib/utils';
+import type { Locale, Product } from '@/types';
 
 type Props = { params: Promise<{ locale: string; slug: string }> };
 
 async function getProduct(slug: string): Promise<Product | null> {
+  try {
+    const decodedSlug = decodeURIComponent(slug).trim();
+
+    // 1. Direct document ID lookup
+    const directDoc = await getDoc(doc(db, 'products', decodedSlug));
+    if (directDoc.exists()) {
+      return { ...(directDoc.data() as object), id: directDoc.id } as Product;
+    }
+
+    // 2. Query by slug.ar
+    const arQuery = query(collection(db, 'products'), where('slug.ar', '==', decodedSlug));
+    const arSnap = await getDocs(arQuery);
+    if (!arSnap.empty) {
+      const d = arSnap.docs[0];
+      return { ...(d.data() as object), id: d.id } as Product;
+    }
+
+    // 3. Query by slug.en
+    const enQuery = query(collection(db, 'products'), where('slug.en', '==', decodedSlug));
+    const enSnap = await getDocs(enQuery);
+    if (!enSnap.empty) {
+      const d = enSnap.docs[0];
+      return { ...(d.data() as object), id: d.id } as Product;
+    }
+
+    // 4. Fallback search across all products (for hyphenated or varied casing)
+    const allSnap = await getDocs(collection(db, 'products'));
+    for (const d of allSnap.docs) {
+      const p = d.data() as Product;
+      const arSlug = p.slug?.ar;
+      const enSlug = p.slug?.en;
+      if (
+        d.id === decodedSlug ||
+        arSlug === decodedSlug ||
+        enSlug === decodedSlug ||
+        d.id.toLowerCase() === decodedSlug.toLowerCase() ||
+        (arSlug && arSlug.toLowerCase() === decodedSlug.toLowerCase()) ||
+        (enSlug && enSlug.toLowerCase() === decodedSlug.toLowerCase())
+      ) {
+        return { ...(p as object), id: d.id } as Product;
+      }
+    }
+  } catch (err) {
+    console.error('Error fetching product from Firestore:', err);
+  }
+  return null;
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { locale, slug } = await params;
+  const product = await getProduct(slug);
+
+  if (!product) {
+    return {
+      title: locale === 'ar' ? 'الهدية غير موجودة | Givora' : 'Product Not Found | Givora',
+    };
+  }
+
+  const productName = t(product.name, locale as Locale);
+  const productDesc = t(product.shortDescription || product.description, locale as Locale);
+  const coverImage = product.images?.find((img) => img.isCover)?.url || product.images?.[0]?.url;
+
   return {
-    id: '1',
-    slug: { ar: slug, en: slug, translationStatus: 'auto' },
-    name: { ar: 'بوكس الورد الملكي الفاخر', en: 'Royal Luxury Rose Box', translationStatus: 'auto' },
-    description: {
-      ar: 'بوكس هدايا فخم مصمم بحب عشان يعبّر عن مشاعرك بأرقى طريقة. بيحتوي على تشكيلة ورود طبيعية بتعيش سنة كاملة مع شوكولاتة بلجيكية فاخرة وشمعة عطرية بلمسة خاصة.',
-      en: 'A carefully curated collection of luxury preserved roses, Belgian chocolates, and a personalized scented candle, all wrapped in our signature luxury packaging.',
-      translationStatus: 'auto',
+    title: `${productName} | Givora`,
+    description: productDesc,
+    openGraph: {
+      title: `${productName} | Givora`,
+      description: productDesc,
+      images: coverImage ? [coverImage] : [],
     },
-    shortDescription: {
-      ar: 'بوكس هدايا فخم مع ورود تدوم سنة وشوكولاتة بلجيكية',
-      en: 'A premium curated gift collection with preserved roses and chocolates',
-      translationStatus: 'auto',
-    },
-    type: 'gift-box',
-    status: 'published',
-    categoryIds: ['gift-boxes'],
-    mainCategory: 'gift-boxes',
-    images: [],
-    videos: [],
-    basePrice: 650,
-    discountedPrice: 550,
-    discountPercent: 15,
-    currency: 'EGP',
-    inventory: 15,
-    trackInventory: true,
-    allowBackorder: false,
-    variants: [
-      {
-        id: 'size',
-        name: { ar: 'الحجم', en: 'Size', translationStatus: 'auto' },
-        options: [
-          { id: 'small', value: { ar: 'صغير', en: 'Small', translationStatus: 'auto' }, isAvailable: true },
-          { id: 'medium', value: { ar: 'وسط', en: 'Medium', translationStatus: 'auto' }, priceModifier: 100, isAvailable: true },
-          { id: 'large', value: { ar: 'كبير', en: 'Large', translationStatus: 'auto' }, priceModifier: 200, isAvailable: true },
-        ],
-      },
-    ],
-    badges: ['sale', 'best_seller'],
-    tags: ['roses', 'gift-box', 'luxury'],
-    isFeatured: true,
-    isNewArrival: false,
-    isBestSeller: true,
-    boxContents: [
-      { id: '1', source: 'external', name: { ar: 'ورود طبيعية تدوم سنة', en: 'Preserved Eternal Roses', translationStatus: 'auto' }, quantity: 12, isOptional: false, order: 1 },
-      { id: '2', source: 'external', name: { ar: 'شوكولاتة بلجيكية فاخرة', en: 'Luxury Belgian Chocolates', translationStatus: 'auto' }, quantity: 6, isOptional: false, order: 2 },
-      { id: '3', source: 'external', name: { ar: 'شمعة عطرية بلمسة خاصة', en: 'Custom Scented Candle', translationStatus: 'auto' }, quantity: 1, isOptional: true, order: 3 },
-    ],
-    relatedProductIds: ['2', '3'],
-    ratings: { average: 4.8, count: 47, distribution: { 5: 38, 4: 7, 3: 1, 2: 0, 1: 0 } },
-    seo: {
-      title: { ar: 'بوكس الورد الملكي الفاخر | Givora', en: 'Royal Luxury Rose Box | Givora', translationStatus: 'auto' },
-    },
-    createdAt: '2026-10-01T00:00:00Z',
-    updatedAt: '2026-11-01T00:00:00Z',
   };
 }
 
@@ -68,13 +88,16 @@ export default async function ProductDetailPage({ params }: Props) {
 
   if (!product) {
     return (
-      <div className="max-w-7xl mx-auto px-4 py-20 text-center">
-        <h1 className="text-2xl font-light text-charcoal">
-          {locale === 'ar' ? 'المنتج غير موجود' : 'Product not found'}
+      <div className="max-w-7xl mx-auto px-4 py-24 text-center">
+        <h1 className="text-xl font-medium text-neutral-900 dark:text-white mb-3">
+          {locale === 'ar' ? 'الهدية المطلوبة غير متوفرة أو تم تعديل الرابط' : 'The requested gift was not found'}
         </h1>
+        <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-6">
+          {locale === 'ar' ? 'تقدر تتصفح أحدث بوكسات وتشكيلات الهدايا في متجرنا' : 'Browse our active luxury collections'}
+        </p>
       </div>
     );
   }
 
-  return <ProductDetailClient product={product} locale={locale as 'ar' | 'en'} />;
+  return <ProductDetailClient product={product} locale={locale as Locale} />;
 }

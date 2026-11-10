@@ -13,8 +13,8 @@ const PAGES_DATA: Record<string, { title: { ar: string; en: string }; content: {
   'contact-us': {
     title: { ar: 'كلمنا', en: 'Contact Us' },
     content: {
-      ar: 'يسعدنا جداً تواصلكم معانا في أي وقت. فريق خدمة عملاء جيفورا جاهز يساعدكم في اختيار الهدية وتجهيز المفاجأة عبر الواتساب على 01001234567 أو الإيميل: care@givora.com',
-      en: 'We are delighted to assist you anytime. The Givora concierge team is ready to help you curate your gifts and surprises via WhatsApp (+20 100 123 4567) or email: care@givora.com',
+      ar: 'يسعدنا جداً تواصلكم معانا في أي وقت. فريق خدمة عملاء جيفورا جاهز يساعدكم في اختيار الهدية وتجهيز المفاجأة عبر الواتساب على 01026027582 أو الإيميل: care@givora.com',
+      en: 'We are delighted to assist you anytime. The Givora concierge team is ready to help you curate your gifts and surprises via WhatsApp (+20 102 602 7582) or email: care@givora.com',
     },
   },
   'faq': {
@@ -64,17 +64,14 @@ export default async function StaticPage({ params }: Props) {
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-16">
-      <div className="text-center mb-12">
-        <h1
-          className="text-3xl md:text-5xl font-light text-charcoal mb-4"
-          style={{ fontFamily: "'Cormorant Garamond', serif" }}
-        >
+      <div className="text-center mb-10">
+        <h1 className="text-2xl sm:text-3xl font-bold text-neutral-950 dark:text-white mb-3">
           {page.title[locale as 'ar' | 'en']}
         </h1>
-        <div className="h-0.5 w-16 bg-gold mx-auto" />
+        <div className="h-0.5 w-12 bg-neutral-900 dark:bg-neutral-100 mx-auto" />
       </div>
 
-      <div className="bg-white border border-gray-100 rounded-sm p-8 sm:p-12 shadow-sm leading-relaxed text-charcoal/80 text-base md:text-lg">
+      <div className="bg-white dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800 rounded-sm p-6 sm:p-10 shadow-xs leading-relaxed text-neutral-800 dark:text-neutral-200 text-sm sm:text-base">
         <p>{page.content[locale as 'ar' | 'en']}</p>
       </div>
     </div>

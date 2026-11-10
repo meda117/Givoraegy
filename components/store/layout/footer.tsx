@@ -35,7 +35,7 @@ export function StoreFooter() {
             </p>
             <div className="flex gap-2.5 mt-6">
               <a
-                href="https://wa.me/201001234567"
+                href="https://wa.me/201026027582"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="p-2 rounded-sm border border-neutral-800 text-neutral-400 hover:border-neutral-600 hover:text-white transition-colors"

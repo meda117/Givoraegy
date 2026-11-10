@@ -9,10 +9,7 @@ export function PromotionalBanner({ locale }: { locale: Locale }) {
         <span className="text-[11px] font-semibold tracking-widest uppercase text-neutral-400">
           {locale === 'ar' ? 'إحساس مختلف' : 'Exclusive Experience'}
         </span>
-        <h2
-          className="text-3xl sm:text-4xl md:text-5xl font-light text-white leading-tight"
-          style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
-        >
+        <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold text-white leading-snug tracking-tight">
           {locale === 'ar'
             ? 'مش مجرد هدية.. دي لحظة هتفضل فاكرها'
             : 'More than a gift — an unforgettable memory'}

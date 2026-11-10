@@ -75,10 +75,7 @@ export function ProductSection({ title, source, locale, mainCategory, viewAllHre
       {/* Section header */}
       <div className="flex items-end justify-between mb-8 pb-3 border-b border-neutral-200 dark:border-neutral-800">
         <div>
-          <h2
-            className="text-2xl md:text-3xl font-light text-neutral-950 dark:text-white"
-            style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
-          >
+          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-950 dark:text-white">
             {title}
           </h2>
         </div>

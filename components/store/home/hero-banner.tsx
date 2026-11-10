@@ -24,10 +24,7 @@ export function HeroBanner({ locale }: HeroBannerProps) {
               </span>
             </div>
 
-            <h1
-              className="text-4xl sm:text-5xl lg:text-6xl font-light text-neutral-950 dark:text-white leading-[1.15]"
-              style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
-            >
+            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-neutral-950 dark:text-white leading-tight tracking-tight">
               {t('heroTitle')}
             </h1>
 
@@ -79,10 +76,7 @@ export function HeroBanner({ locale }: HeroBannerProps) {
                 <span className="text-[10px] font-bold tracking-widest uppercase text-neutral-400 dark:text-neutral-500">
                   {locale === 'ar' ? 'بوكس الهدايا المتكامل' : 'Curated Box Collection'}
                 </span>
-                <h3
-                  className="text-2xl font-light text-neutral-900 dark:text-white"
-                  style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
-                >
+                <h3 className="text-xl sm:text-2xl font-bold text-neutral-900 dark:text-white">
                   {locale === 'ar' ? 'بوكس اللحظات الخاصة' : 'The Signature Gift Box'}
                 </h3>
               </div>
