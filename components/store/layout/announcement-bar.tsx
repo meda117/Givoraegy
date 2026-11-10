@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import { X, Truck, Gift, ShieldCheck } from 'lucide-react';
 
 const DEFAULT_MESSAGES = [
@@ -21,19 +22,18 @@ const DEFAULT_MESSAGES = [
 ];
 
 export function AnnouncementBar() {
+  const pathname = usePathname();
+  const locale: 'ar' | 'en' = pathname.startsWith('/en') ? 'en' : 'ar';
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isDismissed, setIsDismissed] = useState(false);
-  const [locale, setLocale] = useState<'ar' | 'en'>('ar');
 
   useEffect(() => {
-    const dir = document.documentElement.getAttribute('dir');
-    setLocale(dir === 'rtl' ? 'ar' : 'en');
-
     const interval = setInterval(() => {
       setCurrentIndex((prev) => (prev + 1) % DEFAULT_MESSAGES.length);
     }, 4500);
     return () => clearInterval(interval);
   }, []);
+
 
   if (isDismissed) return null;
 

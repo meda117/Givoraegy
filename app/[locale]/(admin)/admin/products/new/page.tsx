@@ -91,37 +91,11 @@ export default function NewProductWorkflowPage() {
   // ----------------------------------------------------
   // 2. STANDARD PRODUCT WORKFLOW STATES
   // ----------------------------------------------------
-  const [attributes, setAttributes] = useState<ProductAttribute[]>([
-    {
-      id: 'size',
-      name: { ar: 'المقاس', en: 'Size' },
-      values: [
-        { id: 's', label: { ar: 'صغير (S)', en: 'Small' } },
-        { id: 'm', label: { ar: 'وسط (M)', en: 'Medium' } },
-        { id: 'l', label: { ar: 'كبير (L)', en: 'Large' } },
-      ],
-    },
-    {
-      id: 'color',
-      name: { ar: 'اللون', en: 'Color' },
-      values: [
-        { id: 'black', label: { ar: 'أسود ملوكي', en: 'Matte Black' }, colorHex: '#111111' },
-        { id: 'silver', label: { ar: 'فضي لامع', en: 'Polished Silver' }, colorHex: '#E5E5E5' },
-      ],
-    },
-  ]);
-
+  const [attributes, setAttributes] = useState<ProductAttribute[]>([]);
   const [newAttrAr, setNewAttrAr] = useState('');
   const [newAttrEn, setNewAttrEn] = useState('');
+  const [variantsMatrix, setVariantsMatrix] = useState<ProductVariantCombination[]>([]);
 
-  const [variantsMatrix, setVariantsMatrix] = useState<ProductVariantCombination[]>([
-    { id: 'v1', attributes: { size: 's', color: 'black' }, sku: 'GIV-S-BLK', price: 350, stock: 15, isAvailable: true },
-    { id: 'v2', attributes: { size: 'm', color: 'black' }, sku: 'GIV-M-BLK', price: 350, stock: 20, isAvailable: true },
-    { id: 'v3', attributes: { size: 'l', color: 'black' }, sku: 'GIV-L-BLK', price: 380, stock: 10, isAvailable: true },
-    { id: 'v4', attributes: { size: 's', color: 'silver' }, sku: 'GIV-S-SLV', price: 350, stock: 8, isAvailable: true },
-    { id: 'v5', attributes: { size: 'm', color: 'silver' }, sku: 'GIV-M-SLV', price: 350, stock: 12, isAvailable: true },
-    { id: 'v6', attributes: { size: 'l', color: 'silver' }, sku: 'GIV-L-SLV', price: 380, stock: 5, isAvailable: true },
-  ]);
 
   // ----------------------------------------------------
   // 3. PRINTED PRODUCT CUSTOMIZATION SCHEMA

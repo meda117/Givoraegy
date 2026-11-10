@@ -13,41 +13,9 @@ interface TestimonialItem {
   date: string;
 }
 
-const SHOWCASE_TESTIMONIALS: TestimonialItem[] = [
-  {
-    id: '1',
-    name: { ar: 'سارة من المعادي', en: 'Sara (Maadi, Cairo)' },
-    rating: 5,
-    body: {
-      ar: 'بوكس الهدية كان تحفة بجد! التغليف شيك أوي والتفاصيل معمولة بمزاج، الهدية فرّحت أختي جداً. شكراً جيفورا!',
-      en: 'The gift box was breathtaking! Super chic packaging and every detail made with great taste. Brought so much joy to my sister!',
-    },
-    date: '2026-10-15',
-  },
-  {
-    id: '2',
-    name: { ar: 'أحمد من الإسكندرية', en: 'Ahmed (Alexandria)' },
-    rating: 5,
-    body: {
-      ar: 'طلبت سلسلة محفورة بالاسم، الفينش ممتاز والاسم مظبوط بالمللي. التوصيل كان سريع ووصلت لإسكندرية في يومين بس.',
-      en: 'Ordered a personalized engraved necklace. The finish was top notch and name precision was spot-on. Delivered to Alex in just two days.',
-    },
-    date: '2026-10-20',
-  },
-  {
-    id: '3',
-    name: { ar: 'مريم من التجمع', en: 'Mariam (New Cairo)' },
-    rating: 5,
-    body: {
-      ar: 'طلبت بوكس كابلز مخصص مع طباعة صورنا وكارت إهداء، التغليف الفاخر عجب خطيبي جداً وخامة المنتجات ممتازة.',
-      en: 'Ordered a personalized couple gift box with custom printed photos and card. The luxury packaging was stunning and product quality is superior.',
-    },
-    date: '2026-11-01',
-  },
-];
-
 export function TestimonialsSection({ locale }: { locale: Locale }) {
-  const [testimonials, setTestimonials] = useState<TestimonialItem[]>(SHOWCASE_TESTIMONIALS);
+  const [testimonials, setTestimonials] = useState<TestimonialItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     let mounted = true;
@@ -70,12 +38,12 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
               });
             }
           });
-          if (live.length > 0) {
-            setTestimonials(live.slice(0, 3));
-          }
+          setTestimonials(live.slice(0, 3));
         }
       } catch (err) {
         console.warn('Failed to load live reviews for testimonials:', err);
+      } finally {
+        if (mounted) setIsLoading(false);
       }
     }
     fetchLiveReviews();
@@ -83,6 +51,11 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
       mounted = false;
     };
   }, []);
+
+  if (!isLoading && testimonials.length === 0) {
+    return null;
+  }
+
 
   return (
     <section className="py-20 px-4 sm:px-6 bg-neutral-50 dark:bg-[#111111] border-y border-neutral-200 dark:border-neutral-800">
