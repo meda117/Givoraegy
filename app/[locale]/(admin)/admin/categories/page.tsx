@@ -176,38 +176,21 @@ export default function AdminCategoriesPage() {
 
       {showAddModal && (
         <div className="bg-white dark:bg-[#1A1A1A] p-6 border border-neutral-200 dark:border-neutral-800 rounded-sm space-y-4 max-w-xl shadow-sm">
-          <div className="flex items-center justify-between border-b border-neutral-100 dark:border-neutral-800 pb-3">
+          <div className="border-b border-neutral-100 dark:border-neutral-800 pb-3 flex items-center justify-between">
             <h2 className="text-sm font-bold text-neutral-900 dark:text-white">
               {isAr ? 'إضافة فئة فرعية جديدة' : 'Add New Category'}
             </h2>
-            <Button
-              size="sm"
-              variant="outline"
-              leftIcon={<Sparkles className="h-3.5 w-3.5" />}
-              onClick={handleAutoTranslate}
-              isLoading={isTranslating}
-            >
-              {isAr ? 'ترجمة تلقائية' : 'Auto Translate'}
-            </Button>
+            <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+              ✨ الترجمة للإنجليزية تتم تلقائياً
+            </span>
           </div>
-          <form onSubmit={handleAddCategory} className="space-y-3">
+          <form onSubmit={handleAddCategory} className="space-y-4">
             <Input
-              label={isAr ? 'اسم الفئة (بالعربية) *' : 'Category Name (Arabic) *'}
+              label={isAr ? 'اسم الفئة بالعربية *' : 'Category Name *'}
               value={newNameAr}
               onChange={(e) => setNewNameAr(e.target.value)}
-              onBlur={() => {
-                if (newNameAr.trim() && !newNameEn.trim()) handleAutoTranslate();
-              }}
               placeholder={isAr ? 'مثال: بوكسات نسائية فاخرة' : 'Category name'}
               required
-            />
-            <Input
-              label={isAr ? 'اسم الفئة (بالإنجليزية - يترجم تلقائياً)' : 'Category Name (English - Auto)'}
-              value={newNameEn}
-              onChange={(e) => setNewNameEn(e.target.value)}
-              placeholder="e.g. Luxury Women's Boxes"
-              dir="ltr"
-              hint={isAr ? 'يتم ترجمته تلقائياً من العربي' : 'Auto-translated from Arabic'}
             />
             <div className="flex flex-col gap-1.5">
               <label className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">

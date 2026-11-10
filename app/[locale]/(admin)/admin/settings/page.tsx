@@ -55,11 +55,27 @@ export default function AdminSettingsPage() {
     e.preventDefault();
     setIsSaving(true);
     try {
+      let finalNameEn = siteNameEn;
+      if (!finalNameEn || finalNameEn === siteNameAr) {
+        try {
+          const res = await fetch('/api/translate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: siteNameAr.trim(), from: 'ar', to: 'en' }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.translatedText) finalNameEn = data.translatedText;
+          }
+        } catch (_) {}
+      }
+      if (!finalNameEn) finalNameEn = 'Givora';
+
       await setDoc(
         doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'),
         {
           siteNameAr,
-          siteNameEn,
+          siteNameEn: finalNameEn,
           contactEmail,
           contactPhone,
           whatsapp,
@@ -71,6 +87,7 @@ export default function AdminSettingsPage() {
         },
         { merge: true }
       );
+      setSiteNameEn(finalNameEn);
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 3000);
     } catch (err) {
@@ -113,19 +130,15 @@ export default function AdminSettingsPage() {
               {isAr ? 'هوية المتجر والعملة' : 'Store Identity & Currency'}
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Input
-                label={isAr ? 'اسم المتجر (بالعربية)' : 'Store Name (Arabic)'}
-                value={siteNameAr}
-                onChange={(e) => setSiteNameAr(e.target.value)}
-                required
-              />
-              <Input
-                label={isAr ? 'اسم المتجر (بالإنجليزية)' : 'Store Name (English)'}
-                value={siteNameEn}
-                onChange={(e) => setSiteNameEn(e.target.value)}
-                required
-                dir="ltr"
-              />
+              <div className="sm:col-span-2">
+                <Input
+                  label={isAr ? 'اسم المتجر والعلامة التجارية (بالعربية فقط)' : 'Store Name (Arabic)'}
+                  value={siteNameAr}
+                  onChange={(e) => setSiteNameAr(e.target.value)}
+                  required
+                  hint={siteNameEn ? `الاسم بالإنجليزية لزوار الموقع: ${siteNameEn}` : 'سيتم ترجمة الاسم للإنجليزية تلقائياً للزوار الأجانب'}
+                />
+              </div>
               <Input
                 label={isAr ? 'رمز كود العملة (ISO)' : 'Currency Code'}
                 value={currency}

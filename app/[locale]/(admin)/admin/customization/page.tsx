@@ -18,7 +18,6 @@ export default function AdminCustomizationPage() {
   const [showAddModal, setShowAddModal] = useState(false);
 
   const [labelAr, setLabelAr] = useState('');
-  const [labelEn, setLabelEn] = useState('');
   const [fieldType, setFieldType] = useState<CustomFieldType>('text');
   const [isRequired, setIsRequired] = useState(true);
   const [priceModifier, setPriceModifier] = useState('');
@@ -46,14 +45,27 @@ export default function AdminCustomizationPage() {
 
   const handleAddField = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!labelAr) return;
+    if (!labelAr.trim()) return;
     setIsSaving(true);
     try {
+      let finalEn = labelAr.trim();
+      try {
+        const res = await fetch('/api/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: labelAr.trim(), from: 'ar', to: 'en' }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.translatedText) finalEn = data.translatedText;
+        }
+      } catch (_) {}
+
       const newId = `f_${Date.now()}`;
       const newF: CustomizationField = {
         id: newId,
         type: fieldType,
-        label: { ar: labelAr, en: labelEn || labelAr },
+        label: { ar: labelAr.trim(), en: finalEn },
         isRequired,
         order: fields.length + 1,
         priceModifier: priceModifier ? parseFloat(priceModifier) : undefined,
@@ -62,7 +74,6 @@ export default function AdminCustomizationPage() {
       await setDoc(doc(db, 'customization_fields', newId), newF);
       setFields([...fields, newF]);
       setLabelAr('');
-      setLabelEn('');
       setPriceModifier('');
       setShowAddModal(false);
     } catch (err) {
@@ -91,8 +102,8 @@ export default function AdminCustomizationPage() {
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
             {isAr
-              ? 'صمم حقول التخصيص للمنتجات (حفر الاسم، رفع الصور، التواريخ، الرسوم الإضافية بالجنيه المصري)'
-              : 'Configure custom fields (name engraving, image uploads, dates, price modifiers)'}
+              ? 'صمم حقول التخصيص للمنتجات (حفر الاسم، رفع الصور، التواريخ، الرسوم الإضافية بالجنيه المصري) - الترجمة للإنجليزية تتم تلقائياً'
+              : 'Configure custom fields (name engraving, image uploads, dates, price modifiers) - Auto-translated'}
           </p>
         </div>
         <Button onClick={() => setShowAddModal(true)} leftIcon={<Plus className="h-4 w-4" />}>
@@ -102,23 +113,20 @@ export default function AdminCustomizationPage() {
 
       {showAddModal && (
         <div className="bg-[var(--card-bg)] p-6 border border-[var(--border-color)] rounded-sm shadow-md space-y-4 max-w-xl">
-          <h2 className="text-sm font-semibold text-[var(--text-main)] border-b border-[var(--border-color)] pb-3">
-            {isAr ? 'إضافة حقل تخصيص جديد' : 'Add New Custom Field'}
+          <h2 className="text-sm font-semibold text-[var(--text-main)] border-b border-[var(--border-color)] pb-3 flex items-center justify-between">
+            <span>{isAr ? 'إضافة حقل تخصيص جديد' : 'Add New Custom Field'}</span>
+            <span className="text-[11px] font-normal text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 px-2 py-0.5 rounded-full">
+              ترجمة إنجليزية تلقائية ✓
+            </span>
           </h2>
           <form onSubmit={handleAddField} className="space-y-4">
             <Input
-              label={isAr ? 'عنوان الحقل (بالعربية)' : 'Field Label (Arabic)'}
-              placeholder="مثال: الاسم المراد حفره بالليزر"
+              label={isAr ? 'عنوان الحقل (بالعربية فقط)' : 'Field Label (Arabic)'}
+              placeholder="مثال: الاسم المراد حفره بالليزر أو رسالة الإهداء"
               value={labelAr}
               onChange={(e) => setLabelAr(e.target.value)}
               required
-            />
-            <Input
-              label={isAr ? 'عنوان الحقل (بالإنجليزية)' : 'Field Label (English)'}
-              placeholder="e.g. Name to engrave"
-              value={labelEn}
-              onChange={(e) => setLabelEn(e.target.value)}
-              dir="ltr"
+              hint="سيتم ترجمة العنوان للإنجليزية وحفظه تلقائياً في قاعدة البيانات"
             />
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1.5">

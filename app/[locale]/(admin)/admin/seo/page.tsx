@@ -50,15 +50,42 @@ export default function AdminSEOPage() {
     e.preventDefault();
     setIsSaving(true);
     try {
+      let finalTitleEn = metaTitleEn;
+      let finalDescEn = metaDescEn;
+      try {
+        const [resTitle, resDesc] = await Promise.all([
+          fetch('/api/translate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: metaTitleAr.trim(), from: 'ar', to: 'en' }),
+          }),
+          fetch('/api/translate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: metaDescAr.trim(), from: 'ar', to: 'en' }),
+          }),
+        ]);
+        if (resTitle.ok) {
+          const dataT = await resTitle.json();
+          if (dataT.translatedText) finalTitleEn = dataT.translatedText;
+        }
+        if (resDesc.ok) {
+          const dataD = await resDesc.json();
+          if (dataD.translatedText) finalDescEn = dataD.translatedText;
+        }
+      } catch (_) {}
+
       await setDoc(doc(db, 'website_settings', 'seo'), {
         metaTitleAr,
-        metaTitleEn,
+        metaTitleEn: finalTitleEn,
         metaDescAr,
-        metaDescEn,
+        metaDescEn: finalDescEn,
         keywords,
         ogImage,
         updatedAt: new Date().toISOString(),
       });
+      setMetaTitleEn(finalTitleEn);
+      setMetaDescEn(finalDescEn);
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 2500);
     } catch (err) {
@@ -100,31 +127,30 @@ export default function AdminSEOPage() {
 
           <div className="space-y-4">
             <Input
-              label={isAr ? 'عنوان الموقع في جوجل (بالعربية)' : 'SEO Title (Arabic)'}
+              label={isAr ? 'عنوان المتجر في جوجل ومحركات البحث (بالعربية فقط)' : 'SEO Title (Arabic)'}
               value={metaTitleAr}
               onChange={(e) => setMetaTitleAr(e.target.value)}
               required
+              hint="سيتم ترجمة العنوان للإنجليزية وحفظه تلقائياً لنتائج البحث باللغة الإنجليزية"
             />
-            <Input
-              label={isAr ? 'عنوان الموقع في جوجل (بالإنجليزية)' : 'SEO Title (English)'}
-              value={metaTitleEn}
-              onChange={(e) => setMetaTitleEn(e.target.value)}
-              dir="ltr"
-            />
+            {metaTitleEn && (
+              <p className="text-[11px] text-neutral-500 dark:text-neutral-400 -mt-2 ps-1">
+                English Title: <span className="font-mono" dir="ltr">{metaTitleEn}</span>
+              </p>
+            )}
             <Textarea
-              label={isAr ? 'وصف الموقع في نتائج البحث (بالعربية)' : 'Meta Description (Arabic)'}
+              label={isAr ? 'وصف المتجر الترويجي في نتائج البحث (بالعربية فقط)' : 'Meta Description (Arabic)'}
               value={metaDescAr}
               onChange={(e) => setMetaDescAr(e.target.value)}
               rows={3}
               required
+              hint="اكتب وصف المتجر بالعربية فقط، وسيقوم النظام بتوليد النسخة الإنجليزية تلقائياً"
             />
-            <Textarea
-              label={isAr ? 'وصف الموقع في نتائج البحث (بالإنجليزية)' : 'Meta Description (English)'}
-              value={metaDescEn}
-              onChange={(e) => setMetaDescEn(e.target.value)}
-              rows={3}
-              dir="ltr"
-            />
+            {metaDescEn && (
+              <p className="text-[11px] text-neutral-500 dark:text-neutral-400 -mt-2 ps-1 leading-relaxed">
+                English Description: <span className="font-sans" dir="ltr">{metaDescEn}</span>
+              </p>
+            )}
             <Input
               label={isAr ? 'الكلمات المفتاحية (مفصولة بفواصل)' : 'Keywords (comma-separated)'}
               value={keywords}

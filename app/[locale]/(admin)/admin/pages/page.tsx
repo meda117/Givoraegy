@@ -116,13 +116,27 @@ export default function AdminPagesManager() {
     e.preventDefault();
     setIsSaving(true);
     try {
+      let finalEn = contentEn;
+      try {
+        const res = await fetch('/api/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: contentAr.trim(), from: 'ar', to: 'en' }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.translatedText) finalEn = data.translatedText;
+        }
+      } catch (_) {}
+
       await setDoc(doc(db, 'website_pages', selectedSlug), {
         slug: selectedSlug,
         contentAr,
-        contentEn,
+        contentEn: finalEn,
         updatedAt: new Date().toISOString(),
       });
-      setPages(pages.map((p) => (p.slug === selectedSlug ? { ...p, contentAr, contentEn } : p)));
+      setContentEn(finalEn);
+      setPages(pages.map((p) => (p.slug === selectedSlug ? { ...p, contentAr, contentEn: finalEn } : p)));
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 2500);
     } catch (err) {
@@ -196,25 +210,24 @@ export default function AdminPagesManager() {
           ) : (
             <form onSubmit={handleSave} className="space-y-5">
               <Textarea
-                label={isAr ? 'محتوى الصفحة (بالعربية)' : 'Content (Arabic)'}
+                label={isAr ? 'محتوى الصفحة (بالعربية فقط)' : 'Content (Arabic)'}
                 value={contentAr}
                 onChange={(e) => setContentAr(e.target.value)}
-                rows={6}
+                rows={8}
                 required
+                hint="اكتب محتوى الصفحة بالعربية فقط، وسيقوم النظام بترجمتها تلقائياً للإنجليزية فور الضغط على حفظ."
               />
 
-              <Textarea
-                label={isAr ? 'محتوى الصفحة (بالإنجليزية)' : 'Content (English)'}
-                value={contentEn}
-                onChange={(e) => setContentEn(e.target.value)}
-                rows={6}
-                dir="ltr"
-                required
-              />
+              {contentEn && (
+                <div className="p-3 bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-sm">
+                  <p className="text-[11px] font-semibold text-neutral-500 mb-1">الترجمة الإنجليزية المحفوظة في الموقع (English Version):</p>
+                  <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed font-sans" dir="ltr">{contentEn}</p>
+                </div>
+              )}
 
               <div className="pt-2">
                 <Button type="submit" isLoading={isSaving} leftIcon={<Check className="h-4 w-4" />}>
-                  {isAr ? 'حفظ التعديلات' : 'Save Changes'}
+                  {isAr ? 'حفظ وترجمة تلقائية' : 'Save & Translate'}
                 </Button>
               </div>
             </form>

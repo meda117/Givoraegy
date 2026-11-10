@@ -36,7 +36,6 @@ export default function AdminHomepageManagement() {
   const [isSaving, setIsSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitleAr, setEditTitleAr] = useState('');
-  const [editTitleEn, setEditTitleEn] = useState('');
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   useEffect(() => {
@@ -103,16 +102,29 @@ export default function AdminHomepageManagement() {
   const startEdit = (sec: SectionConfig) => {
     setEditingId(sec.id);
     setEditTitleAr(sec.titleAr);
-    setEditTitleEn(sec.titleEn);
   };
 
-  const saveEdit = (id: string) => {
+  const saveEdit = async (id: string) => {
+    setIsSaving(true);
+    let finalEn = editTitleAr;
+    try {
+      const res = await fetch('/api/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: editTitleAr.trim(), from: 'ar', to: 'en' }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.translatedText) finalEn = data.translatedText;
+      }
+    } catch (_) {}
+
     const next = sections.map((s) =>
-      s.id === id ? { ...s, titleAr: editTitleAr, titleEn: editTitleEn } : s
+      s.id === id ? { ...s, titleAr: editTitleAr.trim(), titleEn: finalEn } : s
     );
     setSections(next);
     setEditingId(null);
-    handleSaveToFirestore(next);
+    await handleSaveToFirestore(next);
   };
 
   return (
@@ -169,17 +181,11 @@ export default function AdminHomepageManagement() {
                         <Input
                           value={editTitleAr}
                           onChange={(e) => setEditTitleAr(e.target.value)}
-                          placeholder="العنوان بالعربية"
-                        />
-                        <Input
-                          value={editTitleEn}
-                          onChange={(e) => setEditTitleEn(e.target.value)}
-                          placeholder="Title in English"
-                          dir="ltr"
+                          placeholder="العنوان بالعربية (تترجم للإنجليزية تلقائياً)"
                         />
                         <div className="flex gap-2">
                           <Button size="sm" onClick={() => saveEdit(section.id)} isLoading={isSaving}>
-                            {isAr ? 'حفظ' : 'Save'}
+                            {isAr ? 'حفظ وترجمة تلقائية' : 'Save & Translate'}
                           </Button>
                           <Button size="sm" variant="outline" onClick={() => setEditingId(null)}>
                             {isAr ? 'إلغاء' : 'Cancel'}

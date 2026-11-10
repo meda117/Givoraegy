@@ -15,7 +15,6 @@ export default function AdminGiftBoxesPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [nameAr, setNameAr] = useState('');
-  const [nameEn, setNameEn] = useState('');
   const [qty, setQty] = useState('1');
   const [isOptional, setIsOptional] = useState(false);
   const [price, setPrice] = useState('');
@@ -55,11 +54,24 @@ export default function AdminGiftBoxesPage() {
 
     setIsSaving(true);
     try {
+      let finalEn = nameAr.trim();
+      try {
+        const res = await fetch('/api/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: nameAr.trim(), from: 'ar', to: 'en' }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.translatedText) finalEn = data.translatedText;
+        }
+      } catch (_) {}
+
       const newId = `boxitem_${Date.now()}`;
       const newItem: GiftBoxItem = {
         id: newId,
         source: 'external',
-        name: { ar: nameAr.trim(), en: (nameEn || nameAr).trim() },
+        name: { ar: nameAr.trim(), en: finalEn },
         quantity: parseInt(qty) || 1,
         isOptional,
         price: price ? parseFloat(price) : undefined,
@@ -73,7 +85,6 @@ export default function AdminGiftBoxesPage() {
 
       setItems((prev) => [...prev, newItem]);
       setNameAr('');
-      setNameEn('');
       setQty('1');
       setPrice('');
       setShowAddModal(false);
@@ -102,8 +113,8 @@ export default function AdminGiftBoxesPage() {
           </h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             {isAr
-              ? `عناصر ومكونات الهدايا المعتمدة في قاعدة البيانات • ${items.length} عنصر مسجل`
-              : `Master components stored in live database • ${items.length} items`}
+              ? `عناصر ومكونات الهدايا المعتمدة في قاعدة البيانات • ${items.length} عنصر مسجل (الترجمة للإنجليزية تتم تلقائياً)`
+              : `Master components stored in live database • ${items.length} items (Auto-translated)`}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -124,23 +135,20 @@ export default function AdminGiftBoxesPage() {
 
       {showAddModal && (
         <div className="bg-white dark:bg-[#1A1A1A] p-6 border border-neutral-200 dark:border-neutral-800 rounded-sm space-y-4 max-w-lg shadow-sm">
-          <h2 className="text-sm font-bold text-neutral-900 dark:text-white border-b border-neutral-100 dark:border-neutral-800 pb-3">
-            {isAr ? 'إضافة محتوى جديد لمكتبة البوكسات' : 'Add New Box Item'}
+          <h2 className="text-sm font-bold text-neutral-900 dark:text-white border-b border-neutral-100 dark:border-neutral-800 pb-3 flex items-center justify-between">
+            <span>{isAr ? 'إضافة محتوى جديد لمكتبة البوكسات' : 'Add New Box Item'}</span>
+            <span className="text-[11px] font-normal text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 px-2 py-0.5 rounded-full">
+              ترجمة إنجليزية تلقائية ✓
+            </span>
           </h2>
           <form onSubmit={handleAddItem} className="space-y-3">
             <Input
-              label={isAr ? 'اسم العنصر (بالعربية)' : 'Item Name (Arabic)'}
+              label={isAr ? 'اسم العنصر (بالعربية فقط)' : 'Item Name (Arabic)'}
               value={nameAr}
               onChange={(e) => setNameAr(e.target.value)}
               placeholder={isAr ? 'مثال: ورد طبيعي هولندي مجفف' : 'Item name in Arabic'}
               required
-            />
-            <Input
-              label={isAr ? 'اسم العنصر (بالإنجليزية)' : 'Item Name (English)'}
-              value={nameEn}
-              onChange={(e) => setNameEn(e.target.value)}
-              placeholder="e.g. Preserved Dutch Roses"
-              dir="ltr"
+              hint="سيتم ترجمة العنصر للإنجليزية وحفظه تلقائياً في قاعدة البيانات"
             />
             <div className="grid grid-cols-2 gap-3">
               <Input

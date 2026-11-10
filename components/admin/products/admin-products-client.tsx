@@ -175,12 +175,28 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
     }
   };
 
+  // Counts
+  const totalCount = products.length;
+  const publishedCount = products.filter((p) => p.status === 'published').length;
+  const draftCount = products.filter((p) => p.status === 'draft').length;
+  const lowStockCount = products.filter((p) => (p.inventory || 0) <= 5).length;
+
+  const [statusTab, setStatusTab] = useState<'all' | 'published' | 'draft' | 'low_stock'>('all');
+
   const filtered = products.filter((p) => {
     const nameStr = (p.name?.[locale] || p.name?.ar || '').toLowerCase();
     const matchesSearch = nameStr.includes(search.toLowerCase());
     const actualType = p.productType || p.type || 'standard';
     const matchesType = typeFilter === 'all' || actualType === typeFilter;
-    return matchesSearch && matchesType;
+    const matchesStatus =
+      statusTab === 'all'
+        ? true
+        : statusTab === 'published'
+        ? p.status === 'published'
+        : statusTab === 'draft'
+        ? p.status === 'draft'
+        : (p.inventory || 0) <= 5;
+    return matchesSearch && matchesType && matchesStatus;
   });
 
   const toggleSelect = (id: string) => {
@@ -219,6 +235,61 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
             </Button>
           </Link>
         </div>
+      </div>
+
+      {/* KPI Stats Bar */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => setStatusTab('all')}
+          className={`p-4 rounded-md border text-start transition-all cursor-pointer ${
+            statusTab === 'all'
+              ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 shadow-xs'
+              : 'border-[var(--border-color)] bg-[var(--card-bg)] hover:border-black/30'
+          }`}
+        >
+          <span className="text-xs font-bold text-[var(--text-secondary)] block">إجمالي المنتجات</span>
+          <span className="text-xl font-black text-[var(--text-main)] block mt-1">{totalCount}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusTab('published')}
+          className={`p-4 rounded-md border text-start transition-all cursor-pointer ${
+            statusTab === 'published'
+              ? 'border-emerald-600 bg-emerald-500/10 shadow-xs'
+              : 'border-[var(--border-color)] bg-[var(--card-bg)] hover:border-emerald-500/30'
+          }`}
+        >
+          <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 block">منشور بالمتجر</span>
+          <span className="text-xl font-black text-emerald-700 dark:text-emerald-300 block mt-1">{publishedCount}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusTab('draft')}
+          className={`p-4 rounded-md border text-start transition-all cursor-pointer ${
+            statusTab === 'draft'
+              ? 'border-neutral-600 bg-neutral-500/10 shadow-xs'
+              : 'border-[var(--border-color)] bg-[var(--card-bg)] hover:border-neutral-400'
+          }`}
+        >
+          <span className="text-xs font-bold text-neutral-500 block">مسودات قيد التجهيز</span>
+          <span className="text-xl font-black text-neutral-800 dark:text-neutral-200 block mt-1">{draftCount}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusTab('low_stock')}
+          className={`p-4 rounded-md border text-start transition-all cursor-pointer ${
+            statusTab === 'low_stock'
+              ? 'border-amber-600 bg-amber-500/10 shadow-xs'
+              : 'border-[var(--border-color)] bg-[var(--card-bg)] hover:border-amber-400'
+          }`}
+        >
+          <span className="text-xs font-bold text-amber-600 dark:text-amber-400 block">نقص مخزون (≤ 5)</span>
+          <span className="text-xl font-black text-amber-600 dark:text-amber-400 block mt-1">{lowStockCount}</span>
+        </button>
       </div>
 
       {/* Filters bar */}
