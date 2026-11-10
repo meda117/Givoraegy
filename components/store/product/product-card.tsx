@@ -18,7 +18,10 @@ export function ProductCard({ product, locale }: ProductCardProps) {
 
   const name = t(product.name, locale);
   const shortDesc = t(product.shortDescription, locale);
-  const slug = t(product.slug, locale);
+  const rawSlug = typeof product.slug === 'object'
+    ? (product.slug?.[locale] || product.slug?.ar || product.slug?.en)
+    : product.slug;
+  const slug = rawSlug || product.id;
   const coverImage = product.images?.find((img) => img.isCover) || product.images?.[0];
   const hoverImage = product.images?.[1];
 

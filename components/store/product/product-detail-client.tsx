@@ -1,6 +1,9 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import Image from 'next/image';
+import { doc, getDoc, collection, getDocs } from 'firebase/firestore';
+import { db } from '@/lib/firebase/client';
 import {
   Heart,
   ShoppingBag,
@@ -24,15 +27,88 @@ import { ProductReviews } from './product-reviews';
 import type { Locale, Product, OrderCustomizationSnapshot } from '@/types';
 
 interface ProductDetailProps {
-  product: Product;
+  product: Product | null;
+  slug?: string;
   locale: Locale;
 }
 
-export function ProductDetailClient({ product, locale }: ProductDetailProps) {
+export function ProductDetailClient({ product: initialProduct, slug, locale }: ProductDetailProps) {
   const isAr = locale === 'ar';
-  const [quantity, setQuantity] = useState(1);
+  const [liveProduct, setLiveProduct] = useState<Product | null>(initialProduct);
+  const [isClientLoading, setIsClientLoading] = useState(!initialProduct);
+
+  useEffect(() => {
+    if (liveProduct) return;
+    if (!slug) {
+      setIsClientLoading(false);
+      return;
+    }
+    const currentSlug = slug;
+    async function loadClientProduct() {
+      try {
+        const decoded = decodeURIComponent(currentSlug).trim();
+        const directDoc = await getDoc(doc(db, 'products', decoded));
+        if (directDoc.exists()) {
+          setLiveProduct({ ...(directDoc.data() as object), id: directDoc.id } as Product);
+          setIsClientLoading(false);
+          return;
+        }
+        const snap = await getDocs(collection(db, 'products'));
+        for (const d of snap.docs) {
+          const p = d.data() as Product;
+          const slugAr = typeof p.slug === 'object' ? p.slug?.ar : p.slug;
+          const slugEn = typeof p.slug === 'object' ? p.slug?.en : p.slug;
+          if (
+            d.id === decoded ||
+            slugAr === decoded ||
+            slugEn === decoded ||
+            d.id.toLowerCase() === decoded.toLowerCase() ||
+            (slugAr && slugAr.toLowerCase() === decoded.toLowerCase()) ||
+            (slugEn && slugEn.toLowerCase() === decoded.toLowerCase())
+          ) {
+            setLiveProduct({ ...(p as object), id: d.id } as Product);
+            setIsClientLoading(false);
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn('Client fallback fetch error:', err);
+      } finally {
+        setIsClientLoading(false);
+      }
+    }
+    loadClientProduct();
+  }, [slug, liveProduct]);
+
+  if (isClientLoading) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 py-28 flex flex-col items-center justify-center gap-3">
+        <div className="w-8 h-8 border-2 border-black dark:border-white border-t-transparent animate-spin rounded-full" />
+        <p className="text-xs text-neutral-400">{isAr ? 'جاري تجهيز بيانات الهدية...' : 'Loading gift details...'}</p>
+      </div>
+    );
+  }
+
+  if (!liveProduct) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 py-24 text-center">
+        <h1 className="text-xl font-bold text-neutral-900 dark:text-white mb-3">
+          {locale === 'ar' ? 'الهدية المطلوبة غير متوفرة أو تم تعديل الرابط' : 'The requested gift was not found'}
+        </h1>
+        <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-6">
+          {locale === 'ar' ? 'تقدر تتصفح أحدث بوكسات وتشكيلات الهدايا في متجرنا' : 'Browse our active luxury collections'}
+        </p>
+        <Link href={`/${locale}`}>
+          <Button variant="outline">{locale === 'ar' ? 'العودة للرئيسية' : 'Back to Home'}</Button>
+        </Link>
+      </div>
+    );
+  }
+
+  const product = liveProduct;
   const isWishlisted = useWishlistStore((state) => state.isInWishlist(product.id));
   const toggleWishlist = useWishlistStore((state) => state.toggleWishlist);
+  const [quantity, setQuantity] = useState(1);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [activeTab, setActiveTab] = useState<'details' | 'contents' | 'shipping'>('details');
   const [addedToCart, setAddedToCart] = useState(false);
