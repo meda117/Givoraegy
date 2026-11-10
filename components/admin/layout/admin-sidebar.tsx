@@ -194,11 +194,11 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
       <nav className="flex-1 p-3 overflow-y-auto space-y-6">
         {NAV_GROUPS.map((group, gIdx) => (
           <div key={gIdx} className="space-y-1">
-            <span className="px-3 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] block mb-1.5">
+            <span className="px-3 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] block mb-1.5">
               {group.title[locale]}
             </span>
 
-            <ul className="space-y-0.5">
+            <ul className="space-y-1">
               {group.items.map((item) => {
                 const Icon = item.icon;
                 const label = item.label[locale];
@@ -213,7 +213,7 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
                         <button
                           onClick={() => toggle(item.id)}
                           className={cn(
-                            'w-full flex items-center gap-2.5 px-3 py-2 rounded-sm text-xs font-medium transition-colors',
+                            'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-sm font-semibold transition-colors',
                             active
                               ? 'bg-[var(--text-main)] text-[var(--bg-main)]'
                               : 'text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)]'
@@ -222,7 +222,7 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
                           <Icon className="h-4 w-4 flex-shrink-0" />
                           <span className="flex-1 text-start">{label}</span>
                           {item.badge && (
-                            <span className="bg-emerald-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-mono">
+                            <span className="bg-emerald-500 text-white text-xs px-2 py-0.5 rounded-full font-bold">
                               {item.badge}
                             </span>
                           )}
@@ -239,10 +239,11 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
                               <li key={child.href}>
                                 <Link
                                   href={`/${locale}${child.href}`}
+                                  prefetch={true}
                                   className={cn(
-                                    'block px-2.5 py-1.5 rounded-sm text-[11px] font-medium transition-colors',
+                                    'block px-2.5 py-1.5 rounded-sm text-xs sm:text-sm font-medium transition-colors',
                                     isActive(child.href)
-                                      ? 'text-[var(--text-main)] font-semibold bg-[var(--bg-secondary)]'
+                                      ? 'text-[var(--text-main)] font-bold bg-[var(--bg-secondary)]'
                                       : 'text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)]'
                                   )}
                                 >
@@ -256,8 +257,9 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
                     ) : (
                       <Link
                         href={`/${locale}${item.href}`}
+                        prefetch={true}
                         className={cn(
-                          'flex items-center gap-2.5 px-3 py-2 rounded-sm text-xs font-medium transition-colors',
+                          'flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-sm font-semibold transition-colors',
                           active
                             ? 'bg-[var(--text-main)] text-[var(--bg-main)]'
                             : 'text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)]'
@@ -266,7 +268,7 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
                         <Icon className="h-4 w-4 flex-shrink-0" />
                         <span className="flex-1">{label}</span>
                         {item.badge && (
-                          <span className="bg-emerald-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-mono">
+                          <span className="bg-emerald-500 text-white text-xs px-2 py-0.5 rounded-full font-bold">
                             {item.badge}
                           </span>
                         )}

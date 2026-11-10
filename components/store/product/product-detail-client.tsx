@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { useCartStore } from '@/lib/store/cart';
 import { useWishlistStore } from '@/lib/store/wishlist';
 import { cn, formatPrice, calculateDiscount, t } from '@/lib/utils';
+import { ProductReviews } from './product-reviews';
 import type { Locale, Product, OrderCustomizationSnapshot } from '@/types';
 
 interface ProductDetailProps {
@@ -516,6 +517,9 @@ export function ProductDetailClient({ product, locale }: ProductDetailProps) {
           </div>
         </div>
       </div>
+
+      {/* Google-Style Product Reviews Section */}
+      <ProductReviews product={product} locale={locale} />
     </div>
   );
 }

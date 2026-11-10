@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { formatPrice } from '@/lib/utils';
+import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
 import type { Locale, ProductType } from '@/types';
 
 interface RealProductItem {
@@ -68,8 +69,11 @@ const STATUS_LABELS: Record<string, { ar: string; en: string }> = {
 
 export function AdminProductsClient({ locale }: { locale: Locale }) {
   const isAr = locale === 'ar';
-  const [products, setProducts] = useState<RealProductItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const CACHE_KEY = 'admin_products_list';
+  const cached = getCachedData<RealProductItem[]>(CACHE_KEY);
+
+  const [products, setProducts] = useState<RealProductItem[]>(cached || []);
+  const [isLoading, setIsLoading] = useState(!cached);
   const [isDeleting, setIsDeleting] = useState<string | null>(null);
   const [isToggling, setIsToggling] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -78,8 +82,8 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   // Fetch real products from Firestore
-  const fetchProducts = async () => {
-    setIsLoading(true);
+  const fetchProducts = async (isBackground = false) => {
+    if (!isBackground) setIsLoading(true);
     try {
       const q = query(collection(db, COLLECTIONS.PRODUCTS), orderBy('createdAt', 'desc'));
       const snap = await getDocs(q);
@@ -101,6 +105,7 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
         };
       });
       setProducts(list);
+      setCachedData(CACHE_KEY, list);
     } catch (err) {
       console.error('Failed to fetch real products from Firestore:', err);
       // Fallback query without orderBy if index is building
@@ -124,6 +129,7 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
           };
         });
         setProducts(list);
+        setCachedData(CACHE_KEY, list);
       } catch (innerErr) {
         console.error('Fallback query also failed:', innerErr);
         setProducts([]);
@@ -134,7 +140,7 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
   };
 
   useEffect(() => {
-    fetchProducts();
+    fetchProducts(!!cached);
   }, []);
 
   const handleDelete = async (id: string) => {
@@ -201,7 +207,7 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
           <Button
             variant="outline"
             size="sm"
-            onClick={fetchProducts}
+            onClick={() => fetchProducts(false)}
             isLoading={isLoading}
             leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
           >
@@ -330,17 +336,17 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
                             )}
                           </div>
                           <div>
-                            <p className="font-semibold text-xs text-neutral-900 dark:text-white">
-                              {product.name[locale] || product.name.ar || isAr ? 'منتج بدون اسم' : 'Untitled'}
+                            <p className="font-bold text-sm sm:text-base text-neutral-900 dark:text-white leading-snug">
+                              {product.name[locale] || product.name.ar || (isAr ? 'منتج بدون اسم' : 'Untitled')}
                             </p>
-                            <p className="text-[11px] text-neutral-400 dark:text-neutral-500 font-mono">
+                            <p className="text-xs text-neutral-400 dark:text-neutral-500 font-mono mt-0.5">
                               ID: {product.id.slice(0, 8)}
                             </p>
                           </div>
                         </div>
                       </td>
                       <td>
-                        <span className="text-xs font-semibold px-2 py-0.5 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200">
+                        <span className="text-xs font-bold px-2.5 py-1 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200">
                           {TYPE_LABELS[actualType]?.[locale] || actualType}
                         </span>
                       </td>
@@ -361,17 +367,17 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
                           )}
                         </button>
                       </td>
-                      <td className="font-semibold text-xs text-neutral-900 dark:text-white">
+                      <td className="font-bold text-sm sm:text-base text-neutral-900 dark:text-white">
                         {formatPrice(product.basePrice || 0, 'EGP', locale)}
                         {product.discountedPrice && product.discountedPrice < (product.basePrice || 0) && (
-                          <span className="block text-[10px] text-neutral-400 line-through">
+                          <span className="block text-xs text-neutral-400 line-through font-normal">
                             {formatPrice(product.discountedPrice, 'EGP', locale)}
                           </span>
                         )}
                       </td>
                       <td>
                         <span
-                          className={`text-xs font-medium ${
+                          className={`text-sm font-semibold ${
                             (product.inventory || 0) <= 5
                               ? 'text-amber-600 dark:text-amber-400 font-bold'
                               : 'text-neutral-700 dark:text-neutral-300'

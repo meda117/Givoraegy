@@ -75,10 +75,10 @@ export function CategoryPageClient({
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
       {/* Category Header */}
       <div className="text-center max-w-2xl mx-auto mb-10 space-y-2">
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-neutral-950 dark:text-white">
+        <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-neutral-950 dark:text-white">
           {title}
         </h1>
-        <p className="text-neutral-600 dark:text-neutral-400 text-xs sm:text-sm leading-relaxed">
+        <p className="text-neutral-600 dark:text-neutral-400 text-sm sm:text-base leading-relaxed">
           {description}
         </p>
       </div>
@@ -88,7 +88,7 @@ export function CategoryPageClient({
         <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto pb-2 md:pb-0 scrollbar-hide">
           <button
             onClick={() => setSelectedSubcategory('all')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-xs transition-colors whitespace-nowrap cursor-pointer uppercase tracking-wider ${
+            className={`px-4 py-2 text-sm font-bold rounded-xs transition-colors whitespace-nowrap cursor-pointer uppercase tracking-wider ${
               selectedSubcategory === 'all'
                 ? 'bg-black text-white dark:bg-white dark:text-black'
                 : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
@@ -100,7 +100,7 @@ export function CategoryPageClient({
             <button
               key={sub.id}
               onClick={() => setSelectedSubcategory(sub.id)}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-xs transition-colors whitespace-nowrap cursor-pointer uppercase tracking-wider ${
+              className={`px-4 py-2 text-sm font-bold rounded-xs transition-colors whitespace-nowrap cursor-pointer uppercase tracking-wider ${
                 selectedSubcategory === sub.id
                   ? 'bg-black text-white dark:bg-white dark:text-black'
                   : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
@@ -113,11 +113,11 @@ export function CategoryPageClient({
 
         {/* Sort dropdown */}
         <div className="flex items-center gap-2 ms-auto">
-          <span className="text-xs text-neutral-500 dark:text-neutral-400">{isAr ? 'الترتيب:' : 'Sort:'}</span>
+          <span className="text-sm font-semibold text-neutral-600 dark:text-neutral-400">{isAr ? 'الترتيب:' : 'Sort:'}</span>
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as any)}
-            className="text-xs border border-neutral-200 dark:border-neutral-800 rounded-sm px-3 py-1.5 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white focus:outline-none focus:border-black dark:focus:border-white"
+            className="text-sm border border-neutral-200 dark:border-neutral-800 rounded-sm px-3.5 py-2 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white focus:outline-none focus:border-black dark:focus:border-white font-medium"
           >
             <option value="featured">{isAr ? 'المميز' : 'Featured'}</option>
             <option value="newest">{isAr ? 'الأحدث' : 'Newest'}</option>

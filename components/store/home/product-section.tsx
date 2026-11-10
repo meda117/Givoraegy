@@ -75,16 +75,16 @@ export function ProductSection({ title, source, locale, mainCategory, viewAllHre
       {/* Section header */}
       <div className="flex items-end justify-between mb-8 pb-3 border-b border-neutral-200 dark:border-neutral-800">
         <div>
-          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-950 dark:text-white">
+          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-neutral-950 dark:text-white">
             {title}
           </h2>
         </div>
         <Link
           href={href}
-          className="flex items-center gap-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white transition-colors"
+          className="flex items-center gap-1.5 text-sm font-bold text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white transition-colors"
         >
           <span>{locale === 'ar' ? 'شوف الكل' : 'View All'}</span>
-          <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
+          <ArrowRight className="h-4 w-4 rtl:rotate-180" />
         </Link>
       </div>
 

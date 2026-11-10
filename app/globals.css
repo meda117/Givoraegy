@@ -68,13 +68,20 @@ body {
 }
 
 [dir="rtl"] {
-  line-height: 1.8;
+  font-size: 15px;
+  line-height: 1.75;
 }
 
 [dir="rtl"] h1,
 [dir="rtl"] h2,
 [dir="rtl"] h3 {
-  line-height: 1.4;
+  line-height: 1.35;
+}
+
+[dir="rtl"] input,
+[dir="rtl"] textarea,
+[dir="rtl"] select {
+  font-size: 14px;
 }
 
 /* Card utilities */
@@ -84,18 +91,18 @@ body {
   border-radius: 2px;
 }
 
-/* Admin table */
+/* Admin table typography & spacing */
 .admin-table {
   width: 100%;
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
   border-collapse: collapse;
 }
 
 .admin-table th {
   text-align: start;
-  padding: 0.75rem 1rem;
-  font-size: 0.75rem;
-  font-weight: 600;
+  padding: 0.875rem 1rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
   color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -103,13 +110,20 @@ body {
 }
 
 .admin-table td {
-  padding: 0.75rem 1rem;
+  padding: 0.875rem 1rem;
   border-bottom: 1px solid var(--border-color);
   color: var(--text-main);
+  font-size: 0.9375rem;
 }
 
 .admin-table tr:hover td {
   background-color: var(--bg-secondary);
+}
+
+/* Ensure minimum readability for micro-font classes across entire UI */
+.text-\[10px\],
+.text-\[11px\] {
+  font-size: 0.75rem !important;
 }
 
 .line-clamp-1 {

@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { formatPrice } from '@/lib/utils';
 import { db } from '@/lib/firebase/client';
 import { collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
+import { getCachedData, setCachedData } from '@/lib/cache/admin-cache';
 import type { Locale, Order } from '@/types';
 
 interface OverviewMetrics {
@@ -28,18 +29,23 @@ const STATUS_CONFIG: Record<string, { label: { ar: string; en: string }; variant
 
 export function AdminOverview({ locale }: { locale: Locale }) {
   const isAr = locale === 'ar';
-  const [metrics, setMetrics] = useState<OverviewMetrics>({
-    totalRevenue: 0,
-    ordersCount: 0,
-    productsCount: 0,
-    customersCount: 0,
-    pendingCount: 0,
-  });
-  const [recentOrders, setRecentOrders] = useState<Order[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const CACHE_KEY = 'admin_overview_metrics';
+  const cached = getCachedData<{ metrics: OverviewMetrics; recentOrders: Order[] }>(CACHE_KEY);
 
-  const fetchLiveMetrics = async () => {
-    setIsLoading(true);
+  const [metrics, setMetrics] = useState<OverviewMetrics>(
+    cached?.metrics || {
+      totalRevenue: 0,
+      ordersCount: 0,
+      productsCount: 0,
+      customersCount: 0,
+      pendingCount: 0,
+    }
+  );
+  const [recentOrders, setRecentOrders] = useState<Order[]>(cached?.recentOrders || []);
+  const [isLoading, setIsLoading] = useState(!cached);
+
+  const fetchLiveMetrics = async (isBackground = false) => {
+    if (!isBackground) setIsLoading(true);
     try {
       // 1. Fetch real orders from Firestore
       const ordersSnap = await getDocs(collection(db, 'orders'));
@@ -75,14 +81,16 @@ export function AdminOverview({ locale }: { locale: Locale }) {
           .slice(0, 5);
       }
 
-      setMetrics({
+      const nextMetrics = {
         totalRevenue: revenue,
         ordersCount: ordersSnap.size,
         productsCount: productsSnap.size,
         customersCount: uniqueCustomers.size,
         pendingCount: pending,
-      });
+      };
+      setMetrics(nextMetrics);
       setRecentOrders(ordersList);
+      setCachedData(CACHE_KEY, { metrics: nextMetrics, recentOrders: ordersList });
     } catch (err) {
       console.warn('Firestore live metrics fetch warning:', err);
     } finally {
@@ -91,7 +99,7 @@ export function AdminOverview({ locale }: { locale: Locale }) {
   };
 
   useEffect(() => {
-    fetchLiveMetrics();
+    fetchLiveMetrics(!!cached);
   }, []);
 
   const statCards = [
@@ -143,7 +151,7 @@ export function AdminOverview({ locale }: { locale: Locale }) {
           <Button
             variant="outline"
             size="sm"
-            onClick={fetchLiveMetrics}
+            onClick={() => fetchLiveMetrics(false)}
             disabled={isLoading}
             leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
           >
@@ -168,16 +176,16 @@ export function AdminOverview({ locale }: { locale: Locale }) {
               className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-sm p-5 shadow-sm transition-all hover:border-[var(--text-main)]"
             >
               <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-medium text-[var(--text-muted)]">{card.label}</span>
-                <div className="w-8 h-8 rounded-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] flex items-center justify-center text-[var(--text-main)]">
+                <span className="text-sm font-bold text-[var(--text-muted)]">{card.label}</span>
+                <div className="w-9 h-9 rounded-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] flex items-center justify-center text-[var(--text-main)]">
                   <Icon className="h-4 w-4" />
                 </div>
               </div>
               <div className="space-y-1">
-                <p className="text-2xl font-semibold tracking-tight text-[var(--text-main)] font-mono">
+                <p className="text-3xl font-extrabold tracking-tight text-[var(--text-main)] font-mono">
                   {isLoading ? '...' : card.value}
                 </p>
-                <p className="text-[11px] text-[var(--text-muted)]">{card.subtitle}</p>
+                <p className="text-xs font-medium text-[var(--text-muted)]">{card.subtitle}</p>
               </div>
             </div>
           );
@@ -186,25 +194,25 @@ export function AdminOverview({ locale }: { locale: Locale }) {
 
       {/* Quick Operations Matrix */}
       <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-sm p-6 shadow-sm">
-        <h2 className="text-sm font-semibold text-[var(--text-main)] mb-4">
+        <h2 className="text-base font-bold text-[var(--text-main)] mb-4">
           {isAr ? 'إجراءات تشغيل سريعة' : 'Quick Operations'}
         </h2>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
           <Link
             href={`/${locale}/admin/products/gift-boxes`}
-            className="p-3.5 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-main)] font-medium hover:border-[var(--text-main)] transition-colors text-center block"
+            className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-main)] font-bold hover:border-[var(--text-main)] transition-colors text-center block"
           >
             {isAr ? 'منشئ بوكسات الهدايا' : 'Gift Box Builder'}
           </Link>
           <Link
             href={`/${locale}/admin/orders`}
-            className="p-3.5 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-main)] font-medium hover:border-[var(--text-main)] transition-colors text-center block"
+            className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-main)] font-bold hover:border-[var(--text-main)] transition-colors text-center block"
           >
             {isAr ? 'متابعة وفحص الطلبات' : 'Order Pipeline'}
           </Link>
           <Link
             href={`/${locale}/admin/shipping`}
-            className="p-3.5 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-main)] font-medium hover:border-[var(--text-main)] transition-colors text-center block"
+            className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-main)] font-bold hover:border-[var(--text-main)] transition-colors text-center block"
           >
             {isAr ? 'تسعير شحن المحافظات' : 'Egyptian Shipping'}
           </Link>

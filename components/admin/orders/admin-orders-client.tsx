@@ -22,6 +22,7 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Modal } from '@/components/ui/modal';
 import { formatPrice } from '@/lib/utils';
+import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
 import type { Locale, OrderStatus, ProductType, OrderCustomizationSnapshot } from '@/types';
 
 export interface RealAdminOrder {
@@ -75,15 +76,18 @@ const STATUS_CONFIG: Record<OrderStatus, { labelAr: string; labelEn: string; cla
 
 export function AdminOrdersClient({ locale }: { locale: Locale }) {
   const isAr = locale === 'ar';
-  const [orders, setOrders] = useState<RealAdminOrder[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const CACHE_KEY = 'admin_orders_list';
+  const cached = getCachedData<RealAdminOrder[]>(CACHE_KEY);
+
+  const [orders, setOrders] = useState<RealAdminOrder[]>(cached || []);
+  const [isLoading, setIsLoading] = useState(!cached);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<RealAdminOrder | null>(null);
 
   // Fetch real orders from Firestore
-  const fetchOrders = async () => {
-    setIsLoading(true);
+  const fetchOrders = async (isBackground = false) => {
+    if (!isBackground) setIsLoading(true);
     try {
       const q = query(collection(db, COLLECTIONS.ORDERS), orderBy('createdAt', 'desc'));
       const snap = await getDocs(q);
@@ -133,6 +137,7 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
         };
       });
       setOrders(list);
+      setCachedData(CACHE_KEY, list);
     } catch (err) {
       console.error('Failed to fetch real orders from Firestore:', err);
       // Fallback query without orderBy
@@ -172,6 +177,7 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
           };
         });
         setOrders(list);
+        setCachedData(CACHE_KEY, list);
       } catch (innerErr) {
         console.error('Fallback orders query also failed:', innerErr);
         setOrders([]);
@@ -182,7 +188,7 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
   };
 
   useEffect(() => {
-    fetchOrders();
+    fetchOrders(!!cached);
   }, []);
 
   const filteredOrders = orders.filter((o) => {
@@ -240,7 +246,7 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
           <Button
             variant="outline"
             size="sm"
-            onClick={fetchOrders}
+            onClick={() => fetchOrders(false)}
             isLoading={isLoading}
             leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
           >
@@ -339,45 +345,45 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
                         className="hover:bg-neutral-50 dark:hover:bg-neutral-900/60 transition-colors cursor-pointer"
                         onClick={() => setSelectedOrder(order)}
                       >
-                        <td className="font-mono font-semibold text-xs text-neutral-900 dark:text-white">
+                        <td className="font-mono font-bold text-sm text-neutral-900 dark:text-white">
                           #{order.orderNumber}
                         </td>
 
                         <td>
-                          <div className="font-semibold text-xs text-neutral-900 dark:text-white">
+                          <div className="font-bold text-sm text-neutral-900 dark:text-white">
                             {order.customerName}
                           </div>
-                          <div className="text-[11px] text-neutral-500 font-mono">{order.phone}</div>
+                          <div className="text-xs text-neutral-500 font-mono mt-0.5">{order.phone}</div>
                         </td>
 
                         <td className="text-neutral-600 dark:text-neutral-400">
-                          <span className="font-semibold text-xs text-neutral-900 dark:text-white block">
+                          <span className="font-bold text-sm text-neutral-900 dark:text-white block">
                             {order.governorateName}
                           </span>
-                          <span className="text-[11px] truncate max-w-[140px] block">
+                          <span className="text-xs truncate max-w-[160px] block text-neutral-500">
                             {order.cityName} {order.street ? `- ${order.street}` : ''}
                           </span>
                         </td>
 
                         <td>
-                          <div className="text-neutral-900 dark:text-white font-medium text-xs">
+                          <div className="text-neutral-900 dark:text-white font-semibold text-sm">
                             {order.items.length} {isAr ? 'منتج' : 'item(s)'}
                           </div>
                           {order.items.some(
                             (i) => i.customizationSnapshot?.nameToEngrave || i.customizationSnapshot?.customerText
                           ) && (
-                            <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 border border-neutral-200 dark:border-neutral-700 mt-0.5">
+                            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 border border-neutral-200 dark:border-neutral-700 mt-1 font-medium">
                               <Type className="h-3 w-3" />
                               <span>{isAr ? 'يوجد تخصيص' : 'Customized'}</span>
                             </span>
                           )}
                         </td>
 
-                        <td className="font-semibold text-xs text-neutral-900 dark:text-white">
+                        <td className="font-bold text-sm sm:text-base text-neutral-900 dark:text-white">
                           {formatPrice(order.total, 'EGP', locale)}
                         </td>
 
-                        <td className="text-neutral-600 dark:text-neutral-400 text-xs">
+                        <td className="text-neutral-700 dark:text-neutral-300 text-sm font-medium">
                           {order.paymentMethod === 'cash_on_delivery'
                             ? isAr ? 'كاش عند الاستلام' : 'COD'
                             : isAr ? 'إنستاباي / تحويل' : 'InstaPay'}
@@ -387,7 +393,7 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
                           <select
                             value={order.status}
                             onChange={(e) => handleUpdateStatus(order.id, e.target.value as OrderStatus)}
-                            className={`text-[11px] font-semibold px-2 py-1 rounded-xs cursor-pointer ${statusConf.classes}`}
+                            className={`text-xs font-bold px-2.5 py-1 rounded-xs cursor-pointer ${statusConf.classes}`}
                           >
                             {Object.entries(STATUS_CONFIG).map(([k, v]) => (
                               <option key={k} value={k}>

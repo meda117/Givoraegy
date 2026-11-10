@@ -71,17 +71,17 @@ export function ProductCard({ product, locale }: ProductCardProps) {
         {/* Badges */}
         <div className="absolute top-2.5 start-2.5 flex flex-col gap-1.5 z-10 pointer-events-none">
           {hasDiscount && (
-            <span className="bg-black text-white dark:bg-white dark:text-black text-[10px] font-bold px-2 py-0.5 rounded-xs tracking-wider">
+            <span className="bg-black text-white dark:bg-white dark:text-black text-xs font-bold px-2.5 py-0.5 rounded-xs tracking-wider">
               {discountPercent}% {locale === 'ar' ? 'خصم' : 'OFF'}
             </span>
           )}
           {product.isNewArrival && (
-            <span className="bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200 text-[10px] font-semibold px-2 py-0.5 rounded-xs border border-neutral-200 dark:border-neutral-700 uppercase">
+            <span className="bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200 text-xs font-bold px-2.5 py-0.5 rounded-xs border border-neutral-200 dark:border-neutral-700 uppercase">
               {locale === 'ar' ? 'جديد' : 'New'}
             </span>
           )}
           {product.isBestSeller && (
-            <span className="bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 text-[10px] font-semibold px-2 py-0.5 rounded-xs uppercase">
+            <span className="bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 text-xs font-bold px-2.5 py-0.5 rounded-xs uppercase">
               {locale === 'ar' ? 'الأكتر طلباً' : 'Best Seller'}
             </span>
           )}
@@ -118,39 +118,39 @@ export function ProductCard({ product, locale }: ProductCardProps) {
         <Link
           href={`/${locale}/products/${slug}`}
           className={cn(
-            'absolute bottom-0 inset-x-0 py-2.5 text-xs font-semibold text-center',
+            'absolute bottom-0 inset-x-0 py-3 text-sm font-bold text-center',
             'bg-black text-white dark:bg-white dark:text-black',
             'flex items-center justify-center gap-2 transition-all duration-200 z-10',
             isHovered ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
           )}
         >
-          <ShoppingBag className="h-3.5 w-3.5" />
+          <ShoppingBag className="h-4 w-4" />
           <span>{locale === 'ar' ? 'ضيف للسلة' : 'Add to Cart'}</span>
         </Link>
       </div>
 
       {/* Product info */}
-      <div className="flex-1 flex flex-col gap-1">
+      <div className="flex-1 flex flex-col gap-1.5">
         <Link href={`/${locale}/products/${slug}`}>
-          <h3 className="text-sm font-medium text-neutral-900 dark:text-neutral-100 hover:opacity-75 transition-opacity line-clamp-2 leading-snug">
+          <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100 hover:opacity-75 transition-opacity line-clamp-2 leading-snug">
             {name}
           </h3>
         </Link>
         {shortDesc && (
-          <p className="text-xs text-neutral-500 dark:text-neutral-400 line-clamp-1">{shortDesc}</p>
+          <p className="text-xs sm:text-sm text-neutral-500 dark:text-neutral-400 line-clamp-1">{shortDesc}</p>
         )}
         <div className="flex items-center gap-2 mt-1">
           {hasDiscount ? (
             <>
-              <span className="text-sm font-semibold text-neutral-950 dark:text-white">
+              <span className="text-base sm:text-lg font-bold text-neutral-950 dark:text-white">
                 {formatPrice(product.discountedPrice!, 'EGP', locale)}
               </span>
-              <span className="text-xs text-neutral-400 dark:text-neutral-500 line-through">
+              <span className="text-sm text-neutral-400 dark:text-neutral-500 line-through">
                 {formatPrice(product.basePrice, 'EGP', locale)}
               </span>
             </>
           ) : (
-            <span className="text-sm font-semibold text-neutral-950 dark:text-white">
+            <span className="text-base sm:text-lg font-bold text-neutral-950 dark:text-white">
               {formatPrice(product.basePrice, 'EGP', locale)}
             </span>
           )}

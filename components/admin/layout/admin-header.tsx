@@ -16,22 +16,39 @@ export function AdminHeader({ locale }: { locale: Locale }) {
   const switchPath = pathname.replace(`/${locale}/`, `/${otherLocale}/`);
 
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [adminUser, setAdminUser] = useState<{ email: string; role: AdminRole } | null>(null);
+  const [adminUser, setAdminUser] = useState<{ email: string; role: AdminRole } | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const cached = sessionStorage.getItem('givora_admin_user');
+      return cached ? JSON.parse(cached) : null;
+    } catch {
+      return null;
+    }
+  });
 
   useEffect(() => {
-    fetch('/api/admin/auth/me')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.authenticated && data.user) {
-          setAdminUser(data.user);
-        }
-      })
-      .catch(() => {});
-  }, []);
+    // Only fetch if not already cached in session
+    if (!adminUser) {
+      fetch('/api/admin/auth/me')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.authenticated && data.user) {
+            setAdminUser(data.user);
+            try {
+              sessionStorage.setItem('givora_admin_user', JSON.stringify(data.user));
+            } catch {}
+          }
+        })
+        .catch(() => {});
+    }
+  }, [adminUser]);
 
   const handleSignOut = async () => {
     try {
       setUserMenuOpen(false);
+      try {
+        sessionStorage.removeItem('givora_admin_user');
+      } catch {}
       await fetch('/api/admin/auth/logout', { method: 'POST' });
       await signOut(auth);
       router.push(`/${locale}/admin/login`);
@@ -96,10 +113,10 @@ export function AdminHeader({ locale }: { locale: Locale }) {
               {initial}
             </div>
             <div className="text-start hidden sm:block">
-              <span className="text-xs font-medium text-[var(--text-main)] block leading-tight max-w-[120px] truncate">
+              <span className="text-sm font-semibold text-[var(--text-main)] block leading-tight max-w-[140px] truncate">
                 {displayEmail.split('@')[0]}
               </span>
-              <span className="text-[10px] text-[var(--text-secondary)] block capitalize">
+              <span className="text-xs text-[var(--text-secondary)] block capitalize font-medium">
                 {displayRole.replace('_', ' ')}
               </span>
             </div>
@@ -107,11 +124,11 @@ export function AdminHeader({ locale }: { locale: Locale }) {
           </button>
 
           {userMenuOpen && (
-            <div className="absolute end-0 mt-1.5 w-56 rounded-sm bg-[var(--card-bg)] border border-[var(--border-color)] shadow-xl p-1 z-50 text-xs">
-              <div className="px-3 py-2 border-b border-[var(--border-color)] mb-1">
-                <p className="font-semibold text-[var(--text-main)]">Givora Administrator</p>
-                <p className="text-[11px] text-[var(--text-secondary)] truncate">{displayEmail}</p>
-                <span className="inline-block mt-1 text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-[var(--bg-secondary)] text-[var(--text-secondary)]">
+            <div className="absolute end-0 mt-1.5 w-60 rounded-sm bg-[var(--card-bg)] border border-[var(--border-color)] shadow-xl p-1 z-50 text-sm">
+              <div className="px-3 py-2.5 border-b border-[var(--border-color)] mb-1">
+                <p className="font-bold text-[var(--text-main)] text-sm">Givora Administrator</p>
+                <p className="text-xs text-[var(--text-secondary)] truncate">{displayEmail}</p>
+                <span className="inline-block mt-1.5 text-xs font-mono uppercase px-2 py-0.5 rounded bg-[var(--bg-secondary)] text-[var(--text-secondary)] font-semibold">
                   {displayRole}
                 </span>
               </div>

@@ -25,8 +25,7 @@ const DEFAULT_SECTIONS: SectionConfig[] = [
   { id: 'bestsellers', name: { ar: 'قسم الأكثر طلباً ومبيعاً', en: 'Best Sellers Section' }, titleAr: 'الهدايا الأكثر طلباً في مصر', titleEn: 'Most Demanded Gifts in Egypt', isVisible: true, order: 4 },
   { id: 'trending', name: { ar: 'قسم الهدايا التريند والتخصيص', en: 'Trending & Personalized Gifts' }, titleAr: 'هدايا تريند ومميزة بالاسم', titleEn: 'Trending & Personalized Gifts', isVisible: true, order: 5 },
   { id: 'promo', name: { ar: 'البانر الترويجي الفاخر للبوكسات', en: 'Promotional Box Banner' }, titleAr: 'صمم بوكس هديتك الفاخر بكل تفاصيله', titleEn: 'Design Your Custom Luxury Gift Box', isVisible: true, order: 6 },
-  { id: 'reviews', name: { ar: 'قسم تجارب وآراء العملاء', en: 'Customer Testimonials' }, titleAr: 'آراء وتجارب عملاء جيفورا في مصر', titleEn: 'What Our Customers Say in Egypt', isVisible: true, order: 7 },
-  { id: 'newsletter', name: { ar: 'النشرة البريدية والعروض الخاصة', en: 'Newsletter Signup' }, titleAr: 'انضم لمجتمع جيفورا واحصل على عروض حصرية', titleEn: 'Join Givora Community for Exclusive Offers', isVisible: true, order: 8 },
+  { id: 'reviews', name: { ar: 'قسم آراء عملائنا', en: 'Customer Reviews' }, titleAr: 'آراء عملائنا', titleEn: 'Customer Reviews', isVisible: true, order: 7 },
 ];
 
 export default function AdminHomepageManagement() {
@@ -42,13 +41,16 @@ export default function AdminHomepageManagement() {
 
   useEffect(() => {
     const fetchSections = async () => {
-      setIsLoading(true);
       try {
         const snap = await getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'homepage'));
         if (snap.exists()) {
           const data = snap.data();
           if (Array.isArray(data.sections) && data.sections.length > 0) {
-            setSections(data.sections);
+            // Strictly exclude newsletter
+            const cleaned = data.sections
+              .filter((s: any) => s.id !== 'newsletter')
+              .map((s: any) => s.id === 'reviews' ? { ...s, name: { ar: 'قسم آراء عملائنا', en: 'Customer Reviews' } } : s);
+            setSections(cleaned);
           }
         }
       } catch (err) {

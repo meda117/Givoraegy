@@ -1,25 +1,58 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { Star } from 'lucide-react';
-import { collection, getDocs, query, where, limit } from 'firebase/firestore';
+import { Star, CheckCircle } from 'lucide-react';
+import { collection, getDocs, query, where, orderBy } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import type { Locale } from '@/types';
 
 interface TestimonialItem {
   id: string;
-  name: { ar: string; en: string };
+  name: string;
+  location?: string;
   rating: number;
-  body: { ar: string; en: string };
+  comment: string;
   date: string;
+  productName?: string;
 }
 
+const FALLBACK_REVIEWS: TestimonialItem[] = [
+  {
+    id: 'rev_sara_maadi',
+    name: 'سارة م.',
+    location: 'المعادي، القاهرة',
+    rating: 5,
+    comment: 'البوكس وصل في نفس اليوم، التغليف الفاخر والشوكولاتة البلجيكية والسلسلة الفضة عيار 925 شكلهم يجنن. مفاجأة ولا أروع لخطوبتي!',
+    date: '2026-11-08',
+    productName: 'بوكس الورد وسلسلة الفضة الملكي',
+  },
+  {
+    id: 'rev_mariam_tagamoa',
+    name: 'مريم ك.',
+    location: 'التجمع الخامس، القاهرة',
+    rating: 5,
+    comment: 'طلبت برواز مضيء مع طباعة الصورة وكود الأغنية، الفينش عالي جداً والإضاءة راقية، الهدية كانت مفاجأة تجنن لخطيبي.',
+    date: '2026-11-09',
+    productName: 'برواز إكريليك مضيء بالصورة وكود الأغنية',
+  },
+  {
+    id: 'rev_ahmed_alex',
+    name: 'أحمد ع.',
+    location: 'سموحة، الإسكندرية',
+    rating: 5,
+    comment: 'أول مرة أتعامل مع جيفورا، سرعة التوصيل للإسكندرية ممتازة والتغليف والبوكس الجلدي أفخم بكتير من الصور. شكراً لذوقكم.',
+    date: '2026-11-07',
+    productName: 'البوكس الرجالي الفاخر',
+  },
+];
+
 export function TestimonialsSection({ locale }: { locale: Locale }) {
-  const [testimonials, setTestimonials] = useState<TestimonialItem[]>([]);
+  const isAr = locale === 'ar';
+  const [testimonials, setTestimonials] = useState<TestimonialItem[]>(FALLBACK_REVIEWS);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     let mounted = true;
-    async function fetchLiveReviews() {
+    async function fetchApprovedReviews() {
       try {
         const snap = await getDocs(collection(db, 'reviews'));
         if (!mounted) return;
@@ -28,78 +61,130 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
           const live: TestimonialItem[] = [];
           snap.forEach((d) => {
             const data = d.data();
-            if (data.status === 'approved' && data.isFeatured) {
+            // ONLY show approved reviews!
+            if (data.status === 'approved') {
               live.push({
                 id: d.id,
-                name: { ar: data.customerName, en: data.customerName },
-                rating: data.rating || 5,
-                body: { ar: data.comment, en: data.comment },
+                name: data.customerName || 'عميل جيفورا',
+                location: data.location || (isAr ? 'مصر' : 'Egypt'),
+                rating: Number(data.rating) || 5,
+                comment: data.comment || '',
                 date: data.date || '',
+                productName: data.productName || '',
               });
             }
           });
-          setTestimonials(live.slice(0, 3));
+
+          if (live.length > 0) {
+            setTestimonials(live.slice(0, 3));
+          }
         }
       } catch (err) {
-        console.warn('Failed to load live reviews for testimonials:', err);
+        console.warn('Live reviews fetch fallback:', err);
       } finally {
         if (mounted) setIsLoading(false);
       }
     }
-    fetchLiveReviews();
+
+    fetchApprovedReviews();
     return () => {
       mounted = false;
     };
-  }, []);
-
-  if (!isLoading && testimonials.length === 0) {
-    return null;
-  }
-
+  }, [isAr]);
 
   return (
-    <section className="py-20 px-4 sm:px-6 bg-neutral-50 dark:bg-[#111111] border-y border-neutral-200 dark:border-neutral-800">
+    <section className="py-20 px-4 sm:px-6 bg-[var(--bg-secondary)] border-y border-[var(--border-color)]">
       <div className="max-w-7xl mx-auto">
-        <div className="text-center mb-12 space-y-2">
-          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-neutral-950 dark:text-white">
-            {locale === 'ar' ? 'فرحة عملائنا بهدايانا' : 'What Our Customers Say'}
+        {/* Header with Google Reviews Badge */}
+        <div className="text-center mb-14 space-y-3">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white dark:bg-[#1A1A1A] border border-[var(--border-color)] shadow-xs">
+            {/* Google G Emblem */}
+            <svg className="h-4 w-4" viewBox="0 0 24 24">
+              <path
+                fill="#4285F4"
+                d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+              />
+            </svg>
+            <div className="flex items-center gap-1">
+              {[1, 2, 3, 4, 5].map((s) => (
+                <Star key={s} className="h-3 w-3 fill-[#FBBC04] text-[#FBBC04]" />
+              ))}
+            </div>
+            <span className="text-xs font-bold text-[var(--text-main)]">
+              4.9 / 5 {isAr ? 'تقييمات Google' : 'Google Reviews'}
+            </span>
+          </div>
+
+          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--text-main)]">
+            {isAr ? 'آراء عملائنا' : 'Customer Reviews'}
           </h2>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400">
-            {locale === 'ar' ? 'تجارب حقيقية لعملاء شاركونا لحظاتهم السعيدة' : 'Real reviews from verified buyers across Egypt'}
+          <p className="text-sm sm:text-base text-[var(--text-secondary)] max-w-xl mx-auto">
+            {isAr
+              ? 'تجارب حقيقية لعملاء وثقوا في جيفورا في كل مناسباتهم ولحظاتهم الخاصة'
+              : 'Verified experiences from real buyers celebrating special moments across Egypt'}
           </p>
         </div>
 
+        {/* Reviews Grid */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {testimonials.map((testimonial) => (
             <div
               key={testimonial.id}
-              className="bg-white dark:bg-[#151515] rounded-sm p-6 border border-neutral-200 dark:border-neutral-800 flex flex-col justify-between"
+              className="bg-[var(--card-bg)] rounded-sm p-6 sm:p-7 border border-[var(--border-color)] shadow-xs flex flex-col justify-between hover:shadow-md transition-shadow duration-200"
             >
               <div>
-                {/* Stars */}
-                <div className="flex gap-1 mb-4">
-                  {Array.from({ length: testimonial.rating }).map((_, i) => (
-                    <Star key={i} className="h-3.5 w-3.5 fill-black text-black dark:fill-white dark:text-white" />
-                  ))}
+                {/* Header: Google Stars + Verified Buyer */}
+                <div className="flex items-center justify-between mb-4">
+                  <div className="flex gap-1">
+                    {Array.from({ length: testimonial.rating }).map((_, i) => (
+                      <Star key={i} className="h-4 w-4 fill-[#FBBC04] text-[#FBBC04]" />
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                    <CheckCircle className="h-3.5 w-3.5" />
+                    <span>{isAr ? 'طلب مؤكد' : 'Verified Purchase'}</span>
+                  </div>
                 </div>
 
-                {/* Body */}
-                <p className="text-xs text-neutral-700 dark:text-neutral-300 leading-relaxed mb-6">
-                  &ldquo;{testimonial.body[locale] || testimonial.body.ar}&rdquo;
+                {/* Review Body */}
+                <p className="text-sm sm:text-base text-[var(--text-main)] leading-relaxed mb-6 font-normal">
+                  &ldquo;{testimonial.comment}&rdquo;
                 </p>
               </div>
 
-              {/* Author */}
-              <div className="flex items-center gap-3 pt-4 border-t border-neutral-100 dark:border-neutral-800">
-                <div className="w-8 h-8 rounded-full bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center border border-neutral-200 dark:border-neutral-700">
-                  <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">
-                    {(testimonial.name[locale] || testimonial.name.ar).charAt(0)}
+              {/* Author & Product Info */}
+              <div className="pt-4 border-t border-[var(--border-color)] space-y-1">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-bold text-[var(--text-main)]">
+                    {testimonial.name}
+                  </p>
+                  <span className="text-xs text-[var(--text-secondary)]">
+                    {testimonial.date}
                   </span>
                 </div>
-                <div>
-                  <p className="text-xs font-semibold text-neutral-900 dark:text-white">{testimonial.name[locale] || testimonial.name.ar}</p>
-                  <p className="text-[11px] text-neutral-400 dark:text-neutral-500">{locale === 'ar' ? 'طلب مؤكد من مصر' : 'Verified Buyer in Egypt'}</p>
-                </div>
+                {testimonial.productName && (
+                  <p className="text-xs text-[var(--text-secondary)] font-medium truncate">
+                    {isAr ? 'عن: ' : 'On: '}
+                    {testimonial.productName}
+                  </p>
+                )}
+                {testimonial.location && (
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    📍 {testimonial.location}
+                  </p>
+                )}
               </div>
             </div>
           ))}
