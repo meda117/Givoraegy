@@ -100,8 +100,8 @@ export default function AdminMediaPage() {
           </h1>
           <p className="text-xs text-[var(--text-muted)] mt-1">
             {isAr
-              ? 'جميع الصور والفيديوهات ترفع مباشرة على شبكة ImageKit العالمية وتخزن بياناتها في فايربيس'
-              : 'Direct integration with ImageKit CDN & persistent Firestore catalog'}
+              ? 'جميع الصور والفيديوهات ترفع مباشرة على شبكة ImageKit العالمية وتخزن بياناتها في السحابة المركزية'
+              : 'Direct integration with ImageKit CDN & persistent secure catalog'}
           </p>
         </div>
 

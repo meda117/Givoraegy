@@ -134,8 +134,8 @@ export function AdminOverview({ locale }: { locale: Locale }) {
           </h1>
           <p className="text-xs text-[var(--text-muted)] mt-1">
             {isAr
-              ? 'مؤشرات الأداء الحقيقية ومتابعة الطلبات المباشرة من قاعدة بيانات Firestore'
-              : 'Real-time performance metrics synchronized directly from Firestore'}
+              ? 'مؤشرات الأداء الحقيقية ومتابعة الطلبات المباشرة من قاعدة البيانات المركزية'
+              : 'Real-time performance metrics synchronized directly from the central database'}
           </p>
         </div>
 
@@ -225,7 +225,7 @@ export function AdminOverview({ locale }: { locale: Locale }) {
               {isAr ? 'أحدث الطلبات المسجلة' : 'Recent Live Orders'}
             </h2>
             <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              {isAr ? 'تحديث لحظي من قاعدة بيانات فايربيس' : 'Live synchronized from Firestore orders collection'}
+              {isAr ? 'تحديث لحظي ومباشر من قاعدة البيانات المركزية' : 'Live synchronized from central database records'}
             </p>
           </div>
           <Link

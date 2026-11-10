@@ -112,7 +112,7 @@ export default function AdminCustomersPage() {
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             {isAr
               ? `بيانات حية مستخرجة من سجلات الطلبات في قاعدة البيانات • ${customers.length} عميل فريد`
-              : `Aggregated live customer profiles from Firestore • ${customers.length} unique customers`}
+              : `Aggregated live customer profiles from database • ${customers.length} unique customers`}
           </p>
         </div>
         <Button

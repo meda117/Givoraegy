@@ -143,14 +143,14 @@ export default function AdminPagesManager() {
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
             {isAr
-              ? 'تعديل وحفظ محتوى الصفحات الثابتة (من نحن، السياسات، الأسئلة الشائعة) مباشرة في فايربيز'
-              : 'Edit static legal and informational page contents persisted directly in Firestore'}
+              ? 'تعديل وحفظ محتوى الصفحات الثابتة (من نحن، السياسات، الأسئلة الشائعة) مباشرة في قاعدة البيانات المركزية'
+              : 'Edit static legal and informational page contents persisted directly in central database'}
           </p>
         </div>
         {savedSuccess && (
           <span className="text-xs text-emerald-600 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 rounded font-medium flex items-center gap-1.5 animate-in fade-in">
             <Check className="h-3.5 w-3.5" />
-            {isAr ? 'تم حفظ التعديلات في فايربيز بنجاح' : 'Changes saved to Firestore'}
+            {isAr ? 'تم حفظ التعديلات بنجاح' : 'Changes saved successfully'}
           </span>
         )}
       </div>
@@ -214,7 +214,7 @@ export default function AdminPagesManager() {
 
               <div className="pt-2">
                 <Button type="submit" isLoading={isSaving} leftIcon={<Check className="h-4 w-4" />}>
-                  {isAr ? 'حفظ التعديلات في فايربيز' : 'Save Changes'}
+                  {isAr ? 'حفظ التعديلات' : 'Save Changes'}
                 </Button>
               </div>
             </form>

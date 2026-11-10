@@ -11,38 +11,6 @@ const SUBCATEGORIES = [
   { id: 'chocolates', name: { ar: 'شوكولاتة مخصصة', en: 'Custom Chocolates' } },
 ];
 
-const DEFAULT_TRENDING_GIFTS: Product[] = [
-  {
-    id: '2',
-    slug: { ar: 'personalized-name-necklace', en: 'personalized-name-necklace', translationStatus: 'auto' },
-    name: { ar: 'سلسلة اسم بالفضة الإيطالي', en: 'Personalized Silver Name Necklace', translationStatus: 'auto' },
-    description: { ar: 'سلسلة فضة عيار 925 مطلية دهب ومحفورة بالاسم حسب طلبك', en: '925 silver gold-plated necklace with custom name engraving', translationStatus: 'auto' },
-    shortDescription: { ar: 'سلسلة مميزة بالاسم وتفصيل شيك', en: 'Custom name necklace with luxury finish', translationStatus: 'auto' },
-    type: 'physical',
-    status: 'published',
-    categoryIds: ['personalized', 'accessories', 'trending-gifts'],
-    mainCategory: 'trending-gifts',
-    images: [],
-    videos: [],
-    basePrice: 350,
-    currency: 'EGP',
-    inventory: 32,
-    trackInventory: true,
-    allowBackorder: false,
-    variants: [],
-    badges: ['new', 'best_seller'],
-    tags: ['necklace', 'personalized'],
-    isFeatured: true,
-    isNewArrival: true,
-    isBestSeller: true,
-    relatedProductIds: [],
-    ratings: { average: 4.7, count: 89, distribution: {} },
-    seo: {},
-    createdAt: '2026-10-01T00:00:00Z',
-    updatedAt: '2026-11-01T00:00:00Z',
-  },
-];
-
 export async function generateMetadata({ params }: Props) {
   const { locale } = await params;
   return {
@@ -63,7 +31,7 @@ export default async function TrendingGiftsPage({ params }: Props) {
       }
       mainCategory="trending-gifts"
       subcategories={SUBCATEGORIES}
-      products={DEFAULT_TRENDING_GIFTS}
+      products={[]}
       locale={locale as 'ar' | 'en'}
     />
   );

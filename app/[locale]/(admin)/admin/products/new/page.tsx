@@ -80,24 +80,7 @@ export default function NewProductWorkflowPage() {
   // 1. GIFT BOX WORKFLOW STATES
   // ----------------------------------------------------
   const [targetAudience, setTargetAudience] = useState<GiftBoxAudience>('women');
-  const [boxContents, setBoxContents] = useState<GiftBoxItem[]>([
-    {
-      id: 'ext-1',
-      source: 'external',
-      name: { ar: 'ورد طبيعي دائم (Eternal Rose)', en: 'Eternal Preserved Rose' },
-      description: { ar: 'وردة طبيعية مجهزة لتدوم لأكثر من عام', en: 'Preserved rose that lasts over a year' },
-      quantity: 1,
-      order: 1,
-    },
-    {
-      id: 'ext-2',
-      source: 'external',
-      name: { ar: 'كارت إهداء كلاسيكي مختوم بالشمع', en: 'Wax-Sealed Greeting Card' },
-      description: { ar: 'كارت فاخر يُكتب عليه رسالة العميل', en: 'Luxury card inscribed with custom message' },
-      quantity: 1,
-      order: 2,
-    },
-  ]);
+  const [boxContents, setBoxContents] = useState<GiftBoxItem[]>([]);
 
   // External item draft input
   const [extNameAr, setExtNameAr] = useState('');
@@ -402,7 +385,7 @@ export default function NewProductWorkflowPage() {
             <p className="text-xs text-neutral-500 dark:text-neutral-400">
               {isAr
                 ? 'حفظ فوري ومباشر في قاعدة بيانات جيفورا ورفع الصور ومقاطع الفيديو على ImageKit CDN'
-                : 'Direct persistence to live Firestore database and media assets on ImageKit CDN'}
+                : 'Direct persistence to central database and media assets on ImageKit CDN'}
             </p>
           </div>
         </div>

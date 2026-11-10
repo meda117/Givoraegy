@@ -77,13 +77,13 @@ export default function AdminSEOPage() {
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
             {isAr
-              ? 'ضبط العناوين والأوصاف الترويجية وصور المشاركة مع حفظها مباشرة في فايربيز'
+              ? 'ضبط العناوين والأوصاف الترويجية وصور المشاركة مع حفظها مباشرة في قاعدة البيانات المركزية'
               : 'Configure multilingual titles, meta descriptions, and OpenGraph social previews'}
           </p>
         </div>
         {savedSuccess && (
           <span className="text-xs text-emerald-600 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 rounded font-medium flex items-center gap-1.5 animate-in fade-in">
-            <Check className="h-3.5 w-3.5" /> {isAr ? 'تم حفظ إعدادات SEO في فايربيز' : 'Saved to Firestore'}
+            <Check className="h-3.5 w-3.5" /> {isAr ? 'تم حفظ إعدادات SEO بنجاح' : 'Saved successfully'}
           </span>
         )}
       </div>
@@ -139,7 +139,7 @@ export default function AdminSEOPage() {
           </div>
 
           <Button type="submit" isLoading={isSaving} leftIcon={<Check className="h-4 w-4" />}>
-            {isAr ? 'حفظ إعدادات SEO في فايربيز' : 'Save SEO Settings'}
+            {isAr ? 'حفظ إعدادات SEO' : 'Save SEO Settings'}
           </Button>
         </form>
       )}

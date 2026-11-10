@@ -119,7 +119,7 @@ export default function AdminReviewsPage() {
             {isAr ? 'إدارة التقييمات والآراء' : 'Reviews & Testimonials Management'}
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
-            {isAr ? 'مراجعة آراء العملاء واعتمادها وحفظها في فايربيز مع تمييزها بالصفحة الرئيسية' : 'Moderate customer reviews stored directly in Firestore'}
+            {isAr ? 'مراجعة آراء العملاء واعتمادها في قاعدة البيانات المركزية مع تمييزها بالصفحة الرئيسية' : 'Moderate customer reviews stored in central database'}
           </p>
         </div>
         <Button onClick={() => setShowAddModal(true)} leftIcon={<Plus className="h-4 w-4" />}>
@@ -172,7 +172,7 @@ export default function AdminReviewsPage() {
               required
             />
             <div className="flex gap-2 pt-2">
-              <Button type="submit" isLoading={isSubmitting}>{isAr ? 'حفظ في فايربيز' : 'Save Review'}</Button>
+              <Button type="submit" isLoading={isSubmitting}>{isAr ? 'حفظ التقييم' : 'Save Review'}</Button>
               <Button type="button" variant="outline" onClick={() => setShowAddModal(false)}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
             </div>
           </form>

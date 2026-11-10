@@ -194,7 +194,7 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             {isAr
               ? `بيانات حية مباشرة من قاعدة البيانات • إجمالي ${products.length} منتج مسجل`
-              : `Live Firestore records • Total ${products.length} products registered`}
+              : `Live database records • Total ${products.length} products registered`}
           </p>
         </div>
         <div className="flex items-center gap-2">

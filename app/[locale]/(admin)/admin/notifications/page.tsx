@@ -84,8 +84,8 @@ export default function AdminNotificationsPage() {
         </h1>
         <p className="text-xs text-[var(--text-secondary)] mt-1">
           {isAr
-            ? 'إرسال الإشعارات الفورية للعملاء وحفظ سجل الحملات مباشرة في فايربيز'
-            : 'Broadcast push announcements and track notification history in Firestore'}
+            ? 'إرسال الإشعارات الفورية للعملاء وحفظ سجل الحملات مباشرة في قاعدة البيانات المركزية'
+            : 'Broadcast push announcements and track notification history in central database'}
         </p>
       </div>
 
@@ -107,7 +107,7 @@ export default function AdminNotificationsPage() {
           {sentSuccess && (
             <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-sm text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-2 animate-in fade-in">
               <Check className="h-4 w-4" />
-              <span>{isAr ? 'تم إرسال وحفظ الإشعار بنجاح في قاعدة البيانات' : 'Notification dispatched and stored in Firestore'}</span>
+              <span>{isAr ? 'تم إرسال وحفظ الإشعار بنجاح في قاعدة البيانات' : 'Notification dispatched and stored in database'}</span>
             </div>
           )}
 

@@ -139,7 +139,7 @@ export default function AdminCategoriesPage() {
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             {isAr
               ? `أقسام وفئات المتجر المخزنة في قاعدة البيانات • ${categories.length} فئات مسجلة`
-              : `Store taxonomy in live Firestore database • ${categories.length} categories`}
+              : `Store taxonomy in central database • ${categories.length} categories`}
           </p>
         </div>
         <div className="flex items-center gap-2">

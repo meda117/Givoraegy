@@ -132,7 +132,7 @@ export default function AdminUsersPage() {
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             {isAr
               ? `الحسابات المعتمدة في قاعدة البيانات ومتحكمات الأمان • ${admins.length} مشرفين`
-              : `Authorized administrator accounts in live Firestore • ${admins.length} accounts`}
+              : `Authorized administrator accounts in central database • ${admins.length} accounts`}
           </p>
         </div>
         <div className="flex items-center gap-2">

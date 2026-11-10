@@ -123,7 +123,7 @@ export default function AdminHomepageManagement() {
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             {isAr
               ? 'التحكم في ظهور وترتيب ونصوص أقسام المتجر المحفوظة في قاعدة البيانات'
-              : 'Configure visibility, ordering, and Egyptian Arabic headlines in live Firestore'}
+              : 'Configure visibility, ordering, and Egyptian Arabic headlines in central database'}
           </p>
         </div>
         {savedSuccess && (

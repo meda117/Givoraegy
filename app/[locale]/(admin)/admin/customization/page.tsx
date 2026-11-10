@@ -156,7 +156,7 @@ export default function AdminCustomizationPage() {
               <span>{isAr ? 'هذا الحقل إجباري لإتمام الطلب' : 'Required field'}</span>
             </label>
             <div className="flex gap-2 pt-3">
-              <Button type="submit" isLoading={isSaving}>{isAr ? 'حفظ الحقل في فايربيز' : 'Save Field'}</Button>
+              <Button type="submit" isLoading={isSaving}>{isAr ? 'حفظ الحقل وتفعيله' : 'Save & Activate Field'}</Button>
               <Button type="button" variant="outline" onClick={() => setShowAddModal(false)}>
                 {isAr ? 'إلغاء' : 'Cancel'}
               </Button>

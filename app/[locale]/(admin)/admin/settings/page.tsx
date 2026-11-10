@@ -15,8 +15,8 @@ export default function AdminSettingsPage() {
   const [siteNameAr, setSiteNameAr] = useState('جيفورا');
   const [siteNameEn, setSiteNameEn] = useState('Givora');
   const [contactEmail, setContactEmail] = useState('care@givora.com');
-  const [contactPhone, setContactPhone] = useState('+20 100 123 4567');
-  const [whatsapp, setWhatsapp] = useState('+20 100 123 4567');
+  const [contactPhone, setContactPhone] = useState('');
+  const [whatsapp, setWhatsapp] = useState('');
   const [currency, setCurrency] = useState('EGP');
   const [currencySymbolAr, setCurrencySymbolAr] = useState('ج.م');
   const [maintenanceMode, setMaintenanceMode] = useState(false);
@@ -158,12 +158,14 @@ export default function AdminSettingsPage() {
               />
               <Input
                 label={isAr ? 'رقم الهاتف المباشر' : 'Phone'}
+                placeholder="010XXXXXXXX"
                 value={contactPhone}
                 onChange={(e) => setContactPhone(e.target.value)}
                 dir="ltr"
               />
               <Input
                 label={isAr ? 'رقم الواتساب المعتمد' : 'WhatsApp'}
+                placeholder="010XXXXXXXX"
                 value={whatsapp}
                 onChange={(e) => setWhatsapp(e.target.value)}
                 dir="ltr"

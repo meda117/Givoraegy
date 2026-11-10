@@ -232,7 +232,7 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             {isAr
               ? `بيانات حية مباشرة من قاعدة البيانات • إجمالي ${orders.length} طلب مسجل`
-              : `Live Firestore records • Total ${orders.length} orders registered`}
+              : `Live database records • Total ${orders.length} orders registered`}
           </p>
         </div>
 
