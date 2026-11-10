@@ -181,20 +181,20 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
   const SidebarContent = () => (
     <div className="flex flex-col h-full bg-[var(--card-bg)] text-[var(--text-main)]">
       {/* Brand Header */}
-      <div className="p-5 border-b border-[var(--border-color)] flex items-center justify-between">
+      <div className="p-6 border-b border-[var(--border-color)] flex items-center justify-between">
         <div>
-          <GivoraLogo className="h-6" />
-          <span className="text-[10px] uppercase tracking-widest text-[var(--text-secondary)] block mt-1">
-            {isAr ? 'لوحة الإدارة الفاخرة' : 'Admin Workspace'}
+          <GivoraLogo className="h-7" />
+          <span className="text-xs font-bold uppercase tracking-widest text-[var(--text-secondary)] block mt-1">
+            {isAr ? 'لوحة الإدارة الرئيسية' : 'Admin Workspace'}
           </span>
         </div>
       </div>
 
       {/* Nav Groups */}
-      <nav className="flex-1 p-3 overflow-y-auto space-y-6">
+      <nav className="flex-1 p-3.5 overflow-y-auto space-y-6">
         {NAV_GROUPS.map((group, gIdx) => (
-          <div key={gIdx} className="space-y-1">
-            <span className="px-3 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] block mb-1.5">
+          <div key={gIdx} className="space-y-1.5">
+            <span className="px-3 text-xs sm:text-[13px] font-black uppercase tracking-wider text-[var(--text-secondary)] block mb-2">
               {group.title[locale]}
             </span>
 
@@ -213,37 +213,37 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
                         <button
                           onClick={() => toggle(item.id)}
                           className={cn(
-                            'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-sm font-semibold transition-colors',
+                            'w-full flex items-center gap-3 px-3.5 py-3 rounded-md text-[15px] sm:text-base font-extrabold transition-all duration-150',
                             active
-                              ? 'bg-[var(--text-main)] text-[var(--bg-main)]'
+                              ? 'bg-[var(--text-main)] text-[var(--bg-main)] shadow-xs'
                               : 'text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)]'
                           )}
                         >
-                          <Icon className="h-4 w-4 flex-shrink-0" />
-                          <span className="flex-1 text-start">{label}</span>
+                          <Icon className="h-5 w-5 flex-shrink-0" />
+                          <span className="flex-1 text-start leading-snug">{label}</span>
                           {item.badge && (
-                            <span className="bg-emerald-500 text-white text-xs px-2 py-0.5 rounded-full font-bold">
+                            <span className="bg-emerald-500 text-white text-xs px-2.5 py-0.5 rounded-full font-bold">
                               {item.badge}
                             </span>
                           )}
                           {isExpanded ? (
-                            <ChevronDown className="h-3.5 w-3.5" />
+                            <ChevronDown className="h-4 w-4" />
                           ) : (
-                            <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
+                            <ChevronRight className="h-4 w-4 rtl:rotate-180" />
                           )}
                         </button>
 
                         {isExpanded && (
-                          <ul className="ms-5 mt-1 space-y-0.5 border-s border-[var(--border-color)] ps-2.5">
+                          <ul className="ms-6 mt-1 space-y-1 border-s-2 border-[var(--border-color)] ps-3">
                             {item.children!.map((child) => (
                               <li key={child.href}>
                                 <Link
                                   href={`/${locale}${child.href}`}
                                   prefetch={true}
                                   className={cn(
-                                    'block px-2.5 py-1.5 rounded-sm text-xs sm:text-sm font-medium transition-colors',
+                                    'block px-3 py-2.5 rounded-md text-sm sm:text-[15px] font-bold transition-colors',
                                     isActive(child.href)
-                                      ? 'text-[var(--text-main)] font-bold bg-[var(--bg-secondary)]'
+                                      ? 'text-[var(--text-main)] font-black bg-[var(--bg-secondary)]'
                                       : 'text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)]'
                                   )}
                                 >
@@ -259,16 +259,16 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
                         href={`/${locale}${item.href}`}
                         prefetch={true}
                         className={cn(
-                          'flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-sm font-semibold transition-colors',
+                          'flex items-center gap-3 px-3.5 py-3 rounded-md text-[15px] sm:text-base font-extrabold transition-all duration-150',
                           active
-                            ? 'bg-[var(--text-main)] text-[var(--bg-main)]'
+                            ? 'bg-[var(--text-main)] text-[var(--bg-main)] shadow-xs'
                             : 'text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)]'
                         )}
                       >
-                        <Icon className="h-4 w-4 flex-shrink-0" />
-                        <span className="flex-1">{label}</span>
+                        <Icon className="h-5 w-5 flex-shrink-0" />
+                        <span className="flex-1 leading-snug">{label}</span>
                         {item.badge && (
-                          <span className="bg-emerald-500 text-white text-xs px-2 py-0.5 rounded-full font-bold">
+                          <span className="bg-emerald-500 text-white text-xs px-2.5 py-0.5 rounded-full font-bold">
                             {item.badge}
                           </span>
                         )}
@@ -287,7 +287,7 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex flex-col w-64 bg-[var(--card-bg)] border-e border-[var(--border-color)] h-screen sticky top-0 flex-shrink-0">
+      <aside className="hidden lg:flex flex-col w-72 bg-[var(--card-bg)] border-e border-[var(--border-color)] h-screen sticky top-0 flex-shrink-0">
         <SidebarContent />
       </aside>
 
@@ -295,7 +295,7 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
       {isOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
           <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setIsOpen(false)} />
-          <aside className="relative flex flex-col w-64 bg-[var(--card-bg)] h-full overflow-auto z-10">
+          <aside className="relative flex flex-col w-72 bg-[var(--card-bg)] h-full overflow-auto z-10">
             <button
               onClick={() => setIsOpen(false)}
               className="absolute top-4 end-4 p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-main)]"

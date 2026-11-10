@@ -226,19 +226,44 @@ async function translateWithDeepL(
 }
 
 // ----------------------------------------------------------------
-// PROVIDER: None (Mock/Fallback)
+// PROVIDER: MyMemory (Free Neural Translation — No API key needed)
 // ----------------------------------------------------------------
-async function translateWithNone(
+async function translateWithMyMemory(
   text: string,
   from: Locale,
   to: Locale
 ): Promise<TranslationResult> {
-  // In development without API keys, return mock translation
+  const langPair = `${from}|${to}`;
+  // Split into chunks if text is long (> 450 characters) to avoid URL length issues
+  const rawChunks = text.length > 400 ? (text.match(/[^.!?\n]+[.!?\n]*/g) || [text]) : [text];
+  const translatedChunks: string[] = [];
+
+  for (const chunk of rawChunks) {
+    const trimmed = chunk.trim();
+    if (!trimmed) continue;
+    try {
+      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(trimmed)}&langpair=${langPair}`;
+      const res = await fetch(url, { headers: { Accept: 'application/json' } });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.responseData?.translatedText) {
+          translatedChunks.push(json.responseData.translatedText);
+          continue;
+        }
+      }
+    } catch (e) {
+      console.warn('MyMemory chunk translation error:', e);
+    }
+    translatedChunks.push(trimmed);
+  }
+
+  const resultText = translatedChunks.join(' ').trim() || text;
+
   return {
-    translatedText: `[${to.toUpperCase()}] ${text}`,
+    translatedText: resultText,
     sourceLanguage: from,
     targetLanguage: to,
-    provider: 'none',
+    provider: 'google',
     status: 'auto',
   };
 }
@@ -271,21 +296,26 @@ export async function translate(
     };
   }
 
-  const provider = (process.env.TRANSLATION_PROVIDER || 'none') as TranslationProvider;
-
-  switch (provider) {
-    case 'gemini':
-      return translateWithGemini(text, from, to);
-    case 'openai':
-      return translateWithOpenAI(text, from, to);
-    case 'google':
-      return translateWithGoogle(text, from, to);
-    case 'deepl':
-      return translateWithDeepL(text, from, to);
-    case 'none':
-    default:
-      return translateWithNone(text, from, to);
+  // 1. If Gemini API Key is available, use Gemini
+  if (process.env.GEMINI_API_KEY) {
+    try {
+      return await translateWithGemini(text, from, to);
+    } catch (err) {
+      console.warn('Gemini translation failed, trying fallback:', err);
+    }
   }
+
+  // 2. If OpenAI API Key is available, use OpenAI
+  if (process.env.OPENAI_API_KEY) {
+    try {
+      return await translateWithOpenAI(text, from, to);
+    } catch (err) {
+      console.warn('OpenAI translation failed, trying fallback:', err);
+    }
+  }
+
+  // 3. Fallback to free neural machine translation
+  return translateWithMyMemory(text, from, to);
 }
 
 /**

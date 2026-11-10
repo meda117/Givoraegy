@@ -2,8 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Heart, ShoppingBag, Eye, Gift, Sparkles } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { Heart, ShoppingBag, Eye, Gift, Sparkles, ArrowRight } from 'lucide-react';
 import { cn, formatPrice, calculateDiscount, t } from '@/lib/utils';
 import { imagekitPresets } from '@/lib/imagekit/service';
 import type { Locale, Product } from '@/types';
@@ -20,7 +19,7 @@ export function ProductCard({ product, locale }: ProductCardProps) {
   const name = t(product.name, locale);
   const shortDesc = t(product.shortDescription, locale);
   const slug = t(product.slug, locale);
-  const coverImage = product.images?.find(img => img.isCover) || product.images?.[0];
+  const coverImage = product.images?.find((img) => img.isCover) || product.images?.[0];
   const hoverImage = product.images?.[1];
 
   const hasDiscount = product.discountedPrice && product.discountedPrice < product.basePrice;
@@ -30,131 +29,160 @@ export function ProductCard({ product, locale }: ProductCardProps) {
 
   return (
     <article
-      className="group relative flex flex-col"
+      className="group relative flex flex-col justify-between bg-[var(--card-bg)] rounded-md border border-[var(--border-color)] p-3 sm:p-4.5 shadow-xs hover:shadow-xl hover:border-black/30 dark:hover:border-white/30 transition-all duration-300"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
-      {/* Image Container */}
-      <div className="relative block aspect-square overflow-hidden rounded-sm bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 mb-3">
-        {/* Main Image Link */}
-        <Link
-          href={`/${locale}/products/${slug}`}
-          className="absolute inset-0 z-0 block"
-          aria-label={name}
-        >
-          {coverImage ? (
-            <Image
-              src={isHovered && hoverImage
-                ? imagekitPresets.productThumbnail(hoverImage.url)
-                : imagekitPresets.productThumbnail(coverImage.url)}
-              alt={t(coverImage.alt, locale) || name}
-              fill
-              className="object-cover transition-transform duration-300 group-hover:scale-102"
-              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-            />
-          ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center text-neutral-400 dark:text-neutral-600 gap-1.5">
-              {product.type === 'gift_box' || product.type === 'gift-box' ? (
-                <Gift className="h-8 w-8 stroke-[1.25]" />
-              ) : (
-                <Sparkles className="h-8 w-8 stroke-[1.25]" />
-              )}
-              <span className="text-[10px] tracking-wider uppercase text-neutral-400">
-                {product.type === 'gift_box' || product.type === 'gift-box'
-                  ? (locale === 'ar' ? 'بوكس هدية' : 'Gift Box')
-                  : (locale === 'ar' ? 'هدية مميزة' : 'Trending Gift')}
-              </span>
-            </div>
-          )}
-        </Link>
-
-        {/* Badges */}
-        <div className="absolute top-2.5 start-2.5 flex flex-col gap-1.5 z-10 pointer-events-none">
-          {hasDiscount && (
-            <span className="bg-black text-white dark:bg-white dark:text-black text-xs font-bold px-2.5 py-0.5 rounded-xs tracking-wider">
-              {discountPercent}% {locale === 'ar' ? 'خصم' : 'OFF'}
-            </span>
-          )}
-          {product.isNewArrival && (
-            <span className="bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200 text-xs font-bold px-2.5 py-0.5 rounded-xs border border-neutral-200 dark:border-neutral-700 uppercase">
-              {locale === 'ar' ? 'جديد' : 'New'}
-            </span>
-          )}
-          {product.isBestSeller && (
-            <span className="bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 text-xs font-bold px-2.5 py-0.5 rounded-xs uppercase">
-              {locale === 'ar' ? 'الأكتر طلباً' : 'Best Seller'}
-            </span>
-          )}
-        </div>
-
-        {/* Quick actions */}
-        <div className={cn(
-          'absolute top-2.5 end-2.5 flex flex-col gap-1.5 transition-all duration-200 z-10',
-          isHovered ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-1 pointer-events-none'
-        )}>
-          <button
-            type="button"
-            onClick={(e) => { e.preventDefault(); e.stopPropagation(); setIsWishlisted(!isWishlisted); }}
-            className={cn(
-              'w-8 h-8 rounded-sm flex items-center justify-center border transition-colors shadow-xs',
-              isWishlisted
-                ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white'
-                : 'bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:text-black dark:hover:text-white'
-            )}
-            aria-label="Wishlist"
-          >
-            <Heart className="h-3.5 w-3.5" fill={isWishlisted ? 'currentColor' : 'none'} />
-          </button>
+      <div>
+        {/* Image Container */}
+        <div className="relative block aspect-square overflow-hidden rounded-sm bg-neutral-100 dark:bg-neutral-900 border border-[var(--border-color)] mb-3.5">
+          {/* Main Image Link */}
           <Link
             href={`/${locale}/products/${slug}`}
-            className="w-8 h-8 rounded-sm bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:text-black dark:hover:text-white flex items-center justify-center shadow-xs transition-colors"
-            aria-label="View Product"
+            className="absolute inset-0 z-0 block"
+            aria-label={name}
           >
-            <Eye className="h-3.5 w-3.5" />
+            {coverImage ? (
+              <Image
+                src={
+                  isHovered && hoverImage
+                    ? imagekitPresets.productThumbnail(hoverImage.url)
+                    : imagekitPresets.productThumbnail(coverImage.url)
+                }
+                alt={t(coverImage.alt, locale) || name}
+                fill
+                className="object-cover transition-transform duration-500 group-hover:scale-105"
+                sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+              />
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center text-neutral-400 dark:text-neutral-600 gap-2">
+                {product.type === 'gift_box' || product.type === 'gift-box' ? (
+                  <Gift className="h-10 w-10 stroke-[1.25]" />
+                ) : (
+                  <Sparkles className="h-10 w-10 stroke-[1.25]" />
+                )}
+                <span className="text-xs font-bold tracking-wider uppercase text-neutral-400">
+                  {product.type === 'gift_box' || product.type === 'gift-box'
+                    ? locale === 'ar'
+                      ? 'بوكس هدية فاخر'
+                      : 'Luxury Gift Box'
+                    : locale === 'ar'
+                    ? 'هدية سبيشال'
+                    : 'Special Gift'}
+                </span>
+              </div>
+            )}
+          </Link>
+
+          {/* Luxury High-Contrast Badges */}
+          <div className="absolute top-2.5 start-2.5 flex flex-col gap-1.5 z-10 pointer-events-none">
+            {hasDiscount && (
+              <span className="bg-red-600 text-white text-xs font-black px-2.5 py-0.5 rounded-xs tracking-wider shadow-xs">
+                {discountPercent}% {locale === 'ar' ? 'خصم' : 'OFF'}
+              </span>
+            )}
+            {product.isNewArrival && (
+              <span className="bg-neutral-900 text-white dark:bg-white dark:text-black text-xs font-extrabold px-2.5 py-0.5 rounded-xs shadow-xs uppercase">
+                {locale === 'ar' ? 'جديد' : 'New'}
+              </span>
+            )}
+            {product.isBestSeller && (
+              <span className="bg-[#FBBC04] text-neutral-950 text-xs font-black px-2.5 py-0.5 rounded-xs shadow-xs uppercase">
+                {locale === 'ar' ? 'الأكتر طلباً' : 'Best Seller'}
+              </span>
+            )}
+          </div>
+
+          {/* Quick actions (Wishlist & View) */}
+          <div
+            className={cn(
+              'absolute top-2.5 end-2.5 flex flex-col gap-1.5 transition-all duration-200 z-10',
+              isHovered ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-1 pointer-events-none sm:group-hover:opacity-100 sm:group-hover:translate-y-0 sm:group-hover:pointer-events-auto'
+            )}
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsWishlisted(!isWishlisted);
+              }}
+              className={cn(
+                'w-9 h-9 rounded-sm flex items-center justify-center border transition-all shadow-xs cursor-pointer',
+                isWishlisted
+                  ? 'bg-red-600 text-white border-red-600'
+                  : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-200 border-neutral-200 dark:border-neutral-700 hover:text-red-500'
+              )}
+              aria-label="Wishlist"
+            >
+              <Heart className="h-4 w-4" fill={isWishlisted ? 'currentColor' : 'none'} />
+            </button>
+            <Link
+              href={`/${locale}/products/${slug}`}
+              className="w-9 h-9 rounded-sm bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-200 border border-neutral-200 dark:border-neutral-700 hover:text-black dark:hover:text-white flex items-center justify-center shadow-xs transition-colors"
+              aria-label="View Product"
+            >
+              <Eye className="h-4 w-4" />
+            </Link>
+          </div>
+
+          {/* Desktop Hover Action Banner */}
+          <Link
+            href={`/${locale}/products/${slug}`}
+            className={cn(
+              'hidden sm:flex absolute bottom-0 inset-x-0 py-3 text-sm font-extrabold text-center',
+              'bg-black text-white dark:bg-white dark:text-black',
+              'items-center justify-center gap-2 transition-all duration-200 z-10',
+              isHovered ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
+            )}
+          >
+            <ShoppingBag className="h-4 w-4" />
+            <span>{locale === 'ar' ? 'تخصيص وطلب الهدية' : 'Customize & Order'}</span>
           </Link>
         </div>
 
-        {/* Add to cart / View product action link on hover */}
-        <Link
-          href={`/${locale}/products/${slug}`}
-          className={cn(
-            'absolute bottom-0 inset-x-0 py-3 text-sm font-bold text-center',
-            'bg-black text-white dark:bg-white dark:text-black',
-            'flex items-center justify-center gap-2 transition-all duration-200 z-10',
-            isHovered ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
+        {/* Product Details - Prominent & Eye-Catching */}
+        <div className="flex flex-col gap-1.5">
+          <Link href={`/${locale}/products/${slug}`}>
+            <h3 className="text-base sm:text-lg font-extrabold text-[var(--text-main)] hover:opacity-75 transition-opacity line-clamp-2 leading-snug tracking-tight">
+              {name}
+            </h3>
+          </Link>
+          {shortDesc && (
+            <p className="text-xs sm:text-sm text-[var(--text-secondary)] font-medium line-clamp-1">
+              {shortDesc}
+            </p>
           )}
-        >
-          <ShoppingBag className="h-4 w-4" />
-          <span>{locale === 'ar' ? 'ضيف للسلة' : 'Add to Cart'}</span>
-        </Link>
+        </div>
       </div>
 
-      {/* Product info */}
-      <div className="flex-1 flex flex-col gap-1.5">
-        <Link href={`/${locale}/products/${slug}`}>
-          <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100 hover:opacity-75 transition-opacity line-clamp-2 leading-snug">
-            {name}
-          </h3>
-        </Link>
-        {shortDesc && (
-          <p className="text-xs sm:text-sm text-neutral-500 dark:text-neutral-400 line-clamp-1">{shortDesc}</p>
-        )}
-        <div className="flex items-center gap-2 mt-1">
+      {/* Pricing & Mobile Action CTA */}
+      <div className="pt-3 mt-2 border-t border-[var(--border-color)] flex items-center justify-between gap-2">
+        <div className="flex flex-col">
           {hasDiscount ? (
-            <>
-              <span className="text-base sm:text-lg font-bold text-neutral-950 dark:text-white">
+            <div className="flex items-baseline gap-1.5 flex-wrap">
+              <span className="text-lg sm:text-xl font-black text-[var(--text-main)]">
                 {formatPrice(product.discountedPrice!, 'EGP', locale)}
               </span>
-              <span className="text-sm text-neutral-400 dark:text-neutral-500 line-through">
+              <span className="text-xs text-[var(--text-secondary)] line-through font-semibold">
                 {formatPrice(product.basePrice, 'EGP', locale)}
               </span>
-            </>
+            </div>
           ) : (
-            <span className="text-base sm:text-lg font-bold text-neutral-950 dark:text-white">
+            <span className="text-lg sm:text-xl font-black text-[var(--text-main)]">
               {formatPrice(product.basePrice, 'EGP', locale)}
             </span>
           )}
         </div>
+
+        {/* Quick View / Order Link */}
+        <Link
+          href={`/${locale}/products/${slug}`}
+          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm bg-[var(--text-main)] text-[var(--bg-main)] text-xs font-bold hover:opacity-90 transition-opacity flex-shrink-0"
+        >
+          <span>{locale === 'ar' ? 'طلب' : 'Order'}</span>
+          <ArrowRight className="h-3 w-3 rtl:rotate-180" />
+        </Link>
       </div>
     </article>
   );

@@ -46,20 +46,20 @@ export function StoreHeader() {
 
           {/* Logo */}
           <Link href={`/${locale}`} className="flex-shrink-0">
-            <GivoraLogo className="h-8 md:h-10" />
+            <GivoraLogo className="h-9 md:h-11" />
           </Link>
 
           {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center gap-2 mx-auto">
+          <nav className="hidden md:flex items-center gap-3 mx-auto">
             {navLinks.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
                 className={cn(
-                  'px-4 py-2 text-xs font-semibold tracking-wider uppercase transition-colors rounded-xs',
+                  'px-4 py-2 text-[15px] sm:text-base font-extrabold transition-all rounded-sm',
                   pathname === link.href || (link.href !== `/${locale}` && pathname.startsWith(link.href))
-                    ? 'text-black dark:text-white font-bold border-b border-black dark:border-white'
-                    : 'text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                    ? 'text-black dark:text-white font-black border-b-2 border-black dark:border-white'
+                    : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white border-b-2 border-transparent'
                 )}
               >
                 {link.label}
@@ -68,14 +68,14 @@ export function StoreHeader() {
           </nav>
 
           {/* Actions */}
-          <div className="flex items-center gap-1.5 ms-auto">
+          <div className="flex items-center gap-1 sm:gap-2 ms-auto">
             {/* Theme switcher */}
             <ThemeSwitcher />
 
             {/* Language switcher */}
             <Link
               href={switchLocalePath}
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white transition-colors rounded-sm"
+              className="hidden sm:flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:text-black dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors rounded-sm border border-neutral-200 dark:border-neutral-800"
               title="Change language"
             >
               <Globe className="h-4 w-4" />
@@ -85,39 +85,39 @@ export function StoreHeader() {
             {/* Search */}
             <Link
               href={`/${locale}/search`}
-              className="p-2 text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white transition-colors rounded-sm"
+              className="p-2.5 text-neutral-700 dark:text-neutral-300 hover:text-black dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors rounded-full"
               aria-label={t('search')}
             >
-              <Search className="h-4 w-4" />
+              <Search className="h-5 w-5" />
             </Link>
 
             {/* Wishlist */}
             <Link
               href={`/${locale}/account/wishlist`}
-              className="p-2 text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white transition-colors rounded-sm"
+              className="p-2.5 text-neutral-700 dark:text-neutral-300 hover:text-black dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors rounded-full"
               aria-label={t('wishlist')}
             >
-              <Heart className="h-4 w-4" />
+              <Heart className="h-5 w-5" />
             </Link>
 
             {/* Account */}
             <Link
               href={`/${locale}/account`}
-              className="p-2 text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white transition-colors rounded-sm"
+              className="p-2.5 text-neutral-700 dark:text-neutral-300 hover:text-black dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors rounded-full"
               aria-label={t('account')}
             >
-              <User className="h-4 w-4" />
+              <User className="h-5 w-5" />
             </Link>
 
             {/* Cart */}
             <Link
               href={`/${locale}/cart`}
-              className="relative p-2 text-neutral-900 dark:text-white hover:opacity-80 transition-opacity rounded-sm"
+              className="relative p-2.5 text-black dark:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors rounded-full"
               aria-label={t('cart')}
             >
-              <ShoppingBag className="h-4 w-4" />
+              <ShoppingBag className="h-5 w-5" />
               {mounted && itemCount > 0 && (
-                <span className="absolute -top-0.5 -end-0.5 h-4 w-4 rounded-full bg-black text-white dark:bg-white dark:text-black text-[10px] font-bold flex items-center justify-center animate-in zoom-in-75 duration-200">
+                <span className="absolute top-1 end-1 h-4 w-4 rounded-full bg-black text-white dark:bg-white dark:text-black text-[10px] font-black flex items-center justify-center animate-in zoom-in-75 duration-200">
                   {itemCount > 99 ? '99+' : itemCount}
                 </span>
               )}
@@ -129,17 +129,17 @@ export function StoreHeader() {
       {/* Mobile Menu */}
       {isMobileMenuOpen && (
         <div className="md:hidden border-t border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#111111]">
-          <nav className="flex flex-col px-4 py-3 gap-1">
+          <nav className="flex flex-col px-4 py-4 gap-2">
             {navLinks.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
                 onClick={() => setIsMobileMenuOpen(false)}
                 className={cn(
-                  'px-3 py-2.5 text-sm font-medium rounded-sm transition-colors',
+                  'px-4 py-3 text-base font-bold rounded-sm transition-colors',
                   pathname === link.href
-                    ? 'bg-neutral-100 dark:bg-neutral-800 text-black dark:text-white font-semibold'
-                    : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-900 hover:text-black dark:hover:text-white'
+                    ? 'bg-neutral-100 dark:bg-neutral-800 text-black dark:text-white font-black'
+                    : 'text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-900'
                 )}
               >
                 {link.label}
@@ -148,10 +148,10 @@ export function StoreHeader() {
             <Link
               href={switchLocalePath}
               onClick={() => setIsMobileMenuOpen(false)}
-              className="flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white rounded-sm"
+              className="flex items-center gap-2 px-4 py-3 text-base font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-900 rounded-sm"
             >
-              <Globe className="h-4 w-4" />
-              {otherLocale === 'ar' ? 'العربية' : 'English'}
+              <Globe className="h-5 w-5" />
+              <span>{otherLocale === 'ar' ? 'العربية' : 'English'}</span>
             </Link>
           </nav>
         </div>

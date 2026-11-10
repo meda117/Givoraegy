@@ -163,30 +163,41 @@ export default function NewProductWorkflowPage() {
     fetchCatalog();
   }, []);
 
-  // Handle auto translate
+  // Helper to translate Arabic text to English automatically via backend
+  const translateText = async (text: string): Promise<string> => {
+    if (!text?.trim()) return '';
+    try {
+      const res = await fetch('/api/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: text.trim(), from: 'ar', to: 'en' }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return data.translatedText || text.trim();
+      }
+    } catch (err) {
+      console.warn('Auto translation failed:', err);
+    }
+    return text.trim();
+  };
+
+  // Handle manual or automatic bulk translate
   const handleAutoTranslate = async () => {
     setIsTranslating(true);
     try {
-      if (nameAr && !nameEn) {
-        const res = await fetch('/api/translate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: nameAr, from: 'ar', to: 'en' }),
-        });
-        const data = await res.json();
-        if (data.translatedText) setNameEn(data.translatedText);
+      if (nameAr.trim()) {
+        const tName = await translateText(nameAr);
+        setNameEn(tName);
       }
-      if (shortDescAr && !shortDescEn) {
-        const res = await fetch('/api/translate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: shortDescAr, from: 'ar', to: 'en' }),
-        });
-        const data = await res.json();
-        if (data.translatedText) setShortDescEn(data.translatedText);
+      if (shortDescAr.trim()) {
+        const tShort = await translateText(shortDescAr);
+        setShortDescEn(tShort);
       }
-    } catch (err) {
-      console.error(err);
+      if (fullDescAr.trim()) {
+        const tFull = await translateText(fullDescAr);
+        setFullDescEn(tFull);
+      }
     } finally {
       setIsTranslating(false);
     }
@@ -291,17 +302,32 @@ export default function NewProductWorkflowPage() {
 
     setIsSaving(true);
     try {
+      // AUTO-TRANSLATE: If admin left English fields empty, automatically translate Arabic to English on the fly!
+      let finalNameEn = nameEn.trim();
+      let finalShortDescEn = shortDescEn.trim();
+      let finalFullDescEn = fullDescEn.trim();
+
+      if (!finalNameEn && nameAr.trim()) {
+        finalNameEn = await translateText(nameAr.trim());
+      }
+      if (!finalShortDescEn && shortDescAr.trim()) {
+        finalShortDescEn = await translateText(shortDescAr.trim());
+      }
+      if (!finalFullDescEn && fullDescAr.trim()) {
+        finalFullDescEn = await translateText(fullDescAr.trim());
+      }
+
       const newId = `prod_${Date.now()}`;
       const slugAr = nameAr.trim().replace(/\s+/g, '-');
-      const slugEn = (nameEn || nameAr).trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+      const slugEn = (finalNameEn || nameAr).trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || `product-${Date.now().toString().slice(-4)}`;
       const generatedSku = sku.trim() || `GIV-${selectedType.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`;
 
       const productPayload: Record<string, any> = {
         id: newId,
-        name: { ar: nameAr.trim(), en: (nameEn || nameAr).trim() },
+        name: { ar: nameAr.trim(), en: finalNameEn || nameAr.trim() },
         slug: { ar: slugAr, en: slugEn },
-        shortDescription: { ar: shortDescAr.trim(), en: (shortDescEn || shortDescAr).trim() },
-        description: { ar: fullDescAr.trim(), en: (fullDescEn || fullDescAr).trim() },
+        shortDescription: { ar: shortDescAr.trim(), en: finalShortDescEn || shortDescAr.trim() },
+        description: { ar: fullDescAr.trim(), en: finalFullDescEn || fullDescAr.trim() },
         basePrice: parseFloat(basePrice) || 0,
         discountedPrice: discountedPrice ? parseFloat(discountedPrice) : null,
         sku: generatedSku,
@@ -314,7 +340,7 @@ export default function NewProductWorkflowPage() {
           url: m.url,
           fileId: m.fileId,
           isCover: !!m.isCover,
-          alt: { ar: nameAr, en: nameEn || nameAr },
+          alt: { ar: nameAr, en: finalNameEn || nameAr },
         })),
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -473,26 +499,32 @@ export default function NewProductWorkflowPage() {
               type="button"
               onClick={handleAutoTranslate}
               disabled={isTranslating}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-sm border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-800 dark:text-neutral-200"
+              className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-sm border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700 text-neutral-900 dark:text-neutral-100 transition-colors shadow-xs"
             >
-              <RefreshCw className={`h-3 w-3 ${isTranslating ? 'animate-spin' : ''}`} />
-              <span>{isAr ? 'ترجمة آلية ذكية (مصري / إنجليزي)' : 'Auto Translate'}</span>
+              <RefreshCw className={`h-3.5 w-3.5 ${isTranslating ? 'animate-spin' : ''}`} />
+              <span>{isAr ? '✨ ترجمة فورية للإنجليزية' : 'Auto Translate to English'}</span>
             </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Input
-              label={isAr ? 'اسم المنتج بالعربية' : 'Arabic Name'}
+              label={isAr ? 'اسم المنتج بالعربية *' : 'Arabic Name *'}
               placeholder={isAr ? 'مثال: بوكس الورد الملكي الفاخر' : 'Product name in Arabic'}
               value={nameAr}
               onChange={(e) => setNameAr(e.target.value)}
+              onBlur={() => {
+                if (nameAr.trim() && !nameEn.trim()) {
+                  translateText(nameAr).then(setNameEn);
+                }
+              }}
               required
             />
             <Input
-              label={isAr ? 'اسم المنتج بالإنجليزية' : 'English Name'}
+              label={isAr ? 'اسم المنتج بالإنجليزية (يترجم تلقائياً)' : 'English Name (Auto-Translated)'}
               placeholder="e.g. Royal Luxury Rose Box"
               value={nameEn}
               onChange={(e) => setNameEn(e.target.value)}
+              hint={isAr ? 'يتم ملؤه وترجمته تلقائياً، ويمكنك تعديله يدوياً إن أردت' : 'Auto-filled and translated from Arabic'}
             />
           </div>
 
@@ -501,15 +533,21 @@ export default function NewProductWorkflowPage() {
               label={isAr ? 'وصف مختصر (عربي)' : 'Short Description (Arabic)'}
               value={shortDescAr}
               onChange={(e) => setShortDescAr(e.target.value)}
+              onBlur={() => {
+                if (shortDescAr.trim() && !shortDescEn.trim()) {
+                  translateText(shortDescAr).then(setShortDescEn);
+                }
+              }}
               placeholder={isAr ? 'سطرين يوضحوا سر تميز الهدية للمشتري' : 'Brief appealing summary'}
               rows={2}
             />
             <Textarea
-              label={isAr ? 'وصف مختصر (إنجليزي)' : 'Short Description (English)'}
+              label={isAr ? 'وصف مختصر (إنجليزي - يترجم تلقائياً)' : 'Short Description (English - Auto)'}
               value={shortDescEn}
               onChange={(e) => setShortDescEn(e.target.value)}
               placeholder="Brief summary in English"
               rows={2}
+              hint={isAr ? 'يترجم تلقائياً من العربي' : 'Auto-translated from Arabic'}
             />
           </div>
 
@@ -518,15 +556,21 @@ export default function NewProductWorkflowPage() {
               label={isAr ? 'الوصف التفصيلي الكامل (عربي)' : 'Full Description (Arabic)'}
               value={fullDescAr}
               onChange={(e) => setFullDescAr(e.target.value)}
+              onBlur={() => {
+                if (fullDescAr.trim() && !fullDescEn.trim()) {
+                  translateText(fullDescAr).then(setFullDescEn);
+                }
+              }}
               placeholder={isAr ? 'تفاصيل المكونات، المقاسات، والمزايا التنافسية' : 'Full details and features'}
               rows={3}
             />
             <Textarea
-              label={isAr ? 'الوصف التفصيلي الكامل (إنجليزي)' : 'Full Description (English)'}
+              label={isAr ? 'الوصف التفصيلي الكامل (إنجليزي - يترجم تلقائياً)' : 'Full Description (English - Auto)'}
               value={fullDescEn}
               onChange={(e) => setFullDescEn(e.target.value)}
               placeholder="Full details and features in English"
               rows={3}
+              hint={isAr ? 'يترجم تلقائياً من العربي' : 'Auto-translated from Arabic'}
             />
           </div>
 

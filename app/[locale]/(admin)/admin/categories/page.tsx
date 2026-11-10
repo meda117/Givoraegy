@@ -82,10 +82,26 @@ export default function AdminCategoriesPage() {
 
     setIsSaving(true);
     try {
+      let finalEn = newNameEn.trim();
+      if (!finalEn && newNameAr.trim()) {
+        try {
+          const res = await fetch('/api/translate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: newNameAr.trim(), from: 'ar', to: 'en' }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.translatedText) finalEn = data.translatedText;
+          }
+        } catch (_) {}
+      }
+      if (!finalEn) finalEn = newNameAr.trim();
+
       const newId = `cat_${Date.now()}`;
       const newCat: CategoryItem = {
         id: newId,
-        name: { ar: newNameAr.trim(), en: (newNameEn || newNameAr).trim() },
+        name: { ar: newNameAr.trim(), en: finalEn },
         mainCategory: mainCat,
         productCount: 0,
         order: categories.length + 1,
@@ -176,18 +192,22 @@ export default function AdminCategoriesPage() {
           </div>
           <form onSubmit={handleAddCategory} className="space-y-3">
             <Input
-              label={isAr ? 'اسم الفئة (بالعربية)' : 'Category Name (Arabic)'}
+              label={isAr ? 'اسم الفئة (بالعربية) *' : 'Category Name (Arabic) *'}
               value={newNameAr}
               onChange={(e) => setNewNameAr(e.target.value)}
+              onBlur={() => {
+                if (newNameAr.trim() && !newNameEn.trim()) handleAutoTranslate();
+              }}
               placeholder={isAr ? 'مثال: بوكسات نسائية فاخرة' : 'Category name'}
               required
             />
             <Input
-              label={isAr ? 'اسم الفئة (بالإنجليزية)' : 'Category Name (English)'}
+              label={isAr ? 'اسم الفئة (بالإنجليزية - يترجم تلقائياً)' : 'Category Name (English - Auto)'}
               value={newNameEn}
               onChange={(e) => setNewNameEn(e.target.value)}
               placeholder="e.g. Luxury Women's Boxes"
               dir="ltr"
+              hint={isAr ? 'يتم ترجمته تلقائياً من العربي' : 'Auto-translated from Arabic'}
             />
             <div className="flex flex-col gap-1.5">
               <label className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
