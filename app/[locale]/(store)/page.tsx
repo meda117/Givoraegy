@@ -18,13 +18,13 @@ export default async function HomePage({ params }: Props) {
       {/* 1. Hero Banner */}
       <HeroBanner locale={locale as 'ar' | 'en'} />
 
-      {/* 2. Two Clear Main Shopping Categories */}
+      {/* 2. Main Shopping Categories */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 py-16">
         <CategoryCards locale={locale as 'ar' | 'en'} />
       </section>
 
-      {/* 3. Featured & Trending Gifts */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-16">
+      {/* 3. Trending & Featured Gifts */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-12">
         <ProductSection
           title={t('trendingTitle')}
           source="trending"
@@ -33,7 +33,17 @@ export default async function HomePage({ params }: Props) {
         />
       </section>
 
-      {/* 4. Best Sellers Gift Boxes */}
+      {/* 4. Promotional Banner 1 — Signature Gift Boxes */}
+      <PromotionalBanner
+        locale={locale as 'ar' | 'en'}
+        badge={locale === 'ar' ? 'تشكيلة حصرية' : 'Exclusive Collection'}
+        title={locale === 'ar' ? 'بوكسات الهدايا الفاخرة.. مصممة لتصنع الفارق' : 'Luxury Gift Boxes — Crafted to Make a Statement'}
+        description={locale === 'ar' ? 'اختر البوكس المثالي مع تغليف استثنائي وكارت إهداء بكلماتك الخاصة.' : 'Choose the signature box with high-end packaging and personalized message card.'}
+        ctaText={locale === 'ar' ? 'استكشف البوكسات' : 'Explore Gift Boxes'}
+        ctaLink="/gift-boxes"
+      />
+
+      {/* 5. Best Sellers Section */}
       <section className="bg-neutral-50 dark:bg-[#151515] py-16 border-y border-neutral-200 dark:border-neutral-800">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <ProductSection
@@ -45,10 +55,26 @@ export default async function HomePage({ params }: Props) {
         </div>
       </section>
 
-      {/* 5. Promotional Experience Banner */}
-      <PromotionalBanner locale={locale as 'ar' | 'en'} />
+      {/* 6. New Arrivals Discovery Section */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
+        <ProductSection
+          title={locale === 'ar' ? 'وصل حديثاً' : 'New Arrivals'}
+          source="new_arrivals"
+          locale={locale as 'ar' | 'en'}
+        />
+      </section>
 
-      {/* 6. Customer Testimonials */}
+      {/* 7. Promotional Banner 2 — Custom Engraving & Personalization */}
+      <PromotionalBanner
+        locale={locale as 'ar' | 'en'}
+        badge={locale === 'ar' ? 'تخصيص بالاسم' : 'Personalization'}
+        title={locale === 'ar' ? 'كل قطعة لها قصة.. خصص هديتك باسم من تحب' : 'Every piece has a story — customize with their name'}
+        description={locale === 'ar' ? 'حفر بالليزر وطباعة بأعلى دقة على السلاسل، الميداليات، والمنتجات الفاخرة.' : 'Precision laser engraving and high-definition customization on curated pieces.'}
+        ctaText={locale === 'ar' ? 'تسوق الهدايا المخصصة' : 'Shop Personalized'}
+        ctaLink="/trending-gifts"
+      />
+
+      {/* 8. Customer Testimonials */}
       <TestimonialsSection locale={locale as 'ar' | 'en'} />
     </div>
   );

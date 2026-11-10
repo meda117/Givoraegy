@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500;600&family=Nunito+Sans:wght@300;400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
 @import "tailwindcss";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));
@@ -11,9 +11,9 @@
   --color-mono-border: var(--border-color);
   --color-mono-card: var(--card-bg);
 
-  --font-sans: 'Nunito Sans', system-ui, sans-serif;
-  --font-arabic: 'Noto Naskh Arabic', system-ui, sans-serif;
-  --font-display: 'Cormorant Garamond', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-arabic: 'Alexandria', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: 'Alexandria', system-ui, -apple-system, sans-serif;
 }
 
 :root {
@@ -35,7 +35,7 @@
   --text-main: #FFFFFF;
   --text-secondary: #A3A3A3;
   --text-muted: #A3A3A3;
-  --border-color: #262626;
+  --border-color: #303030;
   --btn-primary-bg: #FFFFFF;
   --btn-primary-text: #000000;
   --card-bg: #1A1A1A;

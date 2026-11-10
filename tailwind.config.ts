@@ -22,9 +22,9 @@ const config: Config = {
         'off-white': '#FAF8F5',
       },
       fontFamily: {
-        sans: ['Nunito Sans', 'system-ui', 'sans-serif'],
-        arabic: ['Noto Naskh Arabic', 'system-ui', 'sans-serif'],
-        display: ['Cormorant Garamond', 'Georgia', 'serif'],
+        sans: ['Plus Jakarta Sans', 'system-ui', '-apple-system', 'sans-serif'],
+        arabic: ['Alexandria', 'system-ui', '-apple-system', 'sans-serif'],
+        display: ['Alexandria', 'system-ui', '-apple-system', 'sans-serif'],
       },
       spacing: {
         '18': '4.5rem',

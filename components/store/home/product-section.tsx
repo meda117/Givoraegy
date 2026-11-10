@@ -39,7 +39,14 @@ export function ProductSection({ title, source, locale, mainCategory, viewAllHre
                 data.mainCategory === mainCategory ||
                 (mainCategory === 'gift-boxes' && (data.type === 'gift_box' || data.type === 'gift-box')) ||
                 (mainCategory === 'trending-gifts' && data.type !== 'gift_box' && data.type !== 'gift-box');
-              if (matchesCategory) {
+
+              const matchesSource =
+                source === 'trending' ? true :
+                source === 'best_sellers' ? Boolean(data.isBestSeller || (data.badges && data.badges.includes('best_seller'))) :
+                source === 'new_arrivals' ? Boolean(data.isNewArrival || (data.badges && data.badges.includes('new'))) :
+                source === 'featured' ? Boolean(data.isFeatured || (data.badges && data.badges.includes('featured'))) : true;
+
+              if (matchesCategory && matchesSource) {
                 live.push({ ...(data as object), id: docSnap.id } as Product);
               }
             }
@@ -68,6 +75,10 @@ export function ProductSection({ title, source, locale, mainCategory, viewAllHre
     };
   }, [source, mainCategory]);
 
+  if (!isLoading && products.length === 0) {
+    return null;
+  }
+
   const href = viewAllHref || `/${locale}/${mainCategory || 'trending-gifts'}`;
 
   return (
@@ -91,15 +102,11 @@ export function ProductSection({ title, source, locale, mainCategory, viewAllHre
       {/* Products Grid */}
       {isLoading ? (
         <ProductGridSkeleton count={4} />
-      ) : products.length > 0 ? (
+      ) : (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
           {products.map((product) => (
             <ProductCard key={product.id} product={product} locale={locale} />
           ))}
-        </div>
-      ) : (
-        <div className="py-12 text-center text-xs text-neutral-400">
-          {locale === 'ar' ? 'لا توجد هدايا مسجلة حالياً' : 'No gifts registered yet'}
         </div>
       )}
     </div>

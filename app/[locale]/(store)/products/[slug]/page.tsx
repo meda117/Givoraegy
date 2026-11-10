@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import { getProductBySlugRest } from '@/lib/firebase/rest';
+import { getProductBySlugRest, getRelatedProductsRest } from '@/lib/firebase/rest';
 import { ProductDetailClient } from '@/components/store/product/product-detail-client';
 import { t } from '@/lib/utils';
 import type { Locale, Product } from '@/types';
@@ -37,6 +37,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ProductDetailPage({ params }: Props) {
   const { locale, slug } = await params;
   const product = await getProductBySlugRest(slug);
+  const relatedProducts = product ? await getRelatedProductsRest(product, 4) : [];
 
-  return <ProductDetailClient product={product} slug={slug} locale={locale as Locale} />;
+  return (
+    <ProductDetailClient
+      product={product}
+      slug={slug}
+      locale={locale as Locale}
+      relatedProducts={relatedProducts}
+    />
+  );
 }

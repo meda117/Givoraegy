@@ -24,15 +24,17 @@ import { useCartStore } from '@/lib/store/cart';
 import { useWishlistStore } from '@/lib/store/wishlist';
 import { cn, formatPrice, calculateDiscount, t } from '@/lib/utils';
 import { ProductReviews } from './product-reviews';
+import { RelatedProducts } from './related-products';
 import type { Locale, Product, OrderCustomizationSnapshot } from '@/types';
 
 interface ProductDetailProps {
   product: Product | null;
   slug?: string;
   locale: Locale;
+  relatedProducts?: Product[];
 }
 
-export function ProductDetailClient({ product: initialProduct, slug, locale }: ProductDetailProps) {
+export function ProductDetailClient({ product: initialProduct, slug, locale, relatedProducts = [] }: ProductDetailProps) {
   const isAr = locale === 'ar';
   const [liveProduct, setLiveProduct] = useState<Product | null>(initialProduct);
   const [isClientLoading, setIsClientLoading] = useState(!initialProduct);
@@ -596,6 +598,9 @@ export function ProductDetailClient({ product: initialProduct, slug, locale }: P
 
       {/* Google-Style Product Reviews Section */}
       <ProductReviews product={product} locale={locale} />
+
+      {/* Related Products Section ("ممكن يعجبك كمان") */}
+      <RelatedProducts products={relatedProducts} locale={locale} />
     </div>
   );
 }

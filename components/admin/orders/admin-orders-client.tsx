@@ -13,6 +13,14 @@ import {
   ExternalLink,
   RefreshCw,
   ShoppingBag,
+  FileImage,
+  CheckCircle2,
+  XCircle,
+  AlertTriangle,
+  Clock,
+  ShieldCheck,
+  Download,
+  Check,
 } from 'lucide-react';
 import { collection, getDocs, updateDoc, doc, query, orderBy } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
@@ -22,8 +30,15 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Modal } from '@/components/ui/modal';
 import { formatPrice } from '@/lib/utils';
-import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
+import { getCachedData, setCachedData } from '@/lib/cache/admin-cache';
 import type { Locale, OrderStatus, ProductType, OrderCustomizationSnapshot } from '@/types';
+
+export type PaymentVerificationStatus =
+  | 'awaiting_receipt'
+  | 'receipt_submitted'
+  | 'under_review'
+  | 'verified'
+  | 'rejected';
 
 export interface RealAdminOrder {
   id: string;
@@ -48,8 +63,22 @@ export interface RealAdminOrder {
   discountAmount: number;
   total: number;
   status: OrderStatus;
-  paymentMethod: 'cash_on_delivery' | 'manual_transfer';
-  paymentStatus: 'pending' | 'paid';
+  paymentMethod: string;
+  paymentStatus: 'pending' | 'paid' | 'advance_paid';
+  paymentVerificationStatus?: PaymentVerificationStatus;
+  advanceShippingRequired?: boolean;
+  advanceShippingAmount?: number;
+  remainingAmountDue?: number;
+  paymentReceipt?: {
+    url: string;
+    fileId?: string;
+    fileName?: string;
+    size?: number;
+    uploadedAt?: string;
+    transferMethod?: string;
+    walletProvider?: string;
+    rejectionReason?: string;
+  } | null;
   createdAt: string;
   items: {
     id: string;
@@ -74,18 +103,39 @@ const STATUS_CONFIG: Record<OrderStatus, { labelAr: string; labelEn: string; cla
   returned: { labelAr: 'مرتجع', labelEn: 'Returned', classes: 'bg-gray-500/10 text-gray-600 dark:text-gray-400 border border-gray-500/20' },
 };
 
-export function AdminOrdersClient({ locale }: { locale: Locale }) {
+const VERIFICATION_CONFIG: Record<PaymentVerificationStatus, { labelAr: string; classes: string }> = {
+  awaiting_receipt: { labelAr: 'في انتظار الإيصال', classes: 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300' },
+  receipt_submitted: { labelAr: 'إيصال بانتظار المراجعة', classes: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700' },
+  under_review: { labelAr: 'قيد التدقيق', classes: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300' },
+  verified: { labelAr: 'تم التحقق من الدفع', classes: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700' },
+  rejected: { labelAr: 'إيصال مرفوض', classes: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border border-red-300 dark:border-red-700' },
+};
+
+interface AdminOrdersClientProps {
+  locale: Locale;
+  defaultTab?: 'all' | 'receipts' | 'new';
+}
+
+export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersClientProps) {
   const isAr = locale === 'ar';
   const CACHE_KEY = 'admin_orders_list';
   const cached = getCachedData<RealAdminOrder[]>(CACHE_KEY);
 
   const [orders, setOrders] = useState<RealAdminOrder[]>(cached || []);
   const [isLoading, setIsLoading] = useState(!cached);
+  const [activeTab, setActiveTab] = useState<'all' | 'receipts' | 'new'>(defaultTab);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<RealAdminOrder | null>(null);
 
-  // Fetch real orders from Firestore
+  // Rejection modal state
+  const [showRejectModal, setShowRejectModal] = useState(false);
+  const [rejectionReason, setRejectionReason] = useState('المبلغ المحول لا يطابق المطلوب');
+  const [isUpdatingPayment, setIsUpdatingPayment] = useState(false);
+
+  // Full-size image modal
+  const [viewingReceiptUrl, setViewingReceiptUrl] = useState<string | null>(null);
+
   const fetchOrders = async (isBackground = false) => {
     if (!isBackground) setIsLoading(true);
     try {
@@ -121,6 +171,11 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
           status: (data.status as OrderStatus) || 'new',
           paymentMethod: data.paymentMethod || 'cash_on_delivery',
           paymentStatus: data.paymentStatus || 'pending',
+          paymentVerificationStatus: data.paymentVerificationStatus || (data.paymentReceipt?.url ? 'receipt_submitted' : undefined),
+          advanceShippingRequired: Boolean(data.advanceShippingRequired),
+          advanceShippingAmount: Number(data.advanceShippingAmount) || 0,
+          remainingAmountDue: Number(data.remainingAmountDue) || (Number(data.total) - (Number(data.advanceShippingAmount) || 0)),
+          paymentReceipt: data.paymentReceipt || null,
           createdAt: data.createdAt || new Date().toISOString(),
           items: Array.isArray(data.items)
             ? data.items.map((i: any, idx: number) => ({
@@ -139,49 +194,7 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
       setOrders(list);
       setCachedData(CACHE_KEY, list);
     } catch (err) {
-      console.error('Failed to fetch real orders from Firestore:', err);
-      // Fallback query without orderBy
-      try {
-        const fallbackSnap = await getDocs(collection(db, COLLECTIONS.ORDERS));
-        const list: RealAdminOrder[] = fallbackSnap.docs.map((d) => {
-          const data = d.data();
-          const shippingAddr = data.shippingAddress || {};
-          const customer = data.customer || {};
-          return {
-            id: d.id,
-            orderNumber: data.orderNumber || `GIV-${d.id.slice(0, 8)}`,
-            customerName: customer.name || data.customerName || shippingAddr.fullName || (isAr ? 'عميل جيفورا' : 'Givora Customer'),
-            phone: customer.phone || data.phone || shippingAddr.phone || '',
-            whatsappNumber: customer.whatsappNumber || data.whatsappNumber || shippingAddr.whatsappNumber || customer.phone || '',
-            email: customer.email || data.email || shippingAddr.email || '',
-            governorateName: shippingAddr.governorateName || data.governorateName || (isAr ? 'القاهرة' : 'Cairo'),
-            cityName: shippingAddr.cityName || data.cityName || '',
-            districtName: shippingAddr.districtName || '',
-            street: shippingAddr.street || data.street || shippingAddr.address || '',
-            buildingNumber: shippingAddr.buildingNumber || '',
-            apartmentNumber: shippingAddr.apartmentNumber || '',
-            floor: shippingAddr.floor || '',
-            landmark: shippingAddr.landmark || '',
-            recipientName: data.recipientName || '',
-            giftMessage: data.giftMessage || '',
-            orderNotes: data.orderNotes || '',
-            subtotal: Number(data.subtotal) || Number(data.total) || 0,
-            shippingAmount: Number(data.shippingAmount) || 0,
-            discountAmount: Number(data.discountAmount) || 0,
-            total: Number(data.total) || 0,
-            status: (data.status as OrderStatus) || 'new',
-            paymentMethod: data.paymentMethod || 'cash_on_delivery',
-            paymentStatus: data.paymentStatus || 'pending',
-            createdAt: data.createdAt || new Date().toISOString(),
-            items: [],
-          };
-        });
-        setOrders(list);
-        setCachedData(CACHE_KEY, list);
-      } catch (innerErr) {
-        console.error('Fallback orders query also failed:', innerErr);
-        setOrders([]);
-      }
+      console.error('Failed to fetch orders from Firestore:', err);
     } finally {
       setIsLoading(false);
     }
@@ -191,7 +204,19 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
     fetchOrders(!!cached);
   }, []);
 
+  const pendingReceiptsCount = orders.filter(
+    (o) => o.paymentVerificationStatus === 'receipt_submitted' || (o.paymentReceipt?.url && o.paymentVerificationStatus !== 'verified' && o.paymentVerificationStatus !== 'rejected')
+  ).length;
+
   const filteredOrders = orders.filter((o) => {
+    // Tab filter
+    if (activeTab === 'receipts') {
+      const hasReceipt = Boolean(o.paymentReceipt?.url || o.paymentVerificationStatus === 'receipt_submitted');
+      if (!hasReceipt) return false;
+    } else if (activeTab === 'new') {
+      if (o.status !== 'new') return false;
+    }
+
     const matchSearch =
       o.orderNumber.toLowerCase().includes(search.toLowerCase()) ||
       o.customerName.toLowerCase().includes(search.toLowerCase()) ||
@@ -212,18 +237,88 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
         setSelectedOrder((prev) => (prev ? { ...prev, status: newStatus } : null));
       }
     } catch (err) {
-      console.error('Failed to update order status in Firestore:', err);
+      console.error('Failed to update order status:', err);
     }
   };
 
-  const getWhatsAppLink = (order: RealAdminOrder) => {
+  // Payment Verification: Verify Receipt
+  const handleVerifyPayment = async (order: RealAdminOrder) => {
+    setIsUpdatingPayment(true);
+    try {
+      const updateData = {
+        paymentVerificationStatus: 'verified',
+        paymentStatus: 'paid',
+        status: 'confirmed',
+        'paymentReceipt.verifiedAt': new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      await updateDoc(doc(db, COLLECTIONS.ORDERS, order.id), updateData);
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? { ...o, paymentVerificationStatus: 'verified', paymentStatus: 'paid', status: 'confirmed' }
+            : o
+        )
+      );
+      if (selectedOrder?.id === order.id) {
+        setSelectedOrder((prev) =>
+          prev ? { ...prev, paymentVerificationStatus: 'verified', paymentStatus: 'paid', status: 'confirmed' } : null
+        );
+      }
+    } catch (err) {
+      console.error('Failed to verify payment:', err);
+    } finally {
+      setIsUpdatingPayment(false);
+    }
+  };
+
+  // Payment Verification: Reject Receipt
+  const handleRejectPayment = async (order: RealAdminOrder) => {
+    setIsUpdatingPayment(true);
+    try {
+      const updateData = {
+        paymentVerificationStatus: 'rejected',
+        'paymentReceipt.rejectionReason': rejectionReason,
+        updatedAt: new Date().toISOString(),
+      };
+      await updateDoc(doc(db, COLLECTIONS.ORDERS, order.id), updateData);
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id ? { ...o, paymentVerificationStatus: 'rejected' } : o
+        )
+      );
+      if (selectedOrder?.id === order.id) {
+        setSelectedOrder((prev) =>
+          prev ? { ...prev, paymentVerificationStatus: 'rejected' } : null
+        );
+      }
+      setShowRejectModal(false);
+    } catch (err) {
+      console.error('Failed to reject payment:', err);
+    } finally {
+      setIsUpdatingPayment(false);
+    }
+  };
+
+  const getWhatsAppLink = (order: RealAdminOrder, customMsg?: string) => {
     const clean = (order.whatsappNumber || order.phone || '').replace(/\D/g, '');
     const formatted = clean.startsWith('0') ? '2' + clean : clean.startsWith('2') ? clean : '20' + clean;
-    const msg = encodeURIComponent(
-      isAr
-        ? `أهلاً يا ${order.customerName}، معاك فريق جيفورا بخصوص طلبك رقم #${order.orderNumber}. حابين نأكد معاك تفاصيل الطلب والتوصيل إلى ${order.governorateName} (${order.cityName}).`
-        : `Hello ${order.customerName}, this is Givora regarding your order #${order.orderNumber}. We are confirming the details for delivery to ${order.governorateName}.`
-    );
+
+    let defaultMsg = isAr
+      ? `أهلاً يا ${order.customerName}، معاك فريق جيفورا بخصوص طلبك رقم #${order.orderNumber}.`
+      : `Hello ${order.customerName}, this is Givora regarding your order #${order.orderNumber}.`;
+
+    if (order.paymentVerificationStatus === 'verified') {
+      defaultMsg += isAr
+        ? ` تم التحقق من إيصال التحويل بنجاح، وبدأنا في تجهيز هديتك وخروجها للتوصيل إلى ${order.governorateName}!`
+        : ` Your payment transfer has been verified and your gift is being prepared for dispatch to ${order.governorateName}!`;
+    } else if (order.paymentVerificationStatus === 'rejected') {
+      defaultMsg += isAr
+        ? ` نعتذر لك، لم نتمكن من التحقق من إيصال التحويل المرفق (${rejectionReason}). يرجى مراجعة التحويل ومشاركتنا الإيصال الصحيح لنتمكن من اعتماد الطلب.`
+        : ` We could not verify the attached payment transfer (${rejectionReason}). Please provide the updated receipt so we can confirm your order.`;
+    }
+
+    const msg = encodeURIComponent(customMsg || defaultMsg);
     return `https://wa.me/${formatted}?text=${msg}`;
   };
 
@@ -233,12 +328,12 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-200 dark:border-neutral-800">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
-            {isAr ? 'إدارة الطلبات والمبيعات الحية' : 'Order Management'}
+            {isAr ? 'إدارة الطلبات والتحصيل' : 'Orders & Payment Verification'}
           </h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             {isAr
-              ? `بيانات حية مباشرة من قاعدة البيانات • إجمالي ${orders.length} طلب مسجل`
-              : `Live database records • Total ${orders.length} orders registered`}
+              ? `إجمالي ${orders.length} طلب • ${pendingReceiptsCount} إيصالات بانتظار المراجعة والتحقق`
+              : `Total ${orders.length} orders • ${pendingReceiptsCount} receipts awaiting verification`}
           </p>
         </div>
 
@@ -250,16 +345,61 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
             isLoading={isLoading}
             leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
           >
-            {isAr ? 'تحديث الطلبات' : 'Refresh'}
+            {isAr ? 'تحديث' : 'Refresh'}
           </Button>
           <Button variant="outline" size="sm" onClick={() => window.print()}>
             <Printer className="h-4 w-4 me-1.5" />
-            <span>{isAr ? 'طباعة القائمة' : 'Print List'}</span>
+            <span>{isAr ? 'طباعة' : 'Print'}</span>
           </Button>
         </div>
       </div>
 
-      {/* Filter Bar */}
+      {/* Tabs */}
+      <div className="flex items-center gap-2 border-b border-neutral-200 dark:border-neutral-800 pb-2">
+        <button
+          type="button"
+          onClick={() => setActiveTab('all')}
+          className={`px-4 py-2 rounded-xs text-xs font-bold transition-all cursor-pointer ${
+            activeTab === 'all'
+              ? 'bg-black text-white dark:bg-white dark:text-black'
+              : 'text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white'
+          }`}
+        >
+          {isAr ? 'جميع الطلبات' : 'All Orders'} ({orders.length})
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('receipts')}
+          className={`px-4 py-2 rounded-xs text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+            activeTab === 'receipts'
+              ? 'bg-black text-white dark:bg-white dark:text-black'
+              : 'text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white'
+          }`}
+        >
+          <FileImage className="h-3.5 w-3.5" />
+          <span>{isAr ? 'مراجعة إيصالات الدفع' : 'Verify Receipts'}</span>
+          {pendingReceiptsCount > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[10px] font-black">
+              {pendingReceiptsCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('new')}
+          className={`px-4 py-2 rounded-xs text-xs font-bold transition-all cursor-pointer ${
+            activeTab === 'new'
+              ? 'bg-black text-white dark:bg-white dark:text-black'
+              : 'text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white'
+          }`}
+        >
+          {isAr ? 'طلبات جديدة' : 'New Orders'} ({orders.filter((o) => o.status === 'new').length})
+        </button>
+      </div>
+
+      {/* Search & Status Filter */}
       <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-4 flex flex-wrap gap-3">
         <div className="flex-1 min-w-[240px]">
           <Input
@@ -285,35 +425,20 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
         </div>
       </div>
 
-      {/* Loading state */}
-      {isLoading && (
+      {/* Table */}
+      {isLoading ? (
         <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-12 text-center text-neutral-500">
           <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2 text-neutral-900 dark:text-white" />
-          <p className="text-xs font-medium">
-            {isAr ? 'جاري استرجاع الطلبات من قاعدة البيانات...' : 'Loading orders...'}
-          </p>
+          <p className="text-xs font-medium">{isAr ? 'جاري جلب الطلبات...' : 'Loading orders...'}</p>
         </div>
-      )}
-
-      {/* Empty State — No mock data */}
-      {!isLoading && orders.length === 0 && (
+      ) : filteredOrders.length === 0 ? (
         <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-12 text-center">
-          <div className="w-16 h-16 rounded-sm bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 flex items-center justify-center mx-auto mb-4 text-neutral-900 dark:text-white">
-            <ShoppingBag className="h-8 w-8 stroke-[1.2]" />
-          </div>
-          <h3 className="text-base font-bold text-neutral-900 dark:text-white mb-1">
-            {isAr ? 'لا توجد طلبات مسجلة حتى الآن' : 'No Orders Found'}
-          </h3>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400 max-w-md mx-auto mb-6 leading-relaxed">
-            {isAr
-              ? 'لم يتم تسجيل أي طلبات شراء بعد في قاعدة بيانات جيفورا. ستظهر هنا الطلبات فور إتمام العملاء لعمليات الشراء، مع إمكانية التواصل الفوري عبر واتساب وتحديث حالات التجهيز والتوصيل.'
-              : 'No orders have been recorded in the database yet. New customer orders will stream here with real-time WhatsApp actions and status progression.'}
+          <ShoppingBag className="h-8 w-8 mx-auto mb-3 text-neutral-400" />
+          <p className="text-sm font-bold text-neutral-900 dark:text-white">
+            {isAr ? 'لا توجد طلبات في هذا القسم حالياً' : 'No orders found in this view'}
           </p>
         </div>
-      )}
-
-      {/* Orders Table */}
-      {!isLoading && orders.length > 0 && (
+      ) : (
         <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="admin-table">
@@ -321,131 +446,152 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
                 <tr>
                   <th>{isAr ? 'رقم الطلب' : 'Order #'}</th>
                   <th>{isAr ? 'العميل' : 'Customer'}</th>
-                  <th>{isAr ? 'المحافظة والعنوان' : 'Location'}</th>
-                  <th>{isAr ? 'المنتجات' : 'Items'}</th>
-                  <th>{isAr ? 'المبلغ الإجمالي' : 'Total'}</th>
-                  <th>{isAr ? 'طريقة الدفع' : 'Payment'}</th>
-                  <th>{isAr ? 'الحالة' : 'Status'}</th>
+                  <th>{isAr ? 'المحافظة' : 'Location'}</th>
+                  <th>{isAr ? 'إجمالي الطلب' : 'Total'}</th>
+                  <th>{isAr ? 'طريقة الدفع' : 'Payment Method'}</th>
+                  <th>{isAr ? 'حالة الإيصال' : 'Receipt Status'}</th>
+                  <th>{isAr ? 'حالة الطلب' : 'Order Status'}</th>
                   <th className="text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredOrders.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="py-12 text-center text-neutral-500">
-                      {isAr ? 'لا توجد طلبات مطابقة للبحث' : 'No matching orders found'}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredOrders.map((order) => {
-                    const statusConf = STATUS_CONFIG[order.status] || STATUS_CONFIG.new;
-                    return (
-                      <tr
-                        key={order.id}
-                        className="hover:bg-neutral-50 dark:hover:bg-neutral-900/60 transition-colors cursor-pointer"
-                        onClick={() => setSelectedOrder(order)}
-                      >
-                        <td className="font-mono font-bold text-sm text-neutral-900 dark:text-white">
-                          #{order.orderNumber}
-                        </td>
+                {filteredOrders.map((order) => {
+                  const statusConf = STATUS_CONFIG[order.status] || STATUS_CONFIG.new;
+                  const verifConf = order.paymentVerificationStatus
+                    ? VERIFICATION_CONFIG[order.paymentVerificationStatus]
+                    : null;
 
-                        <td>
-                          <div className="font-bold text-sm text-neutral-900 dark:text-white">
-                            {order.customerName}
-                          </div>
-                          <div className="text-xs text-neutral-500 font-mono mt-0.5">{order.phone}</div>
-                        </td>
+                  return (
+                    <tr
+                      key={order.id}
+                      className="hover:bg-neutral-50 dark:hover:bg-neutral-900/60 transition-colors cursor-pointer"
+                      onClick={() => setSelectedOrder(order)}
+                    >
+                      <td className="font-mono font-bold text-sm text-neutral-900 dark:text-white">
+                        #{order.orderNumber}
+                      </td>
 
-                        <td className="text-neutral-600 dark:text-neutral-400">
-                          <span className="font-bold text-sm text-neutral-900 dark:text-white block">
-                            {order.governorateName}
+                      <td>
+                        <div className="font-bold text-sm text-neutral-900 dark:text-white">
+                          {order.customerName}
+                        </div>
+                        <div className="text-xs text-neutral-500 font-mono mt-0.5">{order.phone}</div>
+                      </td>
+
+                      <td className="text-neutral-600 dark:text-neutral-400 text-xs">
+                        <strong className="text-neutral-900 dark:text-white block">{order.governorateName}</strong>
+                        <span>{order.cityName}</span>
+                      </td>
+
+                      <td className="font-bold text-sm text-neutral-900 dark:text-white">
+                        {formatPrice(order.total, 'EGP', locale)}
+                        {order.advanceShippingRequired && (
+                          <span className="block text-[11px] font-normal text-amber-700 dark:text-amber-400 mt-0.5">
+                            مقدم شحن: {formatPrice(order.shippingAmount, 'EGP', locale)}
                           </span>
-                          <span className="text-xs truncate max-w-[160px] block text-neutral-500">
-                            {order.cityName} {order.street ? `- ${order.street}` : ''}
-                          </span>
-                        </td>
+                        )}
+                      </td>
 
-                        <td>
-                          <div className="text-neutral-900 dark:text-white font-semibold text-sm">
-                            {order.items.length} {isAr ? 'منتج' : 'item(s)'}
-                          </div>
-                          {order.items.some(
-                            (i) => i.customizationSnapshot?.nameToEngrave || i.customizationSnapshot?.customerText
-                          ) && (
-                            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 border border-neutral-200 dark:border-neutral-700 mt-1 font-medium">
-                              <Type className="h-3 w-3" />
-                              <span>{isAr ? 'يوجد تخصيص' : 'Customized'}</span>
-                            </span>
-                          )}
-                        </td>
+                      <td className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                        {order.paymentMethod === 'cash_on_delivery'
+                          ? (isAr ? 'كاش مع مقدم شحن' : 'COD (Advance Shipping)')
+                          : order.paymentMethod === 'instapay'
+                          ? (isAr ? 'إنستاباي' : 'InstaPay')
+                          : order.paymentMethod === 'wallets'
+                          ? (isAr ? 'محفظة إلكترونية' : 'Mobile Wallet')
+                          : order.paymentMethod}
+                      </td>
 
-                        <td className="font-bold text-sm sm:text-base text-neutral-900 dark:text-white">
-                          {formatPrice(order.total, 'EGP', locale)}
-                        </td>
-
-                        <td className="text-neutral-700 dark:text-neutral-300 text-sm font-medium">
-                          {order.paymentMethod === 'cash_on_delivery'
-                            ? isAr ? 'كاش عند الاستلام' : 'COD'
-                            : isAr ? 'إنستاباي / تحويل' : 'InstaPay'}
-                        </td>
-
-                        <td onClick={(e) => e.stopPropagation()}>
-                          <select
-                            value={order.status}
-                            onChange={(e) => handleUpdateStatus(order.id, e.target.value as OrderStatus)}
-                            className={`text-xs font-bold px-2.5 py-1 rounded-xs cursor-pointer ${statusConf.classes}`}
-                          >
-                            {Object.entries(STATUS_CONFIG).map(([k, v]) => (
-                              <option key={k} value={k}>
-                                {isAr ? v.labelAr : v.labelEn}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-
-                        <td className="text-end" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-end gap-1.5">
-                            {order.phone && (
-                              <a
-                                href={getWhatsAppLink(order)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="p-1.5 rounded-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors"
-                                title={isAr ? 'مراسلة العميل على واتساب' : 'Chat on WhatsApp'}
-                              >
-                                <MessageCircle className="h-4 w-4" />
-                              </a>
-                            )}
-
+                      <td>
+                        {order.paymentReceipt?.url ? (
+                          <div className="flex items-center gap-1.5">
                             <button
-                              onClick={() => setSelectedOrder(order)}
-                              className="p-1.5 rounded-xs border border-neutral-200 dark:border-neutral-800 text-neutral-500 hover:text-black dark:hover:text-white hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"
-                              title={isAr ? 'تفاصيل الطلب' : 'View Details'}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setViewingReceiptUrl(order.paymentReceipt!.url);
+                              }}
+                              className="w-8 h-8 rounded-xs border border-neutral-200 dark:border-neutral-700 overflow-hidden relative flex-shrink-0 hover:scale-105 transition-transform"
                             >
-                              <Eye className="h-4 w-4" />
+                              <Image
+                                src={order.paymentReceipt.url}
+                                alt="Receipt"
+                                fill
+                                className="object-cover"
+                              />
                             </button>
+                            <span
+                              className={`text-[11px] font-bold px-2 py-0.5 rounded-xs ${
+                                verifConf?.classes || 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {verifConf?.labelAr || (isAr ? 'مرفوع' : 'Uploaded')}
+                            </span>
                           </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
+                        ) : order.advanceShippingRequired ? (
+                          <span className="text-[11px] text-neutral-400 dark:text-neutral-500 font-medium">
+                            {isAr ? 'لم يرفع إيصال' : 'No receipt'}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-neutral-400">---</span>
+                        )}
+                      </td>
+
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <select
+                          value={order.status}
+                          onChange={(e) => handleUpdateStatus(order.id, e.target.value as OrderStatus)}
+                          className={`text-xs font-bold px-2.5 py-1 rounded-xs cursor-pointer ${statusConf.classes}`}
+                        >
+                          {Object.entries(STATUS_CONFIG).map(([k, v]) => (
+                            <option key={k} value={k}>
+                              {isAr ? v.labelAr : v.labelEn}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+
+                      <td className="text-end" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <a
+                            href={getWhatsAppLink(order)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="p-1.5 rounded-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors"
+                            title={isAr ? 'مراسلة العميل على واتساب' : 'Chat on WhatsApp'}
+                          >
+                            <MessageCircle className="h-4 w-4" />
+                          </a>
+
+                          <button
+                            type="button"
+                            onClick={() => setSelectedOrder(order)}
+                            className="p-1.5 rounded-xs border border-neutral-200 dark:border-neutral-800 text-neutral-500 hover:text-black dark:hover:text-white hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"
+                            title={isAr ? 'معاينة التفاصيل' : 'View details'}
+                          >
+                            <Eye className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </div>
       )}
 
-      {/* Comprehensive Order Detail Modal */}
+      {/* Comprehensive Order & Receipt Verification Modal */}
       {selectedOrder && (
         <Modal
           isOpen={!!selectedOrder}
           onClose={() => setSelectedOrder(null)}
-          title={isAr ? `تفاصيل الطلب #${selectedOrder.orderNumber}` : `Order Details #${selectedOrder.orderNumber}`}
+          title={isAr ? `طلب #${selectedOrder.orderNumber}` : `Order #${selectedOrder.orderNumber}`}
           size="xl"
         >
           <div className="space-y-6 text-xs text-neutral-900 dark:text-white">
-            {/* Top Bar with WhatsApp Action and Status */}
+            {/* Top Bar with Status and WhatsApp */}
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
               <div>
                 <span className="text-[11px] text-neutral-500 block">
@@ -470,7 +616,7 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
                   className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors"
                 >
                   <MessageCircle className="h-4 w-4" />
-                  <span>{isAr ? 'تواصل على واتساب' : 'WhatsApp Chat'}</span>
+                  <span>{isAr ? 'تواصل مع العميل عبر واتساب' : 'WhatsApp Contact'}</span>
                 </a>
 
                 <select
@@ -487,175 +633,224 @@ export function AdminOrdersClient({ locale }: { locale: Locale }) {
               </div>
             </div>
 
-            {/* Grid of Customer & Shipping details */}
+            {/* PAYMENT VERIFICATION DEDICATED PANEL */}
+            {selectedOrder.paymentReceipt?.url ? (
+              <div className="p-4 rounded-sm border-2 border-amber-300 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20 space-y-4">
+                <div className="flex items-center justify-between border-b border-amber-200 dark:border-amber-900 pb-2.5">
+                  <div className="flex items-center gap-2">
+                    <FileImage className="h-4 w-4 text-amber-800 dark:text-amber-300" />
+                    <h3 className="font-bold text-sm text-amber-900 dark:text-amber-200">
+                      {isAr ? 'إيصال التحويل المرفوع للمراجعة' : 'Uploaded Payment Receipt'}
+                    </h3>
+                  </div>
+                  <span
+                    className={`text-xs font-bold px-2.5 py-0.5 rounded-xs ${
+                      VERIFICATION_CONFIG[selectedOrder.paymentVerificationStatus || 'receipt_submitted']?.classes
+                    }`}
+                  >
+                    {VERIFICATION_CONFIG[selectedOrder.paymentVerificationStatus || 'receipt_submitted']?.labelAr}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+                  {/* Receipt Image Preview */}
+                  <div className="md:col-span-5 relative aspect-[3/4] rounded-xs border border-neutral-300 dark:border-neutral-700 overflow-hidden bg-white group">
+                    <Image
+                      src={selectedOrder.paymentReceipt.url}
+                      alt="Transfer Receipt"
+                      fill
+                      className="object-contain"
+                    />
+                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setViewingReceiptUrl(selectedOrder.paymentReceipt!.url)}
+                        className="px-3 py-1.5 rounded-xs bg-white text-black font-bold text-xs flex items-center gap-1 shadow-md"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        <span>تكبير</span>
+                      </button>
+                      <a
+                        href={selectedOrder.paymentReceipt.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-xs bg-black text-white font-bold text-xs flex items-center gap-1 shadow-md"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>تحميل</span>
+                      </a>
+                    </div>
+                  </div>
+
+                  {/* Financial Breakdown & Verification Buttons */}
+                  <div className="md:col-span-7 space-y-3">
+                    <div className="p-3 rounded-xs bg-white dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800 space-y-1.5">
+                      <div className="flex justify-between">
+                        <span className="text-neutral-500">إجمالي الطلب:</span>
+                        <strong className="font-bold">{formatPrice(selectedOrder.total, 'EGP', locale)}</strong>
+                      </div>
+                      <div className="flex justify-between text-amber-800 dark:text-amber-300">
+                        <span>مقدم الشحن المحول:</span>
+                        <strong>{formatPrice(selectedOrder.shippingAmount, 'EGP', locale)}</strong>
+                      </div>
+                      <div className="flex justify-between pt-1 border-t border-neutral-100 dark:border-neutral-800 font-bold">
+                        <span>المتبقي كاش عند الاستلام:</span>
+                        <strong>{formatPrice(selectedOrder.remainingAmountDue || (selectedOrder.total - selectedOrder.shippingAmount), 'EGP', locale)}</strong>
+                      </div>
+                    </div>
+
+                    {selectedOrder.paymentReceipt.rejectionReason && (
+                      <div className="p-2.5 rounded-xs bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300">
+                        <span className="font-bold block mb-0.5">سبب الرفض المسجل:</span>
+                        <span>{selectedOrder.paymentReceipt.rejectionReason}</span>
+                      </div>
+                    )}
+
+                    {/* Action Buttons */}
+                    <div className="pt-2 flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        isLoading={isUpdatingPayment}
+                        onClick={() => handleVerifyPayment(selectedOrder)}
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                      >
+                        <Check className="h-3.5 w-3.5 me-1" />
+                        <span>تأكيد الدفع واعتماد الطلب</span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="danger"
+                        onClick={() => setShowRejectModal(true)}
+                      >
+                        <XCircle className="h-3.5 w-3.5 me-1" />
+                        <span>رفض الإيصال</span>
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            {/* Customer & Address Details */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Customer Box */}
-              <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] space-y-2">
-                <h3 className="font-bold text-sm pb-2 border-b border-neutral-100 dark:border-neutral-800 flex items-center gap-2">
-                  <Phone className="h-4 w-4 text-neutral-900 dark:text-white" />
-                  <span>{isAr ? 'بيانات العميل' : 'Customer Info'}</span>
-                </h3>
-                <p>
-                  <span className="text-neutral-500">{isAr ? 'الاسم:' : 'Name:'}</span>{' '}
-                  <strong>{selectedOrder.customerName}</strong>
-                </p>
-                <p>
-                  <span className="text-neutral-500">{isAr ? 'الموبايل:' : 'Phone:'}</span>{' '}
-                  <span className="font-mono">{selectedOrder.phone}</span>
-                </p>
-                <p>
-                  <span className="text-neutral-500">{isAr ? 'رقم الواتساب:' : 'WhatsApp:'}</span>{' '}
-                  <span className="font-mono">{selectedOrder.whatsappNumber || selectedOrder.phone}</span>
-                </p>
-                {selectedOrder.email && (
-                  <p>
-                    <span className="text-neutral-500">{isAr ? 'الإيميل:' : 'Email:'}</span>{' '}
-                    <span>{selectedOrder.email}</span>
-                  </p>
-                )}
+              <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] space-y-1.5">
+                <h4 className="font-bold text-sm pb-1.5 border-b border-neutral-100 dark:border-neutral-800 flex items-center gap-1.5">
+                  <Phone className="h-3.5 w-3.5" />
+                  <span>بيانات العميل</span>
+                </h4>
+                <p><span className="text-neutral-500">الاسم:</span> <strong>{selectedOrder.customerName}</strong></p>
+                <p><span className="text-neutral-500">الموبايل:</span> <span className="font-mono">{selectedOrder.phone}</span></p>
+                <p><span className="text-neutral-500">الواتساب:</span> <span className="font-mono">{selectedOrder.whatsappNumber || selectedOrder.phone}</span></p>
               </div>
 
-              {/* Delivery Address Box */}
-              <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] space-y-2">
-                <h3 className="font-bold text-sm pb-2 border-b border-neutral-100 dark:border-neutral-800 flex items-center gap-2">
-                  <MapPin className="h-4 w-4 text-neutral-900 dark:text-white" />
-                  <span>{isAr ? 'عنوان التوصيل في مصر' : 'Delivery Address'}</span>
-                </h3>
-                <p>
-                  <span className="text-neutral-500">{isAr ? 'المحافظة:' : 'Governorate:'}</span>{' '}
-                  <strong>{selectedOrder.governorateName}</strong> - {selectedOrder.cityName}
-                  {selectedOrder.districtName && ` (${selectedOrder.districtName})`}
-                </p>
-                <p>
-                  <span className="text-neutral-500">{isAr ? 'الشارع والمبنى:' : 'Street & Bldg:'}</span>{' '}
-                  {selectedOrder.street} {selectedOrder.buildingNumber ? `- ${selectedOrder.buildingNumber}` : ''}
-                </p>
-                {(selectedOrder.floor || selectedOrder.apartmentNumber) && (
-                  <p>
-                    <span className="text-neutral-500">{isAr ? 'الشقة والدور:' : 'Floor & Apt:'}</span>{' '}
-                    {selectedOrder.floor || ''} {selectedOrder.apartmentNumber ? ` - ${selectedOrder.apartmentNumber}` : ''}
-                  </p>
-                )}
-                {selectedOrder.landmark && (
-                  <p>
-                    <span className="text-neutral-500">{isAr ? 'علامة مميزة:' : 'Landmark:'}</span>{' '}
-                    {selectedOrder.landmark}
-                  </p>
-                )}
+              <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] space-y-1.5">
+                <h4 className="font-bold text-sm pb-1.5 border-b border-neutral-100 dark:border-neutral-800 flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5" />
+                  <span>عنوان التوصيل</span>
+                </h4>
+                <p><span className="text-neutral-500">المحافظة:</span> <strong>{selectedOrder.governorateName}</strong> - {selectedOrder.cityName}</p>
+                <p><span className="text-neutral-500">الشارع والعمارة:</span> {selectedOrder.street} - {selectedOrder.buildingNumber}</p>
+                {selectedOrder.landmark && <p><span className="text-neutral-500">علامة مميزة:</span> {selectedOrder.landmark}</p>}
               </div>
             </div>
 
-            {/* Gift Message and Recipient Note */}
-            {(selectedOrder.recipientName || selectedOrder.giftMessage || selectedOrder.orderNotes) && (
-              <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900 space-y-2">
-                <h3 className="font-bold text-xs uppercase tracking-wider text-neutral-900 dark:text-white">
-                  {isAr ? 'تفاصيل الإهداء والملاحظات الخاصة' : 'Gift & Special Notes'}
-                </h3>
-                {selectedOrder.recipientName && (
-                  <p>
-                    <span className="text-neutral-500">{isAr ? 'اسم المستلم المهدى إليه:' : 'Recipient:'}</span>{' '}
-                    <strong>{selectedOrder.recipientName}</strong>
-                  </p>
-                )}
-                {selectedOrder.giftMessage && (
-                  <div className="p-3 bg-white dark:bg-[#1A1A1A] rounded-xs border border-neutral-200 dark:border-neutral-800 italic">
-                    &ldquo;{selectedOrder.giftMessage}&rdquo;
-                  </div>
-                )}
-                {selectedOrder.orderNotes && (
-                  <p className="text-[11px] text-neutral-500">
-                    <span className="font-semibold text-neutral-900 dark:text-white">
-                      {isAr ? 'ملاحظات العميل:' : 'Order notes:'}
-                    </span>{' '}
-                    {selectedOrder.orderNotes}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Ordered Items List */}
-            <div className="space-y-3">
-              <h3 className="font-bold text-sm text-neutral-900 dark:text-white">
-                {isAr ? `المنتجات المطلوبة (${selectedOrder.items.length})` : `Order Items (${selectedOrder.items.length})`}
-              </h3>
-              <div className="divide-y divide-neutral-200 dark:divide-neutral-800 border border-neutral-200 dark:border-neutral-800 rounded-sm overflow-hidden bg-white dark:bg-[#1A1A1A]">
+            {/* Items */}
+            <div className="space-y-2">
+              <h4 className="font-bold text-xs uppercase tracking-wider text-neutral-500">
+                المنتجات المطلوبة ({selectedOrder.items.length})
+              </h4>
+              <div className="divide-y divide-neutral-200 dark:divide-neutral-800 border border-neutral-200 dark:border-neutral-800 rounded-sm bg-white dark:bg-[#1A1A1A]">
                 {selectedOrder.items.map((item, idx) => (
-                  <div key={item.id || idx} className="p-3.5 flex items-start gap-3">
-                    <div className="w-12 h-12 rounded-xs bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 overflow-hidden relative flex-shrink-0">
-                      {item.productImage ? (
-                        <Image
-                          src={item.productImage}
-                          alt={item.productName[locale] || item.productName.ar}
-                          fill
-                          className="object-cover"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-neutral-400 font-mono text-xs">
-                          {idx + 1}
-                        </div>
-                      )}
+                  <div key={item.id || idx} className="p-3 flex items-center justify-between text-xs">
+                    <div>
+                      <span className="font-bold text-neutral-900 dark:text-white block">
+                        {item.productName[locale] || item.productName.ar}
+                      </span>
+                      <span className="text-neutral-500 font-mono">الكمية: {item.quantity}</span>
                     </div>
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <p className="font-bold text-xs text-neutral-900 dark:text-white">
-                          {item.productName[locale] || item.productName.ar}
-                        </p>
-                        <span className="font-semibold text-xs text-neutral-900 dark:text-white">
-                          {formatPrice((item.unitPrice + (item.customizationPrice || 0)) * item.quantity, 'EGP', locale)}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-neutral-500 mt-0.5">
-                        {item.quantity} × {formatPrice(item.unitPrice, 'EGP', locale)}
-                      </p>
-
-                      {/* Customization Details */}
-                      {item.customizationSnapshot && (
-                        <div className="mt-2 p-2.5 rounded-xs bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 space-y-1 text-[11px]">
-                          {item.customizationSnapshot.nameToEngrave && (
-                            <p>
-                              <span className="text-neutral-500">{isAr ? 'الاسم المطلوب حفره:' : 'Engraving:'}</span>{' '}
-                              <strong>{item.customizationSnapshot.nameToEngrave}</strong>
-                            </p>
-                          )}
-                          {item.customizationSnapshot.engravingDate && (
-                            <p>
-                              <span className="text-neutral-500">{isAr ? 'تاريخ الذكرى:' : 'Date:'}</span>{' '}
-                              <span>{item.customizationSnapshot.engravingDate}</span>
-                            </p>
-                          )}
-                          {item.customizationSnapshot.customerText && (
-                            <p>
-                              <span className="text-neutral-500">{isAr ? 'النص المطبوع:' : 'Print Text:'}</span>{' '}
-                              <strong>{item.customizationSnapshot.customerText}</strong>
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                    <span className="font-bold">
+                      {formatPrice((item.unitPrice + (item.customizationPrice || 0)) * item.quantity, 'EGP', locale)}
+                    </span>
                   </div>
                 ))}
               </div>
             </div>
+          </div>
+        </Modal>
+      )}
 
-            {/* Financial Totals */}
-            <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900 space-y-1.5 text-xs">
-              <div className="flex justify-between">
-                <span className="text-neutral-500">{isAr ? 'قيمة المنتجات' : 'Subtotal'}</span>
-                <span>{formatPrice(selectedOrder.subtotal, 'EGP', locale)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-neutral-500">{isAr ? 'مصاريف الشحن' : 'Shipping Fee'}</span>
-                <span>
-                  {selectedOrder.shippingAmount === 0
-                    ? isAr ? 'مجاني' : 'Free'
-                    : formatPrice(selectedOrder.shippingAmount, 'EGP', locale)}
-                </span>
-              </div>
-              <div className="flex justify-between font-bold text-sm pt-2 border-t border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white">
-                <span>{isAr ? 'الإجمالي النهائي' : 'Total Amount'}</span>
-                <span>{formatPrice(selectedOrder.total, 'EGP', locale)}</span>
-              </div>
+      {/* Reject Receipt Reason Modal */}
+      {showRejectModal && selectedOrder && (
+        <Modal
+          isOpen={showRejectModal}
+          onClose={() => setShowRejectModal(false)}
+          title="سبب رفض إيصال التحويل"
+          size="sm"
+        >
+          <div className="space-y-4 text-xs">
+            <p className="text-neutral-600 dark:text-neutral-400">
+              حدد سبب رفض الإيصال ليتم إرساله للعميل وتحديث حالة الطلب:
+            </p>
+
+            <div className="space-y-2">
+              {[
+                'المبلغ المحول لا يطابق مصاريف الشحن المطلوبة',
+                'صورة الإيصال غير واضحة أو غير مكتملة البيانات',
+                'رقم العملية مكرر أو غير موجود على سيستم المحفظة',
+                'تم التحويل لحساب أو رقم خاطئ',
+              ].map((reason) => (
+                <label key={reason} className="flex items-center gap-2 p-2 rounded-xs border border-neutral-200 dark:border-neutral-800 cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-900">
+                  <input
+                    type="radio"
+                    name="rejectReason"
+                    checked={rejectionReason === reason}
+                    onChange={() => setRejectionReason(reason)}
+                    className="accent-red-600"
+                  />
+                  <span>{reason}</span>
+                </label>
+              ))}
             </div>
+
+            <div className="flex gap-2 pt-2">
+              <Button
+                variant="danger"
+                size="sm"
+                isLoading={isUpdatingPayment}
+                onClick={() => handleRejectPayment(selectedOrder)}
+              >
+                تأكيد رفض الإيصال
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowRejectModal(false)}
+              >
+                إلغاء
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Full Resolution Receipt Image Viewer Modal */}
+      {viewingReceiptUrl && (
+        <Modal
+          isOpen={!!viewingReceiptUrl}
+          onClose={() => setViewingReceiptUrl(null)}
+          title="معاينة إيصال التحويل بالحجم الكامل"
+          size="lg"
+        >
+          <div className="relative aspect-[3/4] max-h-[80vh] w-full bg-neutral-900 rounded-sm overflow-hidden">
+            <Image
+              src={viewingReceiptUrl}
+              alt="Receipt full size"
+              fill
+              className="object-contain"
+            />
           </div>
         </Modal>
       )}

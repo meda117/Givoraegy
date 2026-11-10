@@ -6,7 +6,7 @@ import {
   LayoutDashboard, Package, Tags, ShoppingCart, Users,
   Ticket, Home, Truck, Star, Bell, Globe, Settings,
   ChevronDown, ChevronRight, Sparkles, FileText, Shield,
-  Image as ImageIcon, X, Menu, Box, Layers
+  Image as ImageIcon, X, Menu, Box, Layers, CreditCard
 } from 'lucide-react';
 import { GivoraLogo } from '@/components/shared/givora-logo';
 import { cn } from '@/lib/utils';
@@ -26,33 +26,34 @@ interface NavGroup {
 
 const NAV_GROUPS: NavGroup[] = [
   {
-    title: { ar: 'الرئيسية', en: 'Overview' },
+    title: { ar: 'الرئيسية', en: 'Main' },
     items: [
       {
         id: 'overview',
         icon: LayoutDashboard,
-        label: { ar: 'لوحة المؤشرات', en: 'Dashboard' },
+        label: { ar: 'نظرة عامة', en: 'Overview' },
         href: '/admin',
       },
     ],
   },
   {
-    title: { ar: 'إدارة المتجر', en: 'Store Management' },
+    title: { ar: 'المتجر', en: 'Store' },
     items: [
       {
         id: 'products',
         icon: Package,
-        label: { ar: 'المنتجات والهدايا', en: 'Products' },
+        label: { ar: 'المنتجات', en: 'Products' },
         href: '/admin/products',
         children: [
-          { label: { ar: 'جميع المنتجات', en: 'All Products' }, href: '/admin/products' },
-          { label: { ar: 'إضافة منتج جديد', en: 'Add Product' }, href: '/admin/products/new' },
+          { label: { ar: 'كل المنتجات', en: 'All Products' }, href: '/admin/products' },
+          { label: { ar: 'إضافة منتج', en: 'Add Product' }, href: '/admin/products/new' },
+          { label: { ar: 'بوكسات الهدايا', en: 'Gift Boxes' }, href: '/admin/products/gift-boxes' },
         ],
       },
       {
         id: 'categories',
         icon: Tags,
-        label: { ar: 'الأقسام والتصنيفات', en: 'Categories' },
+        label: { ar: 'التصنيفات', en: 'Categories' },
         href: '/admin/categories',
       },
       {
@@ -64,93 +65,115 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    title: { ar: 'المبيعات والعملاء', en: 'Orders & Customers' },
+    title: { ar: 'الطلبات', en: 'Orders' },
     items: [
       {
         id: 'orders',
         icon: ShoppingCart,
         label: { ar: 'الطلبات والمبيعات', en: 'Orders' },
         href: '/admin/orders',
+        children: [
+          { label: { ar: 'كل الطلبات', en: 'All Orders' }, href: '/admin/orders' },
+          { label: { ar: 'طلبات جديدة', en: 'New Orders' }, href: '/admin/orders?status=pending' },
+          { label: { ar: 'مراجعة إيصالات الدفع', en: 'Verify Receipts' }, href: '/admin/orders/receipts' },
+        ],
       },
+    ],
+  },
+  {
+    title: { ar: 'العملاء', en: 'Customers' },
+    items: [
       {
         id: 'customers',
         icon: Users,
-        label: { ar: 'قاعدة العملاء', en: 'Customers' },
+        label: { ar: 'العملاء', en: 'Customers' },
         href: '/admin/customers',
       },
     ],
   },
   {
-    title: { ar: 'التسويق والعروض', en: 'Marketing' },
+    title: { ar: 'التسويق', en: 'Marketing' },
     items: [
       {
         id: 'coupons',
         icon: Ticket,
-        label: { ar: 'كوبونات الخصم', en: 'Coupons' },
+        label: { ar: 'الكوبونات', en: 'Coupons' },
         href: '/admin/coupons',
+      },
+      {
+        id: 'banners',
+        icon: ImageIcon,
+        label: { ar: 'البانرات الإعلانية', en: 'Banners' },
+        href: '/admin/homepage#banners',
       },
       {
         id: 'reviews',
         icon: Star,
-        label: { ar: 'تقييمات العملاء', en: 'Reviews' },
+        label: { ar: 'التقييمات', en: 'Reviews' },
         href: '/admin/reviews',
       },
       {
         id: 'notifications',
         icon: Bell,
-        label: { ar: 'حملات الإشعارات', en: 'Notifications' },
+        label: { ar: 'الإشعارات', en: 'Notifications' },
         href: '/admin/notifications',
       },
     ],
   },
   {
-    title: { ar: 'إدارة الموقع والمحتوى', en: 'Website Content' },
+    title: { ar: 'إدارة الموقع', en: 'Site Management' },
     items: [
       {
         id: 'homepage',
         icon: Home,
-        label: { ar: 'الصفحة الرئيسية', en: 'Homepage Builder' },
+        label: { ar: 'الصفحة الرئيسية', en: 'Homepage' },
         href: '/admin/homepage',
-      },
-      {
-        id: 'media',
-        icon: ImageIcon,
-        label: { ar: 'مكتبة وسائط ImageKit', en: 'Media Library' },
-        href: '/admin/media',
       },
       {
         id: 'pages',
         icon: FileText,
-        label: { ar: 'صفحات الموقع', en: 'Pages' },
+        label: { ar: 'الصفحات', en: 'Pages' },
         href: '/admin/pages',
+      },
+      {
+        id: 'media',
+        icon: Layers,
+        label: { ar: 'مكتبة الوسائط', en: 'Media Library' },
+        href: '/admin/media',
       },
       {
         id: 'seo',
         icon: Globe,
-        label: { ar: 'تهيئة محركات البحث (SEO)', en: 'SEO' },
+        label: { ar: 'تهيئة SEO', en: 'SEO' },
         href: '/admin/seo',
       },
     ],
   },
   {
-    title: { ar: 'العمليات والإعدادات', en: 'Operations & Settings' },
+    title: { ar: 'الإعدادات', en: 'Settings' },
     items: [
+      {
+        id: 'payments',
+        icon: CreditCard,
+        label: { ar: 'طرق الدفع', en: 'Payment Methods' },
+        href: '/admin/settings/payments',
+      },
       {
         id: 'shipping',
         icon: Truck,
-        label: { ar: 'شحن محافظات مصر', en: 'Shipping' },
+        label: { ar: 'الشحن والمحافظات', en: 'Shipping' },
         href: '/admin/shipping',
       },
       {
         id: 'settings',
         icon: Settings,
-        label: { ar: 'إعدادات المتجر', en: 'Settings' },
+        label: { ar: 'إعدادات المتجر', en: 'Store Settings' },
         href: '/admin/settings',
       },
       {
         id: 'users',
         icon: Shield,
-        label: { ar: 'المشرفون والصلاحيات', en: 'Admin Roles' },
+        label: { ar: 'المشرفون', en: 'Admin Users' },
         href: '/admin/users',
       },
     ],

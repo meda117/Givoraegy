@@ -10,13 +10,8 @@ export function GivoraLogo({ className, variant = 'full' }: GivoraLogoProps) {
     return (
       <div className={cn('inline-flex items-center justify-center', className)}>
         <span
-          style={{
-            fontFamily: "'Cormorant Garamond', Georgia, serif",
-            fontWeight: 600,
-            letterSpacing: '0.08em',
-            fontSize: '1.25em',
-          }}
-          className="text-neutral-950 dark:text-white transition-colors duration-150"
+          className="font-extrabold tracking-wider text-xl text-neutral-950 dark:text-white transition-colors duration-150"
+          style={{ fontFamily: "var(--font-sans), sans-serif" }}
         >
           G
         </span>
@@ -28,13 +23,10 @@ export function GivoraLogo({ className, variant = 'full' }: GivoraLogoProps) {
     <div className={cn('inline-flex items-center', className)}>
       <span
         style={{
-          fontFamily: "'Cormorant Garamond', Georgia, serif",
-          fontWeight: 600,
-          letterSpacing: '0.22em',
-          fontSize: '1.4em',
-          lineHeight: 1,
+          fontFamily: "var(--font-sans), sans-serif",
+          letterSpacing: '0.24em',
         }}
-        className="text-neutral-950 dark:text-white tracking-widest transition-colors duration-150 select-none"
+        className="font-black text-lg md:text-xl tracking-[0.24em] text-neutral-950 dark:text-white transition-colors duration-150 select-none uppercase"
       >
         GIVORA
       </span>

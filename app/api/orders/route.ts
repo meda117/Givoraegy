@@ -26,12 +26,19 @@ export async function POST(request: NextRequest) {
       orderNumber,
       ...body,
       status: 'new',
-      paymentStatus: 'pending',
+      paymentStatus: body.paymentStatus || 'pending',
+      paymentVerificationStatus: body.paymentReceipt?.url ? 'receipt_submitted' : (body.advanceShippingRequired ? 'awaiting_receipt' : 'pending'),
+      advanceShippingRequired: Boolean(body.advanceShippingRequired),
+      advanceShippingAmount: Number(body.advanceShippingAmount) || 0,
+      remainingAmountDue: Number(body.remainingAmountDue) || (Number(total) - (Number(body.advanceShippingAmount) || 0)),
+      paymentReceipt: body.paymentReceipt || null,
       timeline: [
         {
           id: `evt_${Date.now()}`,
           status: 'new',
-          note: 'Order placed',
+          note: body.paymentReceipt?.url
+            ? 'Order placed with payment receipt attached - awaiting admin review'
+            : 'Order placed - awaiting confirmation',
           isInternal: false,
           createdAt: new Date().toISOString(),
           createdBy: 'customer',

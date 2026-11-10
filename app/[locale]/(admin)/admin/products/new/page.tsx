@@ -25,6 +25,8 @@ import {
   Barcode,
   TrendingUp,
   Image as ImageIcon,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { collection, doc, setDoc, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
@@ -61,6 +63,9 @@ interface CategoryOption {
 export default function NewProductWorkflowPage() {
   const isAr = true;
   const locale: Locale = 'ar';
+
+  // 0. التبويب النشط
+  const [activeTab, setActiveTab] = useState<'basic' | 'media' | 'pricing' | 'customization' | 'seo'>('basic');
 
   // 1. مسار ونوع المنتج
   const [selectedType, setSelectedType] = useState<ProductType>('gift_box');
@@ -459,88 +464,116 @@ export default function NewProductWorkflowPage() {
         </div>
       )}
 
-      {/* Workflow Selection Cards */}
-      <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-4 shadow-xs">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-black uppercase tracking-wider text-[var(--text-secondary)]">
-            الخطوة 1: مسار صنع الهدية والتخصيص
-          </span>
-          <span className="text-xs text-[var(--text-secondary)] font-medium">
-            يحدد مسار التخصيص والمواصفات التي يراها العميل
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {[
-            {
-              type: 'gift_box' as ProductType,
-              icon: Gift,
-              title: 'بوكس هدايا فاخر',
-              desc: 'مجموعة مجمعة من الهدايا (ورد، شوكولاتة، إكسسوار) مع كارت وتغليف فاخر.',
-            },
-            {
-              type: 'standard' as ProductType,
-              icon: Package,
-              title: 'منتج قياسي بمتغيرات',
-              desc: 'منتج جاهز بمقاسات أو ألوان متعددة (سلاسل، مجوهرات، حقائب، ساعات).',
-            },
-            {
-              type: 'printed' as ProductType,
-              icon: Printer,
-              title: 'هدية مطبوعة مخصصة',
-              desc: 'طباعة صورة شخصية للعميل، كود أغنية، تابلوه إكريليك، أو كتابة خاصة.',
-            },
-            {
-              type: 'engraved' as ProductType,
-              icon: Sparkles,
-              title: 'هدية محفورة بالليزر',
-              desc: 'حفر أسماء أو تواريخ أو كلمات محفورة بالليزر بدقة على المعادن والجلد.',
-            },
-          ].map((item) => {
-            const Icon = item.icon;
-            const isSelected = selectedType === item.type;
-            return (
-              <button
-                key={item.type}
-                type="button"
-                onClick={() => setSelectedType(item.type)}
-                className={`p-4 rounded-md border text-start cursor-pointer transition-all ${
-                  isSelected
-                    ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 ring-1 ring-black dark:ring-white shadow-xs'
-                    : 'border-[var(--border-color)] bg-[var(--card-bg)] hover:border-black/30 dark:hover:border-white/30'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <div
-                    className={`w-9 h-9 rounded-sm flex items-center justify-center ${
-                      isSelected
-                        ? 'bg-black text-white dark:bg-white dark:text-black'
-                        : 'bg-neutral-100 dark:bg-neutral-800 text-[var(--text-main)]'
-                    }`}
-                  >
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  {isSelected && <Check className="h-4 w-4 text-black dark:text-white" />}
-                </div>
-                <div className="mt-3">
-                  <h3 className="text-sm font-black text-[var(--text-main)]">{item.title}</h3>
-                  <p className="text-xs text-[var(--text-secondary)] mt-1 leading-snug">{item.desc}</p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+      {/* 5-Tabs Navigation Bar */}
+      <div className="flex border-b border-[var(--border-color)] overflow-x-auto gap-2 bg-[var(--card-bg)] p-2 rounded-md shadow-xs">
+        {[
+          { id: 'basic', label: '1. المعلومات الأساسية والتصنيف', icon: Package },
+          { id: 'media', label: '2. الصور والوسائط', icon: ImageIcon },
+          { id: 'pricing', label: '3. الأسعار والمخزون', icon: DollarSign },
+          { id: 'customization', label: '4. التخصيص والخيارات', icon: Sparkles },
+          { id: 'seo', label: '5. النشر والـ SEO والترجمة', icon: Eye },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id as any)}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-sm text-xs font-bold whitespace-nowrap transition-all ${
+                isActive
+                  ? 'bg-black text-white dark:bg-white dark:text-black shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)]'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Main Two-Column Form Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column: Main Product Content (8 cols) */}
-        <div className="lg:col-span-8 space-y-6">
-          {/* Card: Basic Info (Arabic Only) */}
+      {/* TAB 1: BASIC INFO & TYPE & CATEGORY */}
+      {activeTab === 'basic' && (
+        <div className="space-y-6 animate-in fade-in">
+          {/* Step 1: Type Selection */}
+          <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black uppercase tracking-wider text-[var(--text-secondary)]">
+                نوع الهدية ومسار التخصيص
+              </span>
+              <span className="text-xs text-[var(--text-secondary)] font-medium">
+                يحدد نوع المنتج الخيارات التي يراها العميل عند الطلب
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {[
+                {
+                  type: 'gift_box' as ProductType,
+                  icon: Gift,
+                  title: 'بوكس هدايا فاخر',
+                  desc: 'مجموعة مجمعة من الهدايا (ورد، شوكولاتة، إكسسوار) مع كارت وتغليف فاخر.',
+                },
+                {
+                  type: 'standard' as ProductType,
+                  icon: Package,
+                  title: 'منتج قياسي بمتغيرات',
+                  desc: 'منتج جاهز بمقاسات أو ألوان متعددة (سلاسل، مجوهرات، حقائب، ساعات).',
+                },
+                {
+                  type: 'printed' as ProductType,
+                  icon: Printer,
+                  title: 'هدية مطبوعة مخصصة',
+                  desc: 'طباعة صورة شخصية للعميل، كود أغنية، تابلوه إكريليك، أو كتابة خاصة.',
+                },
+                {
+                  type: 'engraved' as ProductType,
+                  icon: Sparkles,
+                  title: 'هدية محفورة بالليزر',
+                  desc: 'حفر أسماء أو تواريخ أو كلمات محفورة بالليزر بدقة على المعادن والجلد.',
+                },
+              ].map((item) => {
+                const Icon = item.icon;
+                const isSelected = selectedType === item.type;
+                return (
+                  <button
+                    key={item.type}
+                    type="button"
+                    onClick={() => setSelectedType(item.type)}
+                    className={`p-4 rounded-md border text-start cursor-pointer transition-all ${
+                      isSelected
+                        ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 ring-1 ring-black dark:ring-white shadow-xs'
+                        : 'border-[var(--border-color)] bg-[var(--card-bg)] hover:border-black/30 dark:hover:border-white/30'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div
+                        className={`w-9 h-9 rounded-sm flex items-center justify-center ${
+                          isSelected
+                            ? 'bg-black text-white dark:bg-white dark:text-black'
+                            : 'bg-neutral-100 dark:bg-neutral-800 text-[var(--text-main)]'
+                        }`}
+                      >
+                        <Icon className="h-5 w-5" />
+                      </div>
+                      {isSelected && <Check className="h-4 w-4 text-black dark:text-white" />}
+                    </div>
+                    <div className="mt-3">
+                      <h3 className="text-sm font-black text-[var(--text-main)]">{item.title}</h3>
+                      <p className="text-xs text-[var(--text-secondary)] mt-1 leading-snug">{item.desc}</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Basic Info */}
           <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-5 shadow-xs">
             <div className="border-b border-[var(--border-color)] pb-3 flex items-center justify-between">
               <h2 className="text-base font-black text-[var(--text-main)]">
-                المعلومات الأساسية للمنتج
+                المعلومات الأساسية للمنتج (بالعربية فقط)
               </h2>
               <span className="text-xs text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-full border border-emerald-200 dark:border-emerald-800">
                 ✨ الترجمة للإنجليزية تتم تلقائياً في الخلفية
@@ -574,7 +607,66 @@ export default function NewProductWorkflowPage() {
             </div>
           </div>
 
-          {/* Card: Media Studio (ImageKit Integration) */}
+          {/* Categorization */}
+          <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-4 shadow-xs">
+            <h3 className="text-sm font-black text-[var(--text-main)] border-b border-[var(--border-color)] pb-2">
+              التصنيف والأقسام
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-bold text-[var(--text-main)]">
+                  القسم الرئيسي في الموقع *
+                </label>
+                <select
+                  value={mainCategory}
+                  onChange={(e) => setMainCategory(e.target.value as any)}
+                  className="w-full h-11 rounded-sm border border-[var(--border-color)] bg-[var(--bg-main)] px-3 text-xs font-bold"
+                >
+                  <option value="gift-boxes">بوكسات الهدايا (Gift Boxes)</option>
+                  <option value="trending-gifts">هدايا تريندي ومخصصة (Trending Gifts)</option>
+                </select>
+              </div>
+
+              {categoriesList.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-bold text-[var(--text-main)]">
+                    الفئة الفرعية
+                  </label>
+                  <select
+                    value={selectedCategoryId}
+                    onChange={(e) => setSelectedCategoryId(e.target.value)}
+                    className="w-full h-11 rounded-sm border border-[var(--border-color)] bg-[var(--bg-main)] px-3 text-xs font-bold"
+                  >
+                    <option value="">بدون فئة فرعية محددة</option>
+                    {categoriesList.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.nameAr}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Tab 1 Navigation */}
+          <div className="flex justify-end pt-4">
+            <Button
+              type="button"
+              onClick={() => setActiveTab('media')}
+              className="gap-2"
+            >
+              <span>التالي: الصور والوسائط</span>
+              <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: MEDIA STUDIO */}
+      {activeTab === 'media' && (
+        <div className="space-y-6 animate-in fade-in">
           <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-5 shadow-xs">
             <div className="border-b border-[var(--border-color)] pb-3 flex items-center justify-between">
               <div>
@@ -648,7 +740,30 @@ export default function NewProductWorkflowPage() {
             )}
           </div>
 
-          {/* Card: Pricing & Profit Intelligence */}
+          {/* Tab 2 Navigation */}
+          <div className="flex items-center justify-between pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setActiveTab('basic')}
+            >
+              السابق
+            </Button>
+            <Button
+              type="button"
+              onClick={() => setActiveTab('pricing')}
+              className="gap-2"
+            >
+              <span>التالي: الأسعار والمخزون</span>
+              <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: PRICING & INVENTORY */}
+      {activeTab === 'pricing' && (
+        <div className="space-y-6 animate-in fade-in">
           <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-5 shadow-xs">
             <div className="border-b border-[var(--border-color)] pb-3">
               <h2 className="text-base font-black text-[var(--text-main)]">
@@ -747,7 +862,30 @@ export default function NewProductWorkflowPage() {
             </div>
           </div>
 
-          {/* Dynamic Specialized Workflow Cards */}
+          {/* Tab 3 Navigation */}
+          <div className="flex items-center justify-between pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setActiveTab('media')}
+            >
+              السابق
+            </Button>
+            <Button
+              type="button"
+              onClick={() => setActiveTab('customization')}
+              className="gap-2"
+            >
+              <span>التالي: التخصيص والخيارات</span>
+              <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: CUSTOMIZATION & SPECIALIZED OPTIONS */}
+      {activeTab === 'customization' && (
+        <div className="space-y-6 animate-in fade-in">
           {selectedType === 'gift_box' && (
             <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-5 shadow-xs">
               <div className="border-b border-[var(--border-color)] pb-3">
@@ -1003,94 +1141,79 @@ export default function NewProductWorkflowPage() {
               )}
             </div>
           )}
-        </div>
 
-        {/* Right Column: Organization, Visibility & Live Preview (4 cols) */}
-        <div className="lg:col-span-4 space-y-6">
-          {/* Card: Status & Visibility */}
-          <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-4 shadow-xs">
-            <h3 className="text-sm font-black text-[var(--text-main)] border-b border-[var(--border-color)] pb-2">
-              حالة وتوقيت النشر
-            </h3>
-
-            <div className="space-y-3">
-              <label className="flex items-center gap-3 p-3 rounded-sm border border-[var(--border-color)] cursor-pointer has-[:checked]:bg-[var(--bg-secondary)]">
-                <input
-                  type="radio"
-                  name="product_status"
-                  value="published"
-                  checked={status === 'published'}
-                  onChange={() => setStatus('published')}
-                  className="h-4 w-4 accent-black"
-                />
-                <div>
-                  <p className="text-xs font-bold text-[var(--text-main)]">منشور في المتجر الآن</p>
-                  <p className="text-[11px] text-[var(--text-secondary)]">يظهر فوراً للعملاء ومتاح لإتمام الطلب</p>
-                </div>
-              </label>
-
-              <label className="flex items-center gap-3 p-3 rounded-sm border border-[var(--border-color)] cursor-pointer has-[:checked]:bg-[var(--bg-secondary)]">
-                <input
-                  type="radio"
-                  name="product_status"
-                  value="draft"
-                  checked={status === 'draft'}
-                  onChange={() => setStatus('draft')}
-                  className="h-4 w-4 accent-black"
-                />
-                <div>
-                  <p className="text-xs font-bold text-[var(--text-main)]">حفظ كمسودة للتجهيز</p>
-                  <p className="text-[11px] text-[var(--text-secondary)]">لا يظهر في واجهة المتجر حتى تقوم بنشره</p>
-                </div>
-              </label>
-            </div>
+          {/* Tab 4 Navigation */}
+          <div className="flex items-center justify-between pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setActiveTab('pricing')}
+            >
+              السابق
+            </Button>
+            <Button
+              type="button"
+              onClick={() => setActiveTab('seo')}
+              className="gap-2"
+            >
+              <span>التالي: النشر والـ SEO والترجمة</span>
+              <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
+            </Button>
           </div>
+        </div>
+      )}
 
-          {/* Card: Categorization & Merchandising Badges */}
-          <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-4 shadow-xs">
-            <h3 className="text-sm font-black text-[var(--text-main)] border-b border-[var(--border-color)] pb-2">
-              التنظيم والشارات التسويقية
-            </h3>
+      {/* TAB 5: PUBLISHING, SEO & PREVIEW */}
+      {activeTab === 'seo' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-in fade-in">
+          {/* Settings & SEO Details (7 cols) */}
+          <div className="lg:col-span-7 space-y-6">
+            {/* Status & Visibility */}
+            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-4 shadow-xs">
+              <h3 className="text-sm font-black text-[var(--text-main)] border-b border-[var(--border-color)] pb-2">
+                حالة وتوقيت النشر
+              </h3>
 
-            <div className="space-y-3">
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-bold text-[var(--text-main)]">
-                  القسم الرئيسي في الموقع
+              <div className="space-y-3">
+                <label className="flex items-center gap-3 p-3 rounded-sm border border-[var(--border-color)] cursor-pointer has-[:checked]:bg-[var(--bg-secondary)]">
+                  <input
+                    type="radio"
+                    name="product_status"
+                    value="published"
+                    checked={status === 'published'}
+                    onChange={() => setStatus('published')}
+                    className="h-4 w-4 accent-black"
+                  />
+                  <div>
+                    <p className="text-xs font-bold text-[var(--text-main)]">منشور في المتجر الآن</p>
+                    <p className="text-[11px] text-[var(--text-secondary)]">يظهر فوراً للعملاء ومتاح لإتمام الطلب</p>
+                  </div>
                 </label>
-                <select
-                  value={mainCategory}
-                  onChange={(e) => setMainCategory(e.target.value as any)}
-                  className="w-full h-11 rounded-sm border border-[var(--border-color)] bg-[var(--bg-main)] px-3 text-xs font-bold"
-                >
-                  <option value="gift-boxes">بوكسات الهدايا (Gift Boxes)</option>
-                  <option value="trending-gifts">هدايا تريندي ومخصصة (Trending Gifts)</option>
-                </select>
+
+                <label className="flex items-center gap-3 p-3 rounded-sm border border-[var(--border-color)] cursor-pointer has-[:checked]:bg-[var(--bg-secondary)]">
+                  <input
+                    type="radio"
+                    name="product_status"
+                    value="draft"
+                    checked={status === 'draft'}
+                    onChange={() => setStatus('draft')}
+                    className="h-4 w-4 accent-black"
+                  />
+                  <div>
+                    <p className="text-xs font-bold text-[var(--text-main)]">حفظ كمسودة للتجهيز</p>
+                    <p className="text-[11px] text-[var(--text-secondary)]">لا يظهر في واجهة المتجر حتى تقوم بنشره</p>
+                  </div>
+                </label>
               </div>
+            </div>
 
-              {categoriesList.length > 0 && (
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-bold text-[var(--text-main)]">
-                    الفئة الفرعية
-                  </label>
-                  <select
-                    value={selectedCategoryId}
-                    onChange={(e) => setSelectedCategoryId(e.target.value)}
-                    className="w-full h-11 rounded-sm border border-[var(--border-color)] bg-[var(--bg-main)] px-3 text-xs font-bold"
-                  >
-                    <option value="">بدون فئة فرعية محددة</option>
-                    {categoriesList.map((cat) => (
-                      <option key={cat.id} value={cat.id}>
-                        {cat.nameAr}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+            {/* Merchandising Badges */}
+            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-4 shadow-xs">
+              <h3 className="text-sm font-black text-[var(--text-main)] border-b border-[var(--border-color)] pb-2">
+                الشارات التسويقية والترويجية
+              </h3>
 
-              <div className="pt-2 border-t border-[var(--border-color)] space-y-2">
-                <span className="text-xs font-bold text-[var(--text-secondary)] block">
-                  الشارات الترويجية:
-                </span>
+              <div className="space-y-3">
                 <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
                   <input
                     type="checkbox"
@@ -1120,64 +1243,112 @@ export default function NewProductWorkflowPage() {
                 </label>
               </div>
             </div>
+
+            {/* SEO & Auto Translation Notice */}
+            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-3 shadow-xs">
+              <h3 className="text-sm font-black text-[var(--text-main)] border-b border-[var(--border-color)] pb-2">
+                محركات البحث (SEO) والترجمة التلقائية
+              </h3>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                يتم إنشاء رابط SEO الصديق لمحركات البحث وترجمة جميع النصوص العربية للغة الإنجليزية فور الضغط على حفظ باستخدام خوادم الترجمة العصبية المتقدمة.
+              </p>
+              <div className="p-3 bg-[var(--bg-secondary)] rounded-sm border border-[var(--border-color)] text-xs font-mono">
+                <span className="text-[var(--text-secondary)]">الرابط المتوقع: </span>
+                <span className="text-[var(--text-main)] font-bold">
+                  /products/{nameAr ? nameAr.trim().replace(/\s+/g, '-').slice(0, 30) : 'product-slug'}
+                </span>
+              </div>
+            </div>
+
+            {/* Tab 5 Navigation */}
+            <div className="flex items-center justify-between pt-4">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setActiveTab('customization')}
+              >
+                السابق
+              </Button>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  isLoading={isSaving}
+                  onClick={() => handleSaveProduct('draft')}
+                >
+                  حفظ كمسودة
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  isLoading={isSaving}
+                  onClick={() => handleSaveProduct('published')}
+                  className="font-bold px-6"
+                >
+                  حفظ ونشر المنتج
+                </Button>
+              </div>
+            </div>
           </div>
 
-          {/* Card: Live Store Card Preview */}
-          <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-3 shadow-xs">
-            <span className="text-xs font-black uppercase tracking-wider text-[var(--text-secondary)] block">
-              معاينة حية لكارت الهدية بالمتجر
-            </span>
+          {/* Right Column: Live Store Card Preview (5 cols) */}
+          <div className="lg:col-span-5 space-y-4">
+            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-4 shadow-xs sticky top-24">
+              <span className="text-xs font-black uppercase tracking-wider text-[var(--text-secondary)] block">
+                معاينة حية لكارت الهدية بالمتجر
+              </span>
 
-            <div className="rounded-md border border-[var(--border-color)] p-3 bg-[var(--bg-main)] space-y-3">
-              <div className="aspect-square rounded-sm bg-neutral-100 dark:bg-neutral-800 relative overflow-hidden flex items-center justify-center">
-                {uploadedMedia.length > 0 ? (
-                  <Image
-                    src={uploadedMedia.find((m) => m.isCover)?.url || uploadedMedia[0].url}
-                    alt="Preview"
-                    fill
-                    className="object-cover"
-                  />
-                ) : (
-                  <Gift className="h-10 w-10 text-neutral-400 stroke-[1.2]" />
-                )}
+              <div className="rounded-md border border-[var(--border-color)] p-4 bg-[var(--bg-main)] space-y-3">
+                <div className="aspect-square rounded-sm bg-neutral-100 dark:bg-neutral-800 relative overflow-hidden flex items-center justify-center">
+                  {uploadedMedia.length > 0 ? (
+                    <Image
+                      src={uploadedMedia.find((m) => m.isCover)?.url || uploadedMedia[0].url}
+                      alt="Preview"
+                      fill
+                      className="object-cover"
+                    />
+                  ) : (
+                    <Gift className="h-12 w-12 text-neutral-400 stroke-[1.2]" />
+                  )}
 
-                {/* Badge Preview */}
-                <div className="absolute top-2 start-2 flex flex-col gap-1">
-                  {discountPct > 0 && (
-                    <span className="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-xs">
-                      {discountPct}% خصم
-                    </span>
-                  )}
-                  {isBestSeller && (
-                    <span className="bg-[#FBBC04] text-neutral-950 text-[10px] font-black px-2 py-0.5 rounded-xs">
-                      الأكتر طلباً
-                    </span>
-                  )}
+                  {/* Badge Preview */}
+                  <div className="absolute top-2.5 start-2.5 flex flex-col gap-1">
+                    {discountPct > 0 && (
+                      <span className="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-xs">
+                        {discountPct}% خصم
+                      </span>
+                    )}
+                    {isBestSeller && (
+                      <span className="bg-[#FBBC04] text-neutral-950 text-[10px] font-black px-2 py-0.5 rounded-xs">
+                        الأكتر طلباً
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
 
-              <div>
-                <h4 className="text-sm font-extrabold text-[var(--text-main)] line-clamp-1">
-                  {nameAr || 'اسم الهدية الفاخرة'}
-                </h4>
-                <p className="text-[11px] text-[var(--text-secondary)] line-clamp-1 mt-0.5">
-                  {shortDescAr || 'الوصف التسويقي الجذاب للهدية'}
-                </p>
-                <div className="flex items-baseline gap-2 mt-2">
-                  <span className="text-base font-black text-[var(--text-main)]">
-                    {formatPrice(finalPrice || 650, 'EGP', locale)}
-                  </span>
-                  {numDiscount > 0 && numDiscount < numBase && (
-                    <span className="text-xs text-[var(--text-secondary)] line-through">
-                      {formatPrice(numBase, 'EGP', locale)}
+                <div>
+                  <h4 className="text-sm font-extrabold text-[var(--text-main)] line-clamp-1">
+                    {nameAr || 'اسم الهدية الفاخرة'}
+                  </h4>
+                  <p className="text-[11px] text-[var(--text-secondary)] line-clamp-1 mt-0.5">
+                    {shortDescAr || 'الوصف التسويقي الجذاب للهدية'}
+                  </p>
+                  <div className="flex items-baseline gap-2 mt-2">
+                    <span className="text-base font-black text-[var(--text-main)]">
+                      {formatPrice(finalPrice || 650, 'EGP', locale)}
                     </span>
-                  )}
+                    {numDiscount > 0 && numDiscount < numBase && (
+                      <span className="text-xs text-[var(--text-secondary)] line-through">
+                        {formatPrice(numBase, 'EGP', locale)}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

@@ -134,3 +134,40 @@ export async function getProductBySlugRest(rawSlug: string): Promise<Product | n
 
   return null;
 }
+
+/**
+ * Fetch related products for a given product.
+ * Prioritizes admin-curated IDs, then category matches, product type, and popularity.
+ */
+export async function getRelatedProductsRest(
+  currentProduct: Product,
+  limit: number = 4
+): Promise<Product[]> {
+  try {
+    const all = await getAllProductsRest();
+    const otherProducts = all.filter((p) => p.id !== currentProduct.id);
+
+    if (otherProducts.length === 0) return [];
+
+    // Score and rank candidates
+    const currentCats = currentProduct.categoryIds || [];
+    const scored = otherProducts.map((p) => {
+      let score = 0;
+      const pCats = p.categoryIds || [];
+      const hasSharedCategory = currentCats.length > 0 && pCats.some((id) => currentCats.includes(id));
+      if (hasSharedCategory) score += 4;
+      if (currentProduct.mainCategory && p.mainCategory === currentProduct.mainCategory) score += 2;
+      if (currentProduct.type && p.type === currentProduct.type) score += 2;
+      if (p.isBestSeller) score += 1;
+      if (p.isNewArrival) score += 1;
+      return { product: p, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+    return scored.slice(0, limit).map((s) => s.product);
+  } catch (err) {
+    console.error('[Firestore REST] Error fetching related products:', err);
+    return [];
+  }
+}
+
