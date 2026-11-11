@@ -1,12 +1,12 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { Star, CheckCircle, UserCheck, MessageSquarePlus, Sparkles, Send, Award, ShieldCheck } from 'lucide-react';
-import { collection, addDoc, onSnapshot } from 'firebase/firestore';
+import { Star, CheckCircle, ShieldCheck, Send, Sparkles, User, MapPin } from 'lucide-react';
+import { collection, addDoc, onSnapshot, query, where } from 'firebase/firestore';
 import { db, auth } from '@/lib/firebase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { t } from '@/lib/utils';
+import { t, formatAbbreviatedName, formatAbbreviatedLocation } from '@/lib/utils';
 import type { Locale, Product } from '@/types';
 
 interface ProductReviewsProps {
@@ -14,85 +14,90 @@ interface ProductReviewsProps {
   locale: Locale;
 }
 
-interface ReviewDoc {
+interface ReviewItem {
   id: string;
   productId?: string;
-  productName: string;
   customerName: string;
+  customerCity?: string;
   customerPhone?: string;
-  isGuest?: boolean;
   rating: number;
   comment: string;
   date: string;
   status: 'pending' | 'approved' | 'rejected';
+  showOnProductPage?: boolean;
 }
 
 export function ProductReviews({ product, locale }: ProductReviewsProps) {
   const isAr = locale === 'ar';
   const productName = t(product.name, locale);
 
-  const [reviews, setReviews] = useState<ReviewDoc[]>([]);
+  const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
-
-  // User session state
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
 
   // Form fields
   const [rating, setRating] = useState(5);
   const [hoverRating, setHoverRating] = useState(0);
   const [comment, setComment] = useState('');
-  const [guestName, setGuestName] = useState('');
-  const [guestPhone, setGuestPhone] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [customerCity, setCustomerCity] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
 
-  // Detect logged in user on mount
+  // Prefill if customer is logged in
   useEffect(() => {
     try {
       const savedProfile = localStorage.getItem('givora_customer_profile');
       if (savedProfile) {
         const parsed = JSON.parse(savedProfile);
-        if (parsed.fullName) {
-          setIsLoggedIn(true);
-          setCustomerName(parsed.fullName);
-          setCustomerPhone(parsed.phone || '');
-          return;
-        }
+        if (parsed.fullName) setCustomerName(parsed.fullName);
+        if (parsed.city) setCustomerCity(parsed.city);
+        if (parsed.phone) setCustomerPhone(parsed.phone);
       }
     } catch (_) {}
 
-    // Check Firebase Auth as fallback
-    const unsubscribe = auth.onAuthStateChanged((user) => {
-      if (user) {
-        setIsLoggedIn(true);
-        setCustomerName(user.displayName || user.email?.split('@')[0] || (isAr ? 'عميل مسجل' : 'Registered Customer'));
+    const unsubscribeAuth = auth.onAuthStateChanged((user) => {
+      if (user && !customerName) {
+        setCustomerName(user.displayName || user.email?.split('@')[0] || '');
       }
     });
 
-    return () => unsubscribe();
-  }, [isAr]);
+    return () => unsubscribeAuth();
+  }, []);
 
-  // Real-time listener for approved reviews from Firestore
+  // Real-time listener for approved reviews for THIS PRODUCT ONLY
   useEffect(() => {
     const unsubscribe = onSnapshot(
       collection(db, 'reviews'),
       (snap) => {
-        const approvedList: ReviewDoc[] = [];
+        const productApprovedReviews: ReviewItem[] = [];
         snap.forEach((d) => {
           const data = d.data();
-          // STRICT RULE: ONLY APPROVED REVIEWS!
-          if (data.status === 'approved') {
-            // Must match this product or be a general verified store review
-            if (!data.productId || data.productId === product.id) {
-              approvedList.push({ id: d.id, ...(data as any) });
-            }
+          // STRICT RULE: Only reviews for this product that have admin permission for product page
+          const isForThisProduct = data.productId === product.id;
+          const isAllowedOnProduct =
+            data.showOnProductPage === true ||
+            (data.status === 'approved' && data.showOnProductPage !== false);
+
+          if (isForThisProduct && isAllowedOnProduct && data.status !== 'rejected') {
+            productApprovedReviews.push({
+              id: d.id,
+              productId: data.productId,
+              customerName: data.customerName || (isAr ? 'عميل جيفورا' : 'Givora Customer'),
+              customerCity: data.customerCity || data.location || '',
+              customerPhone: data.customerPhone || '',
+              rating: Number(data.rating) || 5,
+              comment: data.comment || data.body || '',
+              date: data.date || new Date().toISOString().split('T')[0],
+              status: data.status,
+              showOnProductPage: data.showOnProductPage,
+            });
           }
         });
 
-        setReviews(approvedList);
+        // Sort latest first
+        productApprovedReviews.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        setReviews(productApprovedReviews);
         setIsLoading(false);
       },
       (err) => {
@@ -102,45 +107,47 @@ export function ProductReviews({ product, locale }: ProductReviewsProps) {
     );
 
     return () => unsubscribe();
-  }, [product.id]);
+  }, [product.id, isAr]);
 
   // Handle Review Submission
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    const finalName = isLoggedIn ? customerName : guestName.trim();
-    const finalPhone = isLoggedIn ? customerPhone : guestPhone.trim();
-
-    if (!finalName) {
+    if (!customerName.trim()) {
       alert(isAr ? 'يرجى إدخال اسمك الكريم' : 'Please enter your name');
       return;
     }
     if (!comment.trim()) {
-      alert(isAr ? 'يرجى كتابة رأيك وتقييمك' : 'Please write your review');
+      alert(isAr ? 'يرجى كتابة رأيك وتقييمك' : 'Please write your review comment');
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const newReview = {
+      const coverImage = product.images?.find((img) => img.isCover)?.url || product.images?.[0]?.url || '';
+      const productSlugStr = t(product.slug, locale) || product.id;
+
+      const newReviewDoc = {
         productId: product.id,
         productName: productName,
-        productSlug: t(product.slug, locale) || product.id,
-        customerName: finalName,
-        customerPhone: finalPhone || '',
-        isGuest: !isLoggedIn,
+        productSlug: productSlugStr,
+        productImage: coverImage,
+        customerName: customerName.trim(),
+        customerCity: customerCity.trim(),
+        customerPhone: customerPhone.trim(),
         rating: Number(rating),
         comment: comment.trim(),
+        body: comment.trim(),
         date: new Date().toISOString().split('T')[0],
-        status: 'pending', // PENDING ADMIN APPROVAL! Will only appear once admin approves in dashboard
-        isFeatured: false,
+        status: 'pending', // PENDING: Will ONLY appear when admin permits it in /admin/reviews
+        showOnProductPage: false,
+        showOnHomepage: false,
         createdAt: new Date().toISOString(),
       };
 
-      await addDoc(collection(db, 'reviews'), newReview);
+      await addDoc(collection(db, 'reviews'), newReviewDoc);
 
       setSubmitSuccess(true);
       setComment('');
-      setShowForm(false);
     } catch (err) {
       console.error('Failed to submit review:', err);
       alert(isAr ? 'حدث خطأ أثناء إرسال التقييم، برجاء المحاولة مرة أخرى' : 'Failed to submit review, please try again');
@@ -151,324 +158,231 @@ export function ProductReviews({ product, locale }: ProductReviewsProps) {
 
   return (
     <div className="mt-16 pt-12 border-t border-[var(--border-color)]">
-      {/* Verified Rating Overview Banner — Clean Givora Brand Style (NO Google Branding) */}
-      <div className="bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] p-6 sm:p-8 shadow-xs">
-        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 pb-6 border-b border-[var(--border-color)]">
-          {/* Left / Start: Verified Rating Badge */}
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-full bg-black text-white dark:bg-white dark:text-black flex items-center justify-center shadow-xs flex-shrink-0">
-              <ShieldCheck className="h-7 w-7" />
-            </div>
-
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-3xl font-black text-[var(--text-main)]">4.9</span>
-                <span className="text-sm font-bold text-[var(--text-secondary)]">/ 5.0</span>
-                <div className="flex gap-1 ms-1">
-                  {[1, 2, 3, 4, 5].map((s) => (
-                    <Star key={s} className="h-4 w-4 fill-[#FBBC04] text-[#FBBC04]" />
-                  ))}
-                </div>
-              </div>
-              <p className="text-sm font-bold text-[var(--text-main)] mt-0.5">
-                {isAr ? 'تقييمات موثقة وتجارب شراء حقيقية' : 'Verified Buyer Reviews & Ratings'}
-              </p>
-              <p className="text-xs text-[var(--text-secondary)]">
-                {isAr ? 'بناءً على تجارب شراء حقيقية من عملاء جيفورا في مصر' : 'Based on genuine verified purchases across Egypt'}
-              </p>
-            </div>
-          </div>
-
-          {/* Right / End: Add Review Button */}
-          <div>
-            <Button
-              type="button"
-              variant={showForm ? 'outline' : 'primary'}
-              size="md"
-              onClick={() => setShowForm(!showForm)}
-              leftIcon={<MessageSquarePlus className="h-4 w-4" />}
-              className="font-bold text-sm"
-            >
-              {showForm
-                ? (isAr ? 'إغلاق النموذج' : 'Close Form')
-                : (isAr ? 'أضف رأيك وتقييمك للهدية' : 'Write a Review')}
-            </Button>
-          </div>
+      {/* Section Title */}
+      <div className="mb-8 pb-4 border-b border-[var(--border-color)] flex items-center justify-between">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-bold text-[var(--text-main)]">
+            {isAr ? 'تقييمات وآراء العملاء' : 'Customer Reviews & Feedback'}
+          </h2>
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
+            {isAr
+              ? 'شاركنا تجربتك الحقيقية مع هذه الهدية الفاخرة'
+              : 'Share your genuine experience with this curated luxury gift'}
+          </p>
         </div>
-
-        {/* Rating Breakdown Bars (Google-style breakdown without Google branding) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-6">
-          <div className="space-y-2">
-            {[
-              { stars: 5, pct: 95, count: '142+' },
-              { stars: 4, pct: 5, count: '8' },
-              { stars: 3, pct: 0, count: '0' },
-              { stars: 2, pct: 0, count: '0' },
-              { stars: 1, pct: 0, count: '0' },
-            ].map((row) => (
-              <div key={row.stars} className="flex items-center gap-3 text-xs font-semibold">
-                <span className="w-12 text-[var(--text-main)] flex items-center gap-1 font-bold">
-                  {row.stars} <Star className="h-3 w-3 fill-[#FBBC04] text-[#FBBC04]" />
-                </span>
-                <div className="flex-1 h-2 rounded-full bg-[var(--bg-secondary)] overflow-hidden">
-                  <div
-                    className="h-full bg-[#FBBC04] rounded-full transition-all duration-500"
-                    style={{ width: `${row.pct}%` }}
-                  />
-                </div>
-                <span className="w-10 text-end text-[var(--text-secondary)] font-bold">{row.count}</span>
-              </div>
-            ))}
-          </div>
-
-          <div className="bg-[var(--bg-secondary)] p-4 rounded-sm border border-[var(--border-color)] flex flex-col justify-center space-y-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-              <CheckCircle className="h-4 w-4" />
-              <span>{isAr ? 'ضمان رضا العملاء وجودة الخامات 100%' : '100% Quality & Satisfaction Guaranteed'}</span>
-            </div>
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              {isAr
-                ? 'كل تقييم يمر بمراجعة إدارة جيفورا للتأكد من موثوقية تجربة الشراء وجودة الخدمة والتغليف الفاخر.'
-                : 'All reviews are moderated by Givora management to verify genuine customer experience and quality.'}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Submission Success Banner */}
-      {submitSuccess && (
-        <div className="mt-6 p-5 rounded-sm bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 flex items-start gap-3 animate-in fade-in">
-          <CheckCircle className="h-5 w-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <h4 className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
-              {isAr ? 'شكراً لمشاركتك رأيك وتجربتك!' : 'Thank you for sharing your review!'}
-            </h4>
-            <p className="text-xs text-emerald-800 dark:text-emerald-300 leading-relaxed">
-              {isAr
-                ? 'تم استلام تقييمك بنجاح، وسيظهر في صفحة المنتج وقسم "آراء عملائنا" فور اعتماده من إدارة المتجر في لوحة التحكم.'
-                : 'Your review has been received and will be published on the store once approved by management.'}
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Interactive Review Form */}
-      {showForm && (
-        <form
-          onSubmit={handleSubmitReview}
-          className="mt-6 bg-[var(--card-bg)] p-6 sm:p-8 rounded-sm border border-[var(--border-color)] shadow-md space-y-6 animate-in fade-in"
-        >
-          <div className="border-b border-[var(--border-color)] pb-3 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-[var(--text-main)]" />
-              <h3 className="text-base font-bold text-[var(--text-main)]">
-                {isAr ? `إضافة تقييم لـ: ${productName}` : `Add review for: ${productName}`}
-              </h3>
-            </div>
-            {isLoggedIn ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold border border-emerald-200 dark:border-emerald-800">
-                <UserCheck className="h-3.5 w-3.5" />
-                {isAr ? 'عميل مسجل' : 'Registered Customer'}
-              </span>
-            ) : (
-              <span className="px-2.5 py-1 rounded-full bg-[var(--bg-secondary)] text-[var(--text-secondary)] text-xs font-semibold border border-[var(--border-color)]">
-                {isAr ? 'مشارك كزائر' : 'Guest Reviewer'}
-              </span>
-            )}
-          </div>
-
-          {/* User Details */}
-          {isLoggedIn ? (
-            <div className="p-3 bg-[var(--bg-secondary)] rounded-sm border border-[var(--border-color)] flex items-center justify-between text-xs">
-              <div>
-                <span className="text-[var(--text-secondary)]">{isAr ? 'الاسم: ' : 'Name: '}</span>
-                <span className="font-bold text-[var(--text-main)]">{customerName}</span>
-                {customerPhone && (
-                  <span className="ms-3 text-[var(--text-secondary)]">({customerPhone})</span>
-                )}
-              </div>
-              <span className="text-[var(--text-secondary)] text-[11px]">
-                {isAr ? 'يتم ربط التقييم بحسابك تلقائياً' : 'Auto-linked to your account'}
-              </span>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Input
-                label={isAr ? 'اسمك الكريم *' : 'Your Name *'}
-                placeholder={isAr ? 'مثال: سارة محمد' : 'e.g. Sara Mohamed'}
-                value={guestName}
-                onChange={(e) => setGuestName(e.target.value)}
-                required
-              />
-              <Input
-                label={isAr ? 'رقم الهاتف / الواتساب (اختياري للتحقق)' : 'Phone / WhatsApp (Optional)'}
-                placeholder="01xxxxxxxxx"
-                type="tel"
-                value={guestPhone}
-                onChange={(e) => setGuestPhone(e.target.value)}
-              />
-            </div>
-          )}
-
-          {/* Star Rating Selector */}
-          <div>
-            <label className="text-xs font-bold text-[var(--text-main)] block mb-2">
-              {isAr ? 'تقييمك بالنجوم (1 إلى 5) *' : 'Rating (1 to 5 stars) *'}
-            </label>
-            <div className="flex items-center gap-2">
-              <div className="flex gap-1">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <button
-                    key={star}
-                    type="button"
-                    onClick={() => setRating(star)}
-                    onMouseEnter={() => setHoverRating(star)}
-                    onMouseLeave={() => setHoverRating(0)}
-                    className="p-1.5 transition-transform hover:scale-110 cursor-pointer"
-                    aria-label={`${star} Stars`}
-                  >
-                    <Star
-                      className={`h-6 w-6 transition-colors ${
-                        (hoverRating || rating) >= star
-                          ? 'fill-[#FBBC04] text-[#FBBC04]'
-                          : 'text-[var(--border-color)]'
-                      }`}
-                    />
-                  </button>
-                ))}
-              </div>
-              <span className="text-sm font-bold text-[var(--text-main)] ms-2">
-                {rating} / 5
-              </span>
-            </div>
-          </div>
-
-          {/* Comment */}
-          <Textarea
-            label={isAr ? 'رأيك وتجربتك مع الهدية والتغليف والتوصيل *' : 'Your Review & Experience *'}
-            placeholder={
-              isAr
-                ? 'احكي لنا عن جودة الهدية، التغليف، سرعة التوصيل ورد فعل الشخص اللي استلمها...'
-                : 'Share your thoughts on packaging, gift quality, delivery speed...'
-            }
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            rows={4}
-            required
-          />
-
-          <div className="flex items-center justify-between pt-2">
-            <p className="text-xs text-[var(--text-secondary)]">
-              {isAr
-                ? 'ملاحظة: سيتم مراجعة تقييمك من الإدارة واعتماده قبل نشره في الموقع.'
-                : 'Note: Your review will be reviewed by admin before appearing live.'}
-            </p>
-            <div className="flex gap-3">
-              <Button
-                type="button"
-                variant="outline"
-                size="md"
-                onClick={() => setShowForm(false)}
-              >
-                {isAr ? 'إلغاء' : 'Cancel'}
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                size="md"
-                isLoading={isSubmitting}
-                rightIcon={<Send className="h-4 w-4" />}
-                className="font-bold"
-              >
-                {isAr ? 'إرسال التقييم' : 'Submit Review'}
-              </Button>
-            </div>
-          </div>
-        </form>
-      )}
-
-      {/* Approved Reviews List */}
-      <div className="mt-8 space-y-4">
-        <h3 className="text-lg font-bold text-[var(--text-main)]">
-          {isAr ? 'تقييمات العملاء المنشورة' : 'Published Customer Reviews'}
-          <span className="text-sm font-normal text-[var(--text-secondary)] ms-2">
-            ({reviews.length})
-          </span>
-        </h3>
-
-        {reviews.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {reviews.map((rev) => (
-              <div
-                key={rev.id}
-                className="bg-[var(--card-bg)] p-5 rounded-sm border border-[var(--border-color)] shadow-xs flex flex-col justify-between"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-full bg-[var(--text-main)] text-[var(--bg-main)] flex items-center justify-center text-xs font-bold">
-                        {rev.customerName.charAt(0)}
-                      </div>
-                      <div>
-                        <span className="text-sm font-bold text-[var(--text-main)] block leading-tight">
-                          {rev.customerName}
-                        </span>
-                        <div className="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                          <CheckCircle className="h-3 w-3" />
-                          <span>{isAr ? 'طلب موثق' : 'Verified Buyer'}</span>
-                        </div>
-                      </div>
-                    </div>
-                    <span className="text-xs text-[var(--text-secondary)]">{rev.date}</span>
-                  </div>
-
-                  <div className="flex gap-0.5">
-                    {[1, 2, 3, 4, 5].map((s) => (
-                      <Star
-                        key={s}
-                        className={`h-3.5 w-3.5 ${
-                          s <= rev.rating ? 'fill-[#FBBC04] text-[#FBBC04]' : 'text-[var(--border-color)]'
-                        }`}
-                      />
-                    ))}
-                  </div>
-
-                  <p className="text-sm text-[var(--text-main)] leading-relaxed font-normal">
-                    &ldquo;{rev.comment}&rdquo;
-                  </p>
-                </div>
-
-                {rev.productName && (
-                  <p className="text-xs text-[var(--text-secondary)] pt-3 mt-3 border-t border-[var(--border-color)] font-medium">
-                    {isAr ? 'الهدية: ' : 'Product: '}
-                    {rev.productName}
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="p-8 text-center bg-[var(--card-bg)] border border-[var(--border-color)] rounded-sm space-y-3">
-            <Star className="h-8 w-8 text-[var(--text-secondary)] mx-auto opacity-50" />
-            <h4 className="text-base font-bold text-[var(--text-main)]">
-              {isAr ? 'كن أول من يقيّم هذه الهدية' : 'Be the first to review this gift'}
-            </h4>
-            <p className="text-xs text-[var(--text-secondary)] max-w-sm mx-auto">
-              {isAr
-                ? 'شاركنا رأيك وتجربتك لمساعدة الآخرين في اختيار هديتهم المثالية.'
-                : 'Share your experience to help others choose their perfect gift.'}
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setShowForm(true)}
-              leftIcon={<MessageSquarePlus className="h-3.5 w-3.5" />}
-            >
-              {isAr ? 'اكتب تقييمك الآن' : 'Write Review Now'}
-            </Button>
+        {reviews.length > 0 && (
+          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-secondary)] border border-[var(--border-color)] text-xs font-bold text-[var(--text-main)]">
+            <Star className="h-3.5 w-3.5 fill-[#FBBC04] text-[#FBBC04]" />
+            <span>
+              {(reviews.reduce((acc, r) => acc + r.rating, 0) / reviews.length).toFixed(1)} / 5.0
+            </span>
+            <span className="text-[var(--text-secondary)] font-normal">({reviews.length})</span>
           </div>
         )}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        {/* Customer Review Form (Visible to customers directly) */}
+        <div className="lg:col-span-5">
+          <div className="bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] p-6 shadow-xs sticky top-24 space-y-4">
+            <div className="flex items-center gap-2 pb-3 border-b border-[var(--border-color)]">
+              <Sparkles className="h-4 w-4 text-[var(--text-main)]" />
+              <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--text-main)]">
+                {isAr ? 'أضف تقييمك ورأيك في الهدية' : 'Write Your Review'}
+              </h3>
+            </div>
+
+            {submitSuccess ? (
+              <div className="p-4 rounded-xs bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 space-y-2">
+                <div className="flex items-center gap-2 font-bold">
+                  <CheckCircle className="h-4 w-4 text-emerald-600 flex-shrink-0" />
+                  <span>{isAr ? 'تم إرسال تقييمك بنجاح' : 'Review submitted successfully'}</span>
+                </div>
+                <p className="leading-relaxed">
+                  {isAr
+                    ? 'شكراً لمشاركتك! تقييمك وصل لإدارة جيفورا وهيتم مراجعته واعتماده للظهور قريباً.'
+                    : 'Thank you for your review! It is being moderated and will be published shortly.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSubmitSuccess(false)}
+                  className="text-emerald-900 dark:text-emerald-200 underline font-bold pt-1"
+                >
+                  {isAr ? 'كتابة تقييم آخر' : 'Write another review'}
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitReview} className="space-y-4">
+                {/* Interactive Star Picker */}
+                <div>
+                  <label className="text-xs font-bold text-[var(--text-main)] block mb-1.5">
+                    {isAr ? 'حدد تقييمك بالنجوم' : 'Rate with Stars'}
+                    <span className="text-red-500 ms-1">*</span>
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        onClick={() => setRating(star)}
+                        onMouseEnter={() => setHoverRating(star)}
+                        onMouseLeave={() => setHoverRating(0)}
+                        className="p-1 hover:scale-110 transition-transform cursor-pointer"
+                        aria-label={`${star} stars`}
+                      >
+                        <Star
+                          className={`h-6 w-6 transition-colors ${
+                            star <= (hoverRating || rating)
+                              ? 'fill-[#FBBC04] text-[#FBBC04]'
+                              : 'text-neutral-300 dark:text-neutral-700'
+                          }`}
+                        />
+                      </button>
+                    ))}
+                    <span className="text-xs font-bold text-[var(--text-main)] ms-2 font-mono">
+                      {hoverRating || rating} / 5
+                    </span>
+                  </div>
+                </div>
+
+                {/* Customer Name */}
+                <Input
+                  label={isAr ? 'اسمك الكريم' : 'Your Name'}
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder={isAr ? 'مثال: أحمد محمد' : 'Your Name'}
+                  required
+                />
+
+                {/* Customer City / Governorate */}
+                <Input
+                  label={isAr ? 'المدينة أو المحافظة' : 'City / Governorate'}
+                  value={customerCity}
+                  onChange={(e) => setCustomerCity(e.target.value)}
+                  placeholder={isAr ? 'مثال: دمنهور، البحيرة أو القاهرة' : 'e.g. Cairo or Alexandria'}
+                />
+
+                {/* Review Text */}
+                <Textarea
+                  label={isAr ? 'رأيك وتجربتك بالتفصيل' : 'Your Review Comment'}
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  placeholder={isAr ? 'شاركنا انطباعك عن جودة الهدية، التغليف، وسرعة التوصيل...' : 'Share your thoughts on quality, packaging, and delivery...'}
+                  rows={4}
+                  required
+                />
+
+                <Button
+                  type="submit"
+                  isLoading={isSubmitting}
+                  fullWidth
+                  size="md"
+                  rightIcon={<Send className="h-4 w-4 rtl:rotate-180" />}
+                >
+                  {isAr ? 'إرسال التقييم للإدارة' : 'Submit Review'}
+                </Button>
+
+                <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed text-center">
+                  {isAr
+                    ? 'يتم مراجعة التقييمات وتدقيقها للتأكد من موثوقية التجربة قبل عرضها في صفحة المنتج.'
+                    : 'Reviews are moderated to maintain authentic customer experiences.'}
+                </p>
+              </form>
+            )}
+          </div>
+        </div>
+
+        {/* Approved Reviews List (ONLY reviews permitted by admin) */}
+        <div className="lg:col-span-7 space-y-4">
+          <div className="flex items-center justify-between pb-2 border-b border-[var(--border-color)]">
+            <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--text-main)]">
+              {isAr ? 'التقييمات المعتمدة' : 'Verified Reviews'}
+            </h3>
+            <span className="text-xs text-[var(--text-secondary)] font-mono">
+              {reviews.length} {isAr ? 'تقييم معتمد' : 'approved'}
+            </span>
+          </div>
+
+          {isLoading ? (
+            <div className="py-12 flex flex-col items-center justify-center gap-2">
+              <div className="w-6 h-6 border-2 border-current border-t-transparent animate-spin rounded-full text-[var(--text-main)]" />
+              <span className="text-xs text-[var(--text-secondary)]">
+                {isAr ? 'جاري تحميل التقييمات المعتمدة...' : 'Loading verified reviews...'}
+              </span>
+            </div>
+          ) : reviews.length === 0 ? (
+            <div className="p-8 rounded-sm border border-dashed border-[var(--border-color)] bg-[var(--card-bg)] text-center space-y-2">
+              <div className="w-12 h-12 rounded-full bg-[var(--bg-secondary)] flex items-center justify-center mx-auto text-[var(--text-secondary)]">
+                <ShieldCheck className="h-6 w-6 stroke-1" />
+              </div>
+              <h4 className="text-sm font-bold text-[var(--text-main)]">
+                {isAr ? 'لا توجد تقييمات معتمدة لهذا المنتج حتى الآن' : 'No approved reviews for this product yet'}
+              </h4>
+              <p className="text-xs text-[var(--text-secondary)] max-w-sm mx-auto leading-relaxed">
+                {isAr
+                  ? 'كن أول من يشارك رأيه وتجربته مع هذه الهدية الفاخرة عبر النموذج بجانبك!'
+                  : 'Be the first to share your experience with this luxury gift using the form!'}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {reviews.map((r) => {
+                const abbreviatedName = formatAbbreviatedName(r.customerName);
+                const abbreviatedLocation = formatAbbreviatedLocation(r.customerCity);
+
+                return (
+                  <div
+                    key={r.id}
+                    className="p-5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] shadow-xs space-y-3 transition-colors"
+                  >
+                    {/* Top Row: Stars + Date + Verified Badge */}
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1">
+                        {Array.from({ length: 5 }).map((_, i) => (
+                          <Star
+                            key={i}
+                            className={`h-4 w-4 ${
+                              i < r.rating
+                                ? 'fill-[#FBBC04] text-[#FBBC04]'
+                                : 'text-neutral-300 dark:text-neutral-700'
+                            }`}
+                          />
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="inline-flex items-center gap-1 font-bold text-emerald-600 dark:text-emerald-400">
+                          <CheckCircle className="h-3.5 w-3.5" />
+                          <span>{isAr ? 'تجربة شراء موثقة' : 'Verified Buyer'}</span>
+                        </span>
+                        <span className="text-[var(--text-secondary)] font-mono text-[11px]">{r.date}</span>
+                      </div>
+                    </div>
+
+                    {/* Review Comment */}
+                    <p className="text-sm text-[var(--text-main)] leading-relaxed font-normal">
+                      &ldquo;{r.comment}&rdquo;
+                    </p>
+
+                    {/* Author Info: Abbreviated Name & Abbreviated Location (NO product snippet inside product page) */}
+                    <div className="pt-2 border-t border-[var(--border-color)] flex items-center justify-between text-xs text-[var(--text-secondary)]">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-[var(--text-main)]">{abbreviatedName}</span>
+                        {abbreviatedLocation && (
+                          <span className="inline-flex items-center gap-1">
+                            <span>•</span>
+                            <MapPin className="h-3 w-3 text-neutral-400" />
+                            <span>{abbreviatedLocation}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

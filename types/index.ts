@@ -605,24 +605,29 @@ export type ReviewStatus = 'pending' | 'approved' | 'rejected' | 'hidden';
 
 export interface Review {
   id: string;
-  productId: string;
+  productId?: string;
+  productName?: string;
+  productSlug?: string;
+  productImage?: string;
   orderId?: string;
   customerId?: string;
   customerName: string;
-  
+  customerCity?: string;
+  customerPhone?: string;
+  isGuest?: boolean;
   rating: number; // 1-5
   title?: string;
   body: string;
-  
+  comment?: string;
+  date?: string;
   images?: string[];
-  
   status: ReviewStatus;
-  isFeatured: boolean;
-  
+  showOnProductPage?: boolean;
+  showOnHomepage?: boolean;
+  isFeatured?: boolean;
   adminReply?: string;
-  
-  createdAt: Timestamp;
-  updatedAt: Timestamp;
+  createdAt: Timestamp | string;
+  updatedAt?: Timestamp | string;
 }
 
 // ----------------------------------------------------------------

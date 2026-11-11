@@ -151,3 +151,20 @@ export function isVideoFile(filename: string): boolean {
   const ext = getFileExtension(filename);
   return ['mp4', 'webm', 'mov', 'avi'].includes(ext);
 }
+
+// ----------------------------------------------------------------
+// Review display helpers (Privacy & Abbreviation)
+// ----------------------------------------------------------------
+export function formatAbbreviatedName(fullName: string): string {
+  if (!fullName) return 'عميل موثوق';
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0];
+  const first = parts[0];
+  const secondInitial = parts[1].charAt(0).toUpperCase();
+  return `${first} ${secondInitial}.`;
+}
+
+export function formatAbbreviatedLocation(location?: string): string {
+  if (!location || !location.trim()) return 'مصر';
+  return location.trim();
+}
