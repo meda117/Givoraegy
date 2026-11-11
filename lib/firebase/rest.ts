@@ -4,10 +4,19 @@
 // Fast, zero-dependency, works on Node.js and Edge runtimes.
 // ============================================================
 
+import { cache } from 'react';
 import type { Product } from '@/types';
 
 const PROJECT_ID = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'givora-11820';
 const FIRESTORE_BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
+
+// In-memory catalog cache with 60-second TTL for blazing-fast responses
+let productsCache: { data: Product[]; timestamp: number } | null = null;
+const CACHE_TTL_MS = 60 * 1000;
+
+export function clearProductsRestCache(): void {
+  productsCache = null;
+}
 
 /**
  * Convert Firestore REST typed value object into standard JS primitive/object/array.
@@ -62,7 +71,7 @@ export function parseFirestoreDocument(doc: any): Product | null {
 export async function getProductByIdRest(id: string): Promise<Product | null> {
   try {
     const res = await fetch(`${FIRESTORE_BASE}/products/${encodeURIComponent(id)}`, {
-      cache: 'no-store',
+      next: { revalidate: 60 },
     });
     if (!res.ok) return null;
     const json = await res.json();
@@ -74,14 +83,22 @@ export async function getProductByIdRest(id: string): Promise<Product | null> {
 }
 
 /**
- * Fetch all published products from Firestore REST API.
+ * Fetch all published products from Firestore REST API with smart memory caching.
  */
-export async function getAllProductsRest(): Promise<Product[]> {
+export async function getAllProductsRest(forceFresh = false): Promise<Product[]> {
+  const now = Date.now();
+  if (!forceFresh && productsCache && now - productsCache.timestamp < CACHE_TTL_MS) {
+    return productsCache.data;
+  }
+
   try {
     const res = await fetch(`${FIRESTORE_BASE}/products?pageSize=100`, {
-      cache: 'no-store',
+      next: { revalidate: 60 },
     });
-    if (!res.ok) return [];
+    if (!res.ok) {
+      if (productsCache?.data) return productsCache.data;
+      return [];
+    }
     const json = await res.json();
     const docs = json.documents || [];
     const products: Product[] = [];
@@ -89,29 +106,27 @@ export async function getAllProductsRest(): Promise<Product[]> {
       const p = parseFirestoreDocument(d);
       if (p) products.push(p);
     }
+
+    productsCache = { data: products, timestamp: now };
     return products;
   } catch (err) {
     console.error('[Firestore REST] Error fetching all products:', err);
+    if (productsCache?.data) return productsCache.data;
     return [];
   }
 }
 
 /**
  * Fetch a product by slug (Arabic or English) or by direct ID.
- * Performs direct document ID fetch first, then searches catalog list.
+ * Wrapped in React cache() to deduplicate requests across generateMetadata and page components.
  */
-export async function getProductBySlugRest(rawSlug: string): Promise<Product | null> {
+export const getProductBySlugRest = cache(async (rawSlug: string): Promise<Product | null> => {
   if (!rawSlug) return null;
   const decoded = decodeURIComponent(rawSlug).trim();
-
-  // 1. Try direct ID lookup if slug matches document ID format
-  const direct = await getProductByIdRest(decoded);
-  if (direct) return direct;
-
-  // 2. Fetch all products and match slug.ar, slug.en, or ID
-  const allProducts = await getAllProductsRest();
   const lower = decoded.toLowerCase();
 
+  // 1. Search cached catalog first (fastest, 0 network requests)
+  const allProducts = await getAllProductsRest();
   for (const p of allProducts) {
     const slugAr = typeof p.slug === 'object' ? p.slug?.ar : p.slug;
     const slugEn = typeof p.slug === 'object' ? p.slug?.en : p.slug;
@@ -132,8 +147,12 @@ export async function getProductBySlugRest(rawSlug: string): Promise<Product | n
     }
   }
 
+  // 2. Fallback: try direct document ID lookup if not found in catalog
+  const direct = await getProductByIdRest(decoded);
+  if (direct) return direct;
+
   return null;
-}
+});
 
 /**
  * Fetch related products for a given product.
@@ -141,10 +160,11 @@ export async function getProductBySlugRest(rawSlug: string): Promise<Product | n
  */
 export async function getRelatedProductsRest(
   currentProduct: Product,
-  limit: number = 4
+  limit: number = 4,
+  providedCatalog?: Product[]
 ): Promise<Product[]> {
   try {
-    const all = await getAllProductsRest();
+    const all = providedCatalog && providedCatalog.length > 0 ? providedCatalog : await getAllProductsRest();
     const otherProducts = all.filter((p) => p.id !== currentProduct.id);
 
     if (otherProducts.length === 0) return [];

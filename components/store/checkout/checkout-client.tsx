@@ -1,12 +1,14 @@
 'use client';
 import { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
   CheckCircle2,
   ChevronRight,
+  ChevronLeft,
   Truck,
   Wallet,
   ShieldCheck,
@@ -14,9 +16,15 @@ import {
   Copy,
   Check,
   AlertCircle,
-  QrCode,
-  Info,
   Clock,
+  MapPin,
+  FileCheck,
+  Edit2,
+  Search,
+  Sparkles,
+  Gift,
+  ArrowRight,
+  Lock,
 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -30,7 +38,6 @@ import {
   getPaymentSettings,
   DEFAULT_PAYMENT_SETTINGS,
   type PaymentSettings,
-  type PaymentMethodType,
 } from '@/lib/payment/config';
 import type { Locale } from '@/types';
 
@@ -72,10 +79,12 @@ interface CheckoutClientProps {
 
 export function CheckoutClient({ locale }: CheckoutClientProps) {
   const isAr = locale === 'ar';
+  const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
   const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(DEFAULT_PAYMENT_SETTINGS);
   const [orderSuccess, setOrderSuccess] = useState(false);
   const [orderNumber, setOrderNumber] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [citySearchQuery, setCitySearchQuery] = useState('');
 
   // Advance shipping transfer choice for COD
   const [codAdvanceMethod, setCodAdvanceMethod] = useState<'instapay' | 'wallet'>('instapay');
@@ -103,6 +112,7 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
     handleSubmit,
     watch,
     setValue,
+    trigger,
     formState: { errors, isSubmitting },
   } = useForm<CheckoutFormData>({
     resolver: zodResolver(checkoutSchema),
@@ -110,6 +120,7 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
       paymentMethod: 'cash_on_delivery',
       useSameWhatsApp: true,
       governorateId: 'cairo',
+      cityId: 'nasr-city',
     },
   });
 
@@ -118,6 +129,14 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
   const useSameWhatsApp = watch('useSameWhatsApp');
   const phoneValue = watch('phone');
   const selectedPaymentMethod = watch('paymentMethod');
+  const fullNameValue = watch('fullName');
+  const streetValue = watch('street');
+  const buildingNumberValue = watch('buildingNumber');
+  const floorValue = watch('floor');
+  const apartmentNumberValue = watch('apartmentNumber');
+  const landmarkValue = watch('landmark');
+  const giftMessageValue = watch('giftMessage');
+  const recipientNameValue = watch('recipientName');
 
   // Find active governorate details
   const activeGovernorate = useMemo(() => {
@@ -125,11 +144,33 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
   }, [selectedGovId]);
 
   // Cities for the selected governorate
-  const cities = activeGovernorate?.cities || [];
+  const cities = useMemo(() => activeGovernorate?.cities || [], [activeGovernorate]);
+
+  // Auto-reset city when governorate changes to prevent stale selections
+  useEffect(() => {
+    if (cities.length > 0) {
+      const exists = cities.some((c) => c.id === selectedCityId);
+      if (!exists) {
+        setValue('cityId', cities[0].id, { shouldValidate: true });
+        setValue('districtId', '');
+      }
+    }
+  }, [selectedGovId, cities, selectedCityId, setValue]);
+
+  // Filtered cities based on quick search
+  const filteredCities = useMemo(() => {
+    if (!citySearchQuery.trim()) return cities;
+    const q = citySearchQuery.trim().toLowerCase();
+    return cities.filter(
+      (c) =>
+        c.name.ar.toLowerCase().includes(q) ||
+        c.name.en.toLowerCase().includes(q)
+    );
+  }, [cities, citySearchQuery]);
 
   // Find active city details
   const activeCity = useMemo(() => {
-    return cities.find((c) => c.id === selectedCityId);
+    return cities.find((c) => c.id === selectedCityId) || cities[0];
   }, [cities, selectedCityId]);
 
   const districts = activeCity?.districts || [];
@@ -165,6 +206,29 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
     navigator.clipboard.writeText(text);
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 2500);
+  };
+
+  // Step 1 -> Step 2 validation handler
+  const handleProceedToPayment = async () => {
+    const valid = await trigger([
+      'fullName',
+      'phone',
+      'governorateId',
+      'cityId',
+      'street',
+      'buildingNumber',
+      ...(useSameWhatsApp ? [] : (['whatsappNumber'] as const)),
+    ]);
+    if (valid) {
+      setCurrentStep(2);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  // Step 2 -> Step 3 handler
+  const handleProceedToReview = () => {
+    setCurrentStep(3);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const onSubmit = async (data: CheckoutFormData) => {
@@ -280,7 +344,7 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
         <p className="text-[var(--text-secondary)] text-sm mb-6 leading-relaxed">
           {receipt
             ? (isAr
-                ? 'شكراً لاختيارك جيفورا. تم استلام تفاصيل هديتك وإيصال التحويل، وجاري مراجعته من فريق الإدارة لتأكيد الطلب وخروجه مع المندوب.'
+                ? 'شكراً لاختيارك جيفورا. تم استلام تفاصيل هديتك وإيصال التحويل، وجاري مراجعته من فريق الإدارة لتأكيد الطلب وتجهيزه للتسليم.'
                 : 'Thank you for choosing Givora. Your gift details and transfer receipt have been received and are under review for confirmation.')
             : (isAr
                 ? 'شكراً لاختيارك جيفورا. تم استلام تفاصيل هديتك وبدأنا في تجهيزها بكل دقة وعناية.'
@@ -362,300 +426,539 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10">
-      <div className="mb-8 pb-4 border-b border-[var(--border-color)]">
+      {/* Header & Title */}
+      <div className="mb-6 pb-4 border-b border-[var(--border-color)]">
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-main)]">
           {isAr ? 'إتمام طلب الهدية' : 'Checkout & Gift Delivery'}
         </h1>
         <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
           {isAr
-            ? 'خطوة واحدة بس لتوصيل هديتك لأي مكان في مصر بكل فخامة وسرعة'
-            : 'Complete your delivery details and choose your preferred payment option'}
+            ? 'خطوات سريعة ومنسقة لتوصيل هديتك لأي مكان في مصر بكل فخامة وسرعة'
+            : 'Smooth and seamless delivery across all Egyptian governorates and cities'}
         </p>
+      </div>
+
+      {/* Segmented Stepper Bar */}
+      <div className="mb-8 p-3 sm:p-4 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] shadow-xs">
+        <div className="grid grid-cols-3 gap-2 sm:gap-4 text-center">
+          {/* Step 1 */}
+          <button
+            type="button"
+            onClick={() => setCurrentStep(1)}
+            className={`flex items-center justify-center gap-2 p-2 rounded-sm text-xs sm:text-sm transition-all cursor-pointer ${
+              currentStep === 1
+                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 font-bold shadow-xs'
+                : currentStep > 1
+                ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 font-medium'
+                : 'text-[var(--text-secondary)] opacity-60'
+            }`}
+          >
+            <span className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold border border-current">
+              {currentStep > 1 ? '✓' : '1'}
+            </span>
+            <span className="hidden sm:inline">
+              {isAr ? 'بيانات التوصيل والعنوان' : 'Delivery Address'}
+            </span>
+            <span className="sm:hidden">{isAr ? 'العنوان' : 'Address'}</span>
+          </button>
+
+          {/* Step 2 */}
+          <button
+            type="button"
+            onClick={() => {
+              if (currentStep > 2 || fullNameValue) setCurrentStep(2);
+            }}
+            className={`flex items-center justify-center gap-2 p-2 rounded-sm text-xs sm:text-sm transition-all cursor-pointer ${
+              currentStep === 2
+                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 font-bold shadow-xs'
+                : currentStep > 2
+                ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 font-medium'
+                : 'text-[var(--text-secondary)] opacity-60'
+            }`}
+          >
+            <span className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold border border-current">
+              {currentStep > 2 ? '✓' : '2'}
+            </span>
+            <span className="hidden sm:inline">
+              {isAr ? 'طريقة الدفع وتأكيد الحجز' : 'Payment Method'}
+            </span>
+            <span className="sm:hidden">{isAr ? 'الدفع' : 'Payment'}</span>
+          </button>
+
+          {/* Step 3 */}
+          <button
+            type="button"
+            onClick={() => {
+              if (fullNameValue && streetValue) setCurrentStep(3);
+            }}
+            className={`flex items-center justify-center gap-2 p-2 rounded-sm text-xs sm:text-sm transition-all cursor-pointer ${
+              currentStep === 3
+                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 font-bold shadow-xs'
+                : 'text-[var(--text-secondary)] opacity-60'
+            }`}
+          >
+            <span className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold border border-current">
+              3
+            </span>
+            <span className="hidden sm:inline">
+              {isAr ? 'مراجعة وتأكيد الطلب' : 'Review & Confirm'}
+            </span>
+            <span className="sm:hidden">{isAr ? 'التأكيد' : 'Confirm'}</span>
+          </button>
+        </div>
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)}>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Main Delivery & Payment Details */}
+          {/* Main Stepped Content Area */}
           <div className="lg:col-span-2 space-y-6">
-            {/* 1. Customer & Shipping Info */}
-            <div className="bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] p-6 space-y-4">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-main)] pb-3 border-b border-[var(--border-color)] flex items-center gap-2">
-                <Truck className="h-4 w-4" />
-                <span>{isAr ? 'بيانات المستلم وعنوان التوصيل' : 'Delivery & Recipient Information'}</span>
-              </h2>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Input
-                  label={isAr ? 'اسمك بالكامل' : 'Full Name'}
-                  {...register('fullName')}
-                  error={errors.fullName?.message}
-                  required
-                />
+            {/* STEP 1: DELIVERY & RECIPIENT INFORMATION */}
+            {currentStep === 1 && (
+              <div className="bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] p-6 space-y-5 animate-in fade-in-50 duration-200">
+                <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]">
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-2">
+                    <MapPin className="h-4 w-4" />
+                    <span>{isAr ? 'الخطوة 1: بيانات المستلم وعنوان التوصيل' : 'Step 1: Recipient & Delivery Address'}</span>
+                  </h2>
+                  <span className="text-xs text-[var(--text-secondary)]">
+                    {isAr ? 'جميع محافظات ومراكز مصر مدعومة' : 'All 27 Governorates Supported'}
+                  </span>
+                </div>
 
-                <Input
-                  label={isAr ? 'رقم الموبايل المصري' : 'Egyptian Mobile Number'}
-                  type="tel"
-                  placeholder="010XXXXXXXX"
-                  {...register('phone')}
-                  error={errors.phone?.message}
-                  required
-                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Input
+                    label={isAr ? 'اسمك بالكامل' : 'Full Name'}
+                    {...register('fullName')}
+                    error={errors.fullName?.message}
+                    placeholder={isAr ? 'مثال: أحمد محمد علي' : 'Full Name'}
+                    required
+                  />
 
-                {/* WhatsApp Checkbox & Alternate */}
-                <div className="sm:col-span-2 border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3 rounded-sm space-y-3">
-                  <label className="flex items-center gap-2.5 text-xs text-[var(--text-main)] cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      {...register('useSameWhatsApp')}
-                      className="accent-[var(--text-main)] rounded"
+                  <Input
+                    label={isAr ? 'رقم الموبايل المصري للتواصل' : 'Egyptian Mobile Number'}
+                    type="tel"
+                    placeholder="010XXXXXXXX"
+                    {...register('phone')}
+                    error={errors.phone?.message}
+                    required
+                  />
+
+                  {/* WhatsApp Checkbox & Alternate */}
+                  <div className="sm:col-span-2 border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3 rounded-sm space-y-3">
+                    <label className="flex items-center gap-2.5 text-xs text-[var(--text-main)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        {...register('useSameWhatsApp')}
+                        className="accent-[var(--text-main)] rounded"
+                      />
+                      <span>{isAr ? 'رقم الواتساب هو نفس رقم الموبايل للتواصل ومتابعة الشحنة' : 'WhatsApp number is the same as mobile for tracking and updates'}</span>
+                    </label>
+
+                    {!useSameWhatsApp && (
+                      <Input
+                        label={isAr ? 'رقم الواتساب البديل' : 'Alternative WhatsApp Number'}
+                        type="tel"
+                        placeholder="01XXXXXXXXX"
+                        {...register('whatsappNumber')}
+                        error={errors.whatsappNumber?.message}
+                      />
+                    )}
+                  </div>
+
+                  {/* Governorate Selection */}
+                  <div className="sm:col-span-1 space-y-1">
+                    <Select
+                      label={isAr ? 'المحافظة' : 'Governorate'}
+                      {...register('governorateId')}
+                      error={errors.governorateId?.message}
+                      options={EGYPTIAN_GOVERNORATES.map((g) => ({
+                        value: g.id,
+                        label: isAr
+                          ? `${g.name.ar} (${isFreeShipping ? 'شحن مجاني' : `${g.shippingFee} ج.م`} - ${g.cities.length} مركز/مدينة)`
+                          : `${g.name.en} (${isFreeShipping ? 'Free Shipping' : `${g.shippingFee} EGP`} - ${g.cities.length} cities)`,
+                      }))}
+                      required
                     />
-                    <span>{isAr ? 'رقم الواتساب هو نفس رقم الموبايل للتواصل ومتابعة الشحنة' : 'WhatsApp number is the same as mobile for tracking and updates'}</span>
-                  </label>
+                    <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] pt-0.5">
+                      <Clock className="h-3 w-3" />
+                      <span>
+                        {isAr
+                          ? `مدة التوصيل: ${activeGovernorate.deliveryEstimateDays.min} - ${activeGovernorate.deliveryEstimateDays.max} أيام عمل`
+                          : `Delivery in ${activeGovernorate.deliveryEstimateDays.min} - ${activeGovernorate.deliveryEstimateDays.max} business days`}
+                      </span>
+                    </div>
+                  </div>
 
-                  {!useSameWhatsApp && (
+                  {/* City / Center Selection */}
+                  <div className="sm:col-span-1 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <label className="text-sm font-medium text-[var(--text-main)]">
+                        {isAr ? 'المدينة / المركز الإداري' : 'City / Center'}
+                        <span className="text-red-500 ms-1">*</span>
+                      </label>
+                      <span className="text-[11px] text-[var(--text-secondary)] font-mono">
+                        {cities.length} {isAr ? 'مركز/مدينة' : 'areas'}
+                      </span>
+                    </div>
+
+                    <Select
+                      {...register('cityId')}
+                      error={errors.cityId?.message}
+                      options={filteredCities.map((c) => ({
+                        value: c.id,
+                        label: isAr ? c.name.ar : c.name.en,
+                      }))}
+                      placeholder={isAr ? 'اختر المركز أو المدينة' : 'Select City/Center'}
+                      required
+                    />
+
+                    {/* Quick filter input for governorates with many centers (e.g. Beheira, Cairo, Alex) */}
+                    {cities.length > 10 && (
+                      <div className="relative pt-1">
+                        <input
+                          type="text"
+                          placeholder={isAr ? 'ابحث عن اسم المركز أو المدينة (مثال: دمنهور، إيتاي البارود، التجمع)...' : 'Filter cities...'}
+                          value={citySearchQuery}
+                          onChange={(e) => setCitySearchQuery(e.target.value)}
+                          className="w-full text-[11px] py-1 px-2.5 ps-7 rounded-xs border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-main)] placeholder:text-[var(--text-secondary)] focus:outline-none"
+                        />
+                        <Search className="absolute start-2 top-2.5 h-3 w-3 text-[var(--text-secondary)]" />
+                      </div>
+                    )}
+                  </div>
+
+                  {districts.length > 0 && (
+                    <Select
+                      label={isAr ? 'الحي / المنطقة الداخلية' : 'District'}
+                      {...register('districtId')}
+                      error={errors.districtId?.message}
+                      options={districts.map((d) => ({
+                        value: d.id,
+                        label: isAr ? d.name.ar : d.name.en,
+                      }))}
+                      placeholder={isAr ? 'اختر الحي' : 'Select District'}
+                      className="sm:col-span-2"
+                    />
+                  )}
+
+                  <Input
+                    label={isAr ? 'اسم الشارع بالتفصيل' : 'Street Name'}
+                    {...register('street')}
+                    error={errors.street?.message}
+                    placeholder={isAr ? 'مثال: شارع الجمهورية الرئيسي، متفرع من...' : 'Street name...'}
+                    className="sm:col-span-2"
+                    required
+                  />
+
+                  <Input
+                    label={isAr ? 'رقم العمارة / المبنى' : 'Building Number'}
+                    {...register('buildingNumber')}
+                    error={errors.buildingNumber?.message}
+                    placeholder={isAr ? 'عمارة 14' : 'Building 14'}
+                    required
+                  />
+
+                  <div className="grid grid-cols-2 gap-2">
                     <Input
-                      label={isAr ? 'رقم الواتساب البديل' : 'Alternative WhatsApp Number'}
-                      type="tel"
-                      placeholder="01XXXXXXXXX"
-                      {...register('whatsappNumber')}
-                      error={errors.whatsappNumber?.message}
+                      label={isAr ? 'الدور' : 'Floor'}
+                      {...register('floor')}
+                      placeholder={isAr ? 'الدور 3' : 'Floor 3'}
                     />
+                    <Input
+                      label={isAr ? 'رقم الشقة' : 'Apt Number'}
+                      {...register('apartmentNumber')}
+                      placeholder={isAr ? 'شقة 6' : 'Apt 6'}
+                    />
+                  </div>
+
+                  <Input
+                    label={isAr ? 'علامة مميزة (أقرب مسجد، صيدلية، مدرسة)' : 'Nearest Landmark'}
+                    {...register('landmark')}
+                    placeholder={isAr ? 'بجوار صيدلية أو محطة...' : 'Near landmark...'}
+                    className="sm:col-span-2"
+                  />
+
+                  <div className="sm:col-span-2 pt-2 border-t border-[var(--border-color)]">
+                    <Input
+                      label={isAr ? 'اسم مستلم الهدية (لو رايحة لشخص تاني كـ مفاجأة)' : 'Recipient Name (If surprise)'}
+                      {...register('recipientName')}
+                      placeholder={isAr ? 'سيبها فاضية لو هتستلم الهدية بنفسك' : 'Leave blank if receiving yourself'}
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <Textarea
+                      label={isAr ? 'رسالة الإهداء (هنطبعها على كارت شيك ومرفق مع البوكس مجاناً)' : 'Gift Card Message'}
+                      {...register('giftMessage')}
+                      placeholder={isAr ? 'اكتب رسالتك الدافئة هنا وهنطبعها لك مجاناً على كارت جيفورا الملكي...' : 'Write your gift message...'}
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <Textarea
+                      label={isAr ? 'ملاحظات خاصة بمندوب الشحن' : 'Delivery Notes'}
+                      {...register('orderNotes')}
+                      placeholder={isAr ? 'مواعيد الاتصال المفضلة أو أي تعليمات خاصة بالتسليم' : 'Special delivery instructions'}
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-4 flex justify-end">
+                  <Button
+                    type="button"
+                    size="lg"
+                    onClick={handleProceedToPayment}
+                    rightIcon={<ChevronRight className="h-4 w-4 rtl:rotate-180" />}
+                  >
+                    {isAr ? 'المتابعة إلى خطوة الدفع' : 'Continue to Payment'}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 2: PAYMENT METHOD & BOOKING CONFIRMATION */}
+            {currentStep === 2 && (
+              <div className="bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] p-6 space-y-6 animate-in fade-in-50 duration-200">
+                <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]">
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-2">
+                    <Wallet className="h-4 w-4" />
+                    <span>{isAr ? 'الخطوة 2: طريقة الدفع وتأكيد الحجز' : 'Step 2: Payment Method & Confirmation'}</span>
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentStep(1)}
+                    className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-main)] underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <ChevronLeft className="h-3 w-3 rtl:rotate-180" />
+                    <span>{isAr ? 'تعديل العنوان' : 'Edit Address'}</span>
+                  </button>
+                </div>
+
+                {/* Payment Methods Options */}
+                <div className="space-y-3">
+                  {/* Method 1: Cash on Delivery with Advance Shipping Fee */}
+                  {paymentSettings.cod.isEnabled && (
+                    <label className="flex items-start gap-3 p-4 border border-[var(--border-color)] rounded-sm cursor-pointer hover:border-black dark:hover:border-white has-[:checked]:border-black dark:has-[:checked]:border-white has-[:checked]:bg-[var(--bg-secondary)] transition-all">
+                      <input
+                        type="radio"
+                        value="cash_on_delivery"
+                        {...register('paymentMethod')}
+                        className="accent-[var(--text-main)] mt-1"
+                      />
+                      <div className="flex-1">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-sm font-bold text-[var(--text-main)]">
+                            {paymentSettings.cod.name[locale]}
+                          </span>
+                          {paymentSettings.cod.requireAdvanceShipping && shippingFee > 0 && (
+                            <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-0.5 rounded-xs border border-amber-200 dark:border-amber-800">
+                              {isAr ? `تحويل مسبق للشحن (${shippingFee} ج.م)` : `Advance Shipping (${shippingFee} EGP)`}
+                            </span>
+                          )}
+                          {isFreeShipping && (
+                            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-0.5 rounded-xs border border-emerald-200 dark:border-emerald-800">
+                              {isAr ? 'شحن مجاني بالكامل' : '100% Free Shipping'}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                          {paymentSettings.cod.instructions[locale]}
+                        </p>
+                      </div>
+                    </label>
+                  )}
+
+                  {/* Method 2: InstaPay Full Payment */}
+                  {paymentSettings.instapay.isEnabled && (
+                    <label className="flex items-start gap-3 p-4 border border-[var(--border-color)] rounded-sm cursor-pointer hover:border-black dark:hover:border-white has-[:checked]:border-black dark:has-[:checked]:border-white has-[:checked]:bg-[var(--bg-secondary)] transition-all">
+                      <input
+                        type="radio"
+                        value="instapay"
+                        {...register('paymentMethod')}
+                        className="accent-[var(--text-main)] mt-1"
+                      />
+                      <div className="flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-[var(--text-main)]">
+                            {paymentSettings.instapay.name[locale]}
+                          </span>
+                          <span className="text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-color)] px-2 py-0.5 rounded-xs">
+                            {isAr ? 'تحويل فوري عبر إنستاباي' : 'Instant Transfer'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                          {paymentSettings.instapay.instructions[locale]}
+                        </p>
+                      </div>
+                    </label>
+                  )}
+
+                  {/* Method 3: Mobile Wallets */}
+                  {paymentSettings.wallets.isEnabled && (
+                    <label className="flex items-start gap-3 p-4 border border-[var(--border-color)] rounded-sm cursor-pointer hover:border-black dark:hover:border-white has-[:checked]:border-black dark:has-[:checked]:border-white has-[:checked]:bg-[var(--bg-secondary)] transition-all">
+                      <input
+                        type="radio"
+                        value="wallets"
+                        {...register('paymentMethod')}
+                        className="accent-[var(--text-main)] mt-1"
+                      />
+                      <div className="flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-[var(--text-main)]">
+                            {paymentSettings.wallets.name[locale]}
+                          </span>
+                          <span className="text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-color)] px-2 py-0.5 rounded-xs">
+                            {isAr ? 'فودافون كاش ومحافظ مصر' : 'Egypt Mobile Wallets'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                          {paymentSettings.wallets.instructions[locale]}
+                        </p>
+                      </div>
+                    </label>
                   )}
                 </div>
 
-                {/* Governorate Selection */}
-                <Select
-                  label={isAr ? 'المحافظة' : 'Governorate'}
-                  {...register('governorateId')}
-                  error={errors.governorateId?.message}
-                  options={EGYPTIAN_GOVERNORATES.map((g) => ({
-                    value: g.id,
-                    label: isAr ? `${g.name.ar} (${g.shippingFee} ج.م)` : `${g.name.en} (${g.shippingFee} EGP)`,
-                  }))}
-                  required
-                />
+                {/* Dynamic Payment Details & Account Numbers */}
+                <div className="p-5 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] space-y-4">
+                  {/* Mode A: COD Advance Shipping Instructions */}
+                  {isCodWithAdvance && (
+                    <div className="space-y-4">
+                      <div className="flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300">
+                        <Clock className="h-4 w-4 flex-shrink-0 mt-0.5" />
+                        <p className="leading-relaxed">
+                          {isAr
+                            ? `نظراً لأن جميع الهدايا يتم تخصيصها وتجهيزها خصيصاً بالاسم والطلب، يتم تحويل مصاريف الشحن (${shippingFee} ج.م) لتأكيد جدية استلامك، وباقي قيمة الطلب (${remainingDueOnDelivery} ج.م) تدفعها كاش عند الاستلام.`
+                            : `Because gifts are customized specifically for you, only the shipping fee (${shippingFee} EGP) is transferred in advance to confirm dispatch. The remaining (${remainingDueOnDelivery} EGP) is paid on delivery.`}
+                        </p>
+                      </div>
 
-                {/* City Selection */}
-                <Select
-                  label={isAr ? 'المدينة / المركز' : 'City / Center'}
-                  {...register('cityId')}
-                  error={errors.cityId?.message}
-                  options={cities.map((c) => ({
-                    value: c.id,
-                    label: isAr ? c.name.ar : c.name.en,
-                  }))}
-                  placeholder={isAr ? 'اختر المدينة' : 'Select City'}
-                  required
-                />
+                      {/* Method Selector for Advance Shipping */}
+                      <div className="grid grid-cols-2 gap-2 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => setCodAdvanceMethod('instapay')}
+                          className={`p-2.5 rounded-xs text-xs font-bold border transition-all cursor-pointer ${
+                            codAdvanceMethod === 'instapay'
+                              ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white'
+                              : 'bg-[var(--card-bg)] text-[var(--text-secondary)] border-[var(--border-color)]'
+                          }`}
+                        >
+                          {isAr ? 'تحويل عبر إنستاباي' : 'Transfer via InstaPay'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCodAdvanceMethod('wallet')}
+                          className={`p-2.5 rounded-xs text-xs font-bold border transition-all cursor-pointer ${
+                            codAdvanceMethod === 'wallet'
+                              ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white'
+                              : 'bg-[var(--card-bg)] text-[var(--text-secondary)] border-[var(--border-color)]'
+                          }`}
+                        >
+                          {isAr ? 'تحويل عبر محفظة كاش' : 'Transfer via Mobile Wallet'}
+                        </button>
+                      </div>
 
-                {districts.length > 0 && (
-                  <Select
-                    label={isAr ? 'الحي / المنطقة' : 'District'}
-                    {...register('districtId')}
-                    error={errors.districtId?.message}
-                    options={districts.map((d) => ({
-                      value: d.id,
-                      label: isAr ? d.name.ar : d.name.en,
-                    }))}
-                    placeholder={isAr ? 'اختر الحي' : 'Select District'}
-                    className="sm:col-span-2"
-                  />
-                )}
-
-                <Input
-                  label={isAr ? 'اسم الشارع' : 'Street Name'}
-                  {...register('street')}
-                  error={errors.street?.message}
-                  placeholder={isAr ? 'شارع الجمهورية، متفرع من...' : 'Street name...'}
-                  className="sm:col-span-2"
-                  required
-                />
-
-                <Input
-                  label={isAr ? 'رقم العمارة / المبنى' : 'Building Number'}
-                  {...register('buildingNumber')}
-                  error={errors.buildingNumber?.message}
-                  placeholder={isAr ? 'عمارة 14' : 'Building 14'}
-                  required
-                />
-
-                <div className="grid grid-cols-2 gap-2">
-                  <Input
-                    label={isAr ? 'الدور' : 'Floor'}
-                    {...register('floor')}
-                    placeholder={isAr ? 'الدور 3' : 'Floor 3'}
-                  />
-                  <Input
-                    label={isAr ? 'رقم الشقة' : 'Apt Number'}
-                    {...register('apartmentNumber')}
-                    placeholder={isAr ? 'شقة 6' : 'Apt 6'}
-                  />
-                </div>
-
-                <Input
-                  label={isAr ? 'علامة مميزة (أقرب مسجد، صيدلية)' : 'Nearest Landmark'}
-                  {...register('landmark')}
-                  placeholder={isAr ? 'بجوار صيدلية...' : 'Near...'}
-                  className="sm:col-span-2"
-                />
-
-                <div className="sm:col-span-2 pt-2 border-t border-[var(--border-color)]">
-                  <Input
-                    label={isAr ? 'اسم مستلم الهدية (لو رايحة لشخص تاني كـ مفاجأة)' : 'Recipient Name (If surprise)'}
-                    {...register('recipientName')}
-                    placeholder={isAr ? 'سيبها فاضية لو هتستلمها بنفسك' : 'Leave blank if receiving yourself'}
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <Textarea
-                    label={isAr ? 'رسالة الإهداء (هنطبعها على كارت شيك ومرفق مع البوكس)' : 'Gift Card Message'}
-                    {...register('giftMessage')}
-                    placeholder={isAr ? 'اكتب رسالتك الدافئة هنا...' : 'Write your message...'}
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <Textarea
-                    label={isAr ? 'ملاحظات خاصة بمندوب الشحن' : 'Delivery Notes'}
-                    {...register('orderNotes')}
-                    placeholder={isAr ? 'مواعيد الاتصال المفضلة أو أي تعليمات خاصة بالتسليم' : 'Special delivery instructions'}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* 2. Redesigned Payment Methods & Advance Shipping Workflow */}
-            <div className="bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] p-6 space-y-6">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-main)] pb-3 border-b border-[var(--border-color)] flex items-center gap-2">
-                <Wallet className="h-4 w-4" />
-                <span>{isAr ? 'طريقة الدفع وتأكيد الحجز' : 'Payment Method & Booking Confirmation'}</span>
-              </h2>
-
-              <div className="space-y-4">
-                {/* Method 1: Cash on Delivery with Advance Shipping Fee */}
-                {paymentSettings.cod.isEnabled && (
-                  <label className="flex items-start gap-3 p-4 border border-[var(--border-color)] rounded-sm cursor-pointer hover:border-black dark:hover:border-white has-[:checked]:border-black dark:has-[:checked]:border-white has-[:checked]:bg-[var(--bg-secondary)] transition-all">
-                    <input
-                      type="radio"
-                      value="cash_on_delivery"
-                      {...register('paymentMethod')}
-                      className="accent-[var(--text-main)] mt-1"
-                    />
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <span className="text-sm font-bold text-[var(--text-main)]">
-                          {paymentSettings.cod.name[locale]}
-                        </span>
-                        {paymentSettings.cod.requireAdvanceShipping && (
-                          <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-0.5 rounded-xs border border-amber-200 dark:border-amber-800">
-                            {isAr ? `تحويل مسبق للشحن (${shippingFee} ج.م)` : `Advance Shipping (${shippingFee} EGP)`}
+                      {/* Detail: InstaPay for COD */}
+                      {codAdvanceMethod === 'instapay' && (
+                        <div className="p-4 rounded-xs bg-[var(--card-bg)] border border-[var(--border-color)] space-y-2">
+                          <span className="text-[11px] text-[var(--text-secondary)] block">
+                            {isAr ? 'معرف حساب إنستاباي لتحويل مصاريف الشحن:' : 'InstaPay IPA Address:'}
                           </span>
-                        )}
+                          <div className="flex items-center justify-between gap-2 p-2 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)]">
+                            <span className="font-mono text-sm font-bold text-[var(--text-main)] select-all">
+                              {paymentSettings.instapay.ipa}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(paymentSettings.instapay.ipa, 'cod_ipa')}
+                              className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-xs bg-neutral-900 text-white dark:bg-white dark:text-black hover:opacity-90 transition-opacity cursor-pointer flex-shrink-0"
+                            >
+                              {copiedKey === 'cod_ipa' ? (
+                                <>
+                                  <Check className="h-3 w-3 text-emerald-400" />
+                                  <span>{isAr ? 'تم النسخ!' : 'Copied!'}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3 w-3" />
+                                  <span>{isAr ? 'نسخ' : 'Copy'}</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-[var(--text-secondary)]">
+                            {isAr ? `الاسم المسجل للحساب: ${paymentSettings.instapay.accountHolderName}` : `Account Holder: ${paymentSettings.instapay.accountHolderName}`}
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Detail: Mobile Wallet for COD */}
+                      {codAdvanceMethod === 'wallet' && (
+                        <div className="p-4 rounded-xs bg-[var(--card-bg)] border border-[var(--border-color)] space-y-3">
+                          <span className="text-[11px] text-[var(--text-secondary)] block">
+                            {isAr ? 'اختر رقم المحفظة لتحويل مصاريف الشحن:' : 'Select Wallet Number:'}
+                          </span>
+                          <div className="space-y-2">
+                            {paymentSettings.wallets.walletsList.map((w) => (
+                              <div
+                                key={w.id}
+                                className={`p-2.5 rounded-xs border flex items-center justify-between gap-2 transition-all ${
+                                  selectedWalletId === w.id
+                                    ? 'border-black dark:border-white bg-[var(--bg-secondary)]'
+                                    : 'border-[var(--border-color)] bg-[var(--card-bg)]'
+                                }`}
+                                onClick={() => setSelectedWalletId(w.id)}
+                              >
+                                <div>
+                                  <span className="text-xs font-bold text-[var(--text-main)] block">{w.provider}</span>
+                                  <span className="font-mono text-sm font-bold text-[var(--text-main)]">{w.number}</span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    copyToClipboard(w.number, `cod_w_${w.id}`);
+                                  }}
+                                  className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-xs bg-neutral-900 text-white dark:bg-white dark:text-black hover:opacity-90 transition-opacity cursor-pointer flex-shrink-0"
+                                >
+                                  {copiedKey === `cod_w_${w.id}` ? (
+                                    <>
+                                      <Check className="h-3 w-3 text-emerald-400" />
+                                      <span>{isAr ? 'تم النسخ!' : 'Copied!'}</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="h-3 w-3" />
+                                      <span>{isAr ? 'نسخ الرقم' : 'Copy Number'}</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Receipt Screenshot Upload */}
+                      <div className="pt-2">
+                        <ReceiptUploader
+                          locale={locale}
+                          onUploadSuccess={(r) => setReceipt(r)}
+                          onRemove={() => setReceipt(null)}
+                          required={false}
+                        />
                       </div>
-                      <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                        {paymentSettings.cod.instructions[locale]}
-                      </p>
                     </div>
-                  </label>
-                )}
+                  )}
 
-                {/* Method 2: InstaPay Full Payment */}
-                {paymentSettings.instapay.isEnabled && (
-                  <label className="flex items-start gap-3 p-4 border border-[var(--border-color)] rounded-sm cursor-pointer hover:border-black dark:hover:border-white has-[:checked]:border-black dark:has-[:checked]:border-white has-[:checked]:bg-[var(--bg-secondary)] transition-all">
-                    <input
-                      type="radio"
-                      value="instapay"
-                      {...register('paymentMethod')}
-                      className="accent-[var(--text-main)] mt-1"
-                    />
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-[var(--text-main)]">
-                          {paymentSettings.instapay.name[locale]}
-                        </span>
-                        <span className="text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-color)] px-2 py-0.5 rounded-xs">
-                          {isAr ? 'دفع فوري عبر إنستاباي' : 'Instant Transfer'}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                        {paymentSettings.instapay.instructions[locale]}
-                      </p>
-                    </div>
-                  </label>
-                )}
-
-                {/* Method 3: Mobile Wallets */}
-                {paymentSettings.wallets.isEnabled && (
-                  <label className="flex items-start gap-3 p-4 border border-[var(--border-color)] rounded-sm cursor-pointer hover:border-black dark:hover:border-white has-[:checked]:border-black dark:has-[:checked]:border-white has-[:checked]:bg-[var(--bg-secondary)] transition-all">
-                    <input
-                      type="radio"
-                      value="wallets"
-                      {...register('paymentMethod')}
-                      className="accent-[var(--text-main)] mt-1"
-                    />
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-[var(--text-main)]">
-                          {paymentSettings.wallets.name[locale]}
-                        </span>
-                        <span className="text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-color)] px-2 py-0.5 rounded-xs">
-                          {isAr ? 'فودافون كاش ومحافظ مصر' : 'Egypt Mobile Wallets'}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                        {paymentSettings.wallets.instructions[locale]}
-                      </p>
-                    </div>
-                  </label>
-                )}
-              </div>
-
-              {/* Dynamic Interactive Payment Instructions Box */}
-              <div className="p-5 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] space-y-4">
-                {/* Mode A: COD Advance Shipping Instructions */}
-                {isCodWithAdvance && (
-                  <div className="space-y-4">
-                    <div className="flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300">
-                      <Clock className="h-4 w-4 flex-shrink-0 mt-0.5" />
-                      <p className="leading-relaxed">
-                        {isAr
-                          ? `نظراً لأن جميع الهدايا يتم تخصيصها وتجهيزها خصيصاً بالاسم والطلب، يتم تحويل مصاريف الشحن (${shippingFee} ج.م) لتأكيد جدية استلامك، وباقي قيمة الطلب (${remainingDueOnDelivery} ج.م) تدفعها كاش عند الاستلام.`
-                          : `Because gifts are customized specifically for you, only the shipping fee (${shippingFee} EGP) is transferred in advance to confirm dispatch. The remaining (${remainingDueOnDelivery} EGP) is paid on delivery.`}
-                      </p>
-                    </div>
-
-                    {/* Method Selector for Advance Shipping */}
-                    <div className="grid grid-cols-2 gap-2 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => setCodAdvanceMethod('instapay')}
-                        className={`p-2.5 rounded-xs text-xs font-bold border transition-all cursor-pointer ${
-                          codAdvanceMethod === 'instapay'
-                            ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white'
-                            : 'bg-[var(--card-bg)] text-[var(--text-secondary)] border-[var(--border-color)]'
-                        }`}
-                      >
-                        {isAr ? 'تحويل عبر إنستاباي' : 'Transfer via InstaPay'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCodAdvanceMethod('wallet')}
-                        className={`p-2.5 rounded-xs text-xs font-bold border transition-all cursor-pointer ${
-                          codAdvanceMethod === 'wallet'
-                            ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white'
-                            : 'bg-[var(--card-bg)] text-[var(--text-secondary)] border-[var(--border-color)]'
-                        }`}
-                      >
-                        {isAr ? 'تحويل عبر محفظة كاش' : 'Transfer via Mobile Wallet'}
-                      </button>
-                    </div>
-
-                    {/* Detail: InstaPay */}
-                    {codAdvanceMethod === 'instapay' && (
+                  {/* Mode B: Full InstaPay Payment */}
+                  {selectedPaymentMethod === 'instapay' && (
+                    <div className="space-y-4">
                       <div className="p-4 rounded-xs bg-[var(--card-bg)] border border-[var(--border-color)] space-y-2">
                         <span className="text-[11px] text-[var(--text-secondary)] block">
-                          {isAr ? 'معرف حساب إنستاباي (IPA):' : 'InstaPay IPA Address:'}
+                          {isAr ? 'معرف حساب إنستاباي لتحويل كامل المبلغ:' : 'InstaPay IPA for Full Payment:'}
                         </span>
                         <div className="flex items-center justify-between gap-2 p-2 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)]">
                           <span className="font-mono text-sm font-bold text-[var(--text-main)] select-all">
@@ -663,12 +966,12 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
                           </span>
                           <button
                             type="button"
-                            onClick={() => copyToClipboard(paymentSettings.instapay.ipa, 'cod_ipa')}
+                            onClick={() => copyToClipboard(paymentSettings.instapay.ipa, 'full_ipa')}
                             className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-xs bg-neutral-900 text-white dark:bg-white dark:text-black hover:opacity-90 transition-opacity cursor-pointer flex-shrink-0"
                           >
-                            {copiedKey === 'cod_ipa' ? (
+                            {copiedKey === 'full_ipa' ? (
                               <>
-                                <Check className="h-3 w-3" />
+                                <Check className="h-3 w-3 text-emerald-400" />
                                 <span>{isAr ? 'تم النسخ!' : 'Copied!'}</span>
                               </>
                             ) : (
@@ -679,17 +982,27 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
                             )}
                           </button>
                         </div>
-                        <p className="text-[11px] text-[var(--text-secondary)]">
-                          {isAr ? `الاسم المسجل للحساب: ${paymentSettings.instapay.accountHolderName}` : `Account Holder: ${paymentSettings.instapay.accountHolderName}`}
-                        </p>
+                        <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] pt-1">
+                          <span>{isAr ? `المبلغ المطلوب تحويله كاملاً:` : 'Required Amount:'}</span>
+                          <strong className="text-[var(--text-main)] text-sm">{formatPrice(total, 'EGP', locale)}</strong>
+                        </div>
                       </div>
-                    )}
 
-                    {/* Detail: Mobile Wallet */}
-                    {codAdvanceMethod === 'wallet' && (
+                      <ReceiptUploader
+                        locale={locale}
+                        onUploadSuccess={(r) => setReceipt(r)}
+                        onRemove={() => setReceipt(null)}
+                        required={true}
+                      />
+                    </div>
+                  )}
+
+                  {/* Mode C: Full Mobile Wallets Payment */}
+                  {selectedPaymentMethod === 'wallets' && (
+                    <div className="space-y-4">
                       <div className="p-4 rounded-xs bg-[var(--card-bg)] border border-[var(--border-color)] space-y-3">
                         <span className="text-[11px] text-[var(--text-secondary)] block">
-                          {isAr ? 'اختر رقم المحفظة للتحويل:' : 'Select Wallet Number:'}
+                          {isAr ? 'اختر المحفظة لتحويل كامل قيمة الطلب:' : 'Select Wallet for Full Payment:'}
                         </span>
                         <div className="space-y-2">
                           {paymentSettings.wallets.walletsList.map((w) => (
@@ -710,13 +1023,13 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  copyToClipboard(w.number, `cod_w_${w.id}`);
+                                  copyToClipboard(w.number, `full_w_${w.id}`);
                                 }}
                                 className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-xs bg-neutral-900 text-white dark:bg-white dark:text-black hover:opacity-90 transition-opacity cursor-pointer flex-shrink-0"
                               >
-                                {copiedKey === `cod_w_${w.id}` ? (
+                                {copiedKey === `full_w_${w.id}` ? (
                                   <>
-                                    <Check className="h-3 w-3" />
+                                    <Check className="h-3 w-3 text-emerald-400" />
                                     <span>{isAr ? 'تم النسخ!' : 'Copied!'}</span>
                                   </>
                                 ) : (
@@ -729,143 +1042,217 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
                             </div>
                           ))}
                         </div>
+                        <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] pt-1">
+                          <span>{isAr ? `إجمالي المطلوب تحويله:` : 'Total Amount to Transfer:'}</span>
+                          <strong className="text-[var(--text-main)] text-sm">{formatPrice(total, 'EGP', locale)}</strong>
+                        </div>
                       </div>
-                    )}
 
-                    {/* Receipt Screenshot Upload */}
-                    <div className="pt-2">
                       <ReceiptUploader
                         locale={locale}
                         onUploadSuccess={(r) => setReceipt(r)}
                         onRemove={() => setReceipt(null)}
-                        required={false}
+                        required={true}
                       />
                     </div>
+                  )}
+
+                  {/* Security and Verification Assurance */}
+                  <div className="p-3 rounded-xs border border-[var(--border-color)] bg-[var(--card-bg)] flex items-start gap-2 text-[11px] text-[var(--text-secondary)]">
+                    <ShieldCheck className="h-4 w-4 text-neutral-800 dark:text-neutral-200 flex-shrink-0 mt-0.5" />
+                    <p className="leading-relaxed">
+                      {isAr
+                        ? 'ملاحظة: رفع صورة الإيصال هو طلب تأكيد دفع. يقوم فريق خدمة العملاء بمراجعة وتدقيق الإيصال والتأكد من استلام التحويل قبل اعتماد الطلب وخروجه للتوصيل.'
+                        : 'Note: Uploading a receipt constitutes a payment claim. Our team reviews and verifies every transfer before approving and dispatching the order.'}
+                    </p>
                   </div>
-                )}
+                </div>
 
-                {/* Mode B: Full InstaPay Payment */}
-                {selectedPaymentMethod === 'instapay' && (
-                  <div className="space-y-4">
-                    <div className="p-4 rounded-xs bg-[var(--card-bg)] border border-[var(--border-color)] space-y-2">
-                      <span className="text-[11px] text-[var(--text-secondary)] block">
-                        {isAr ? 'معرف حساب إنستاباي لتحويل المبلغ كاملاً:' : 'InstaPay IPA for Full Payment:'}
-                      </span>
-                      <div className="flex items-center justify-between gap-2 p-2 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-                        <span className="font-mono text-sm font-bold text-[var(--text-main)] select-all">
-                          {paymentSettings.instapay.ipa}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => copyToClipboard(paymentSettings.instapay.ipa, 'full_ipa')}
-                          className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-xs bg-neutral-900 text-white dark:bg-white dark:text-black hover:opacity-90 transition-opacity cursor-pointer flex-shrink-0"
-                        >
-                          {copiedKey === 'full_ipa' ? (
-                            <>
-                              <Check className="h-3 w-3" />
-                              <span>{isAr ? 'تم النسخ!' : 'Copied!'}</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3 w-3" />
-                              <span>{isAr ? 'نسخ' : 'Copy'}</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                      <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] pt-1">
-                        <span>{isAr ? `المبلغ المطلوب تحويله:` : 'Required Amount:'}</span>
-                        <strong className="text-[var(--text-main)]">{formatPrice(total, 'EGP', locale)}</strong>
-                      </div>
-                    </div>
+                <div className="pt-4 flex items-center justify-between gap-4">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setCurrentStep(1)}
+                    leftIcon={<ChevronLeft className="h-4 w-4 rtl:rotate-180" />}
+                  >
+                    {isAr ? 'السابق: تعديل العنوان' : 'Back to Address'}
+                  </Button>
 
-                    <ReceiptUploader
-                      locale={locale}
-                      onUploadSuccess={(r) => setReceipt(r)}
-                      onRemove={() => setReceipt(null)}
-                      required={true}
-                    />
-                  </div>
-                )}
-
-                {/* Mode C: Full Mobile Wallets Payment */}
-                {selectedPaymentMethod === 'wallets' && (
-                  <div className="space-y-4">
-                    <div className="p-4 rounded-xs bg-[var(--card-bg)] border border-[var(--border-color)] space-y-3">
-                      <span className="text-[11px] text-[var(--text-secondary)] block">
-                        {isAr ? 'اختر المحفظة لتحويل كامل قيمة الطلب:' : 'Select Wallet for Full Payment:'}
-                      </span>
-                      <div className="space-y-2">
-                        {paymentSettings.wallets.walletsList.map((w) => (
-                          <div
-                            key={w.id}
-                            className={`p-2.5 rounded-xs border flex items-center justify-between gap-2 transition-all ${
-                              selectedWalletId === w.id
-                                ? 'border-black dark:border-white bg-[var(--bg-secondary)]'
-                                : 'border-[var(--border-color)] bg-[var(--card-bg)]'
-                            }`}
-                            onClick={() => setSelectedWalletId(w.id)}
-                          >
-                            <div>
-                              <span className="text-xs font-bold text-[var(--text-main)] block">{w.provider}</span>
-                              <span className="font-mono text-sm font-bold text-[var(--text-main)]">{w.number}</span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                copyToClipboard(w.number, `full_w_${w.id}`);
-                              }}
-                              className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-xs bg-neutral-900 text-white dark:bg-white dark:text-black hover:opacity-90 transition-opacity cursor-pointer flex-shrink-0"
-                            >
-                              {copiedKey === `full_w_${w.id}` ? (
-                                <>
-                                  <Check className="h-3 w-3" />
-                                  <span>{isAr ? 'تم النسخ!' : 'Copied!'}</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="h-3 w-3" />
-                                  <span>{isAr ? 'نسخ الرقم' : 'Copy Number'}</span>
-                                </>
-                              )}
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] pt-1">
-                        <span>{isAr ? `إجمالي المطلوب تحويله:` : 'Total Amount to Transfer:'}</span>
-                        <strong className="text-[var(--text-main)]">{formatPrice(total, 'EGP', locale)}</strong>
-                      </div>
-                    </div>
-
-                    <ReceiptUploader
-                      locale={locale}
-                      onUploadSuccess={(r) => setReceipt(r)}
-                      onRemove={() => setReceipt(null)}
-                      required={true}
-                    />
-                  </div>
-                )}
-
-                {/* Important Verification Disclaimer */}
-                <div className="p-3 rounded-xs border border-[var(--border-color)] bg-[var(--card-bg)] flex items-start gap-2 text-[11px] text-[var(--text-secondary)]">
-                  <ShieldCheck className="h-4 w-4 text-neutral-800 dark:text-neutral-200 flex-shrink-0 mt-0.5" />
-                  <p className="leading-relaxed">
-                    {isAr
-                      ? 'ملاحظة: رفع صورة الإيصال هو طلب تأكيد دفع. يقوم فريق خدمة العملاء بمراجعة وتدقيق الإيصال والتأكد من استلام التحويل قبل اعتماد الطلب وخروجه للتوصيل.'
-                      : 'Note: Uploading a receipt constitutes a payment claim. Our team reviews and verifies every transfer before approving and dispatching the order.'}
-                  </p>
+                  <Button
+                    type="button"
+                    size="lg"
+                    onClick={handleProceedToReview}
+                    rightIcon={<ChevronRight className="h-4 w-4 rtl:rotate-180" />}
+                  >
+                    {isAr ? 'المتابعة إلى مراجعة الطلب' : 'Proceed to Review'}
+                  </Button>
                 </div>
               </div>
-            </div>
+            )}
+
+            {/* STEP 3: ORDER REVIEW & FINAL CONFIRMATION */}
+            {currentStep === 3 && (
+              <div className="space-y-6 animate-in fade-in-50 duration-200">
+                {/* Summary Card 1: Delivery Details */}
+                <div className="bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] p-6 space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]">
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-2">
+                      <MapPin className="h-4 w-4" />
+                      <span>{isAr ? 'عنوان ومكان استلام الهدية' : 'Delivery & Recipient Summary'}</span>
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setCurrentStep(1)}
+                      className="text-xs text-[var(--text-main)] font-semibold flex items-center gap-1 hover:underline cursor-pointer"
+                    >
+                      <Edit2 className="h-3 w-3" />
+                      <span>{isAr ? 'تعديل' : 'Edit'}</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                    <div>
+                      <span className="text-[var(--text-secondary)] block mb-1">{isAr ? 'اسم العميل:' : 'Customer Name:'}</span>
+                      <strong className="text-sm text-[var(--text-main)]">{fullNameValue || '—'}</strong>
+                    </div>
+
+                    <div>
+                      <span className="text-[var(--text-secondary)] block mb-1">{isAr ? 'رقم الهاتف والتواصل:' : 'Phone / Contact:'}</span>
+                      <strong className="text-sm text-[var(--text-main)] font-mono">{phoneValue || '—'}</strong>
+                    </div>
+
+                    <div className="sm:col-span-2 p-3 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)] space-y-1">
+                      <span className="text-[var(--text-secondary)] block">{isAr ? 'عنوان التوصيل المعتمد:' : 'Full Destination Address:'}</span>
+                      <p className="text-sm font-medium text-[var(--text-main)] leading-relaxed">
+                        {activeGovernorate.name[locale]} — {activeCity?.name[locale] || ''}
+                        {streetValue ? `، شارع ${streetValue}` : ''}
+                        {buildingNumberValue ? `، مبنى ${buildingNumberValue}` : ''}
+                        {floorValue ? `، الدور ${floorValue}` : ''}
+                        {apartmentNumberValue ? `، شقة ${apartmentNumberValue}` : ''}
+                        {landmarkValue ? ` (علامة مميزة: ${landmarkValue})` : ''}
+                      </p>
+                      <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] pt-1">
+                        <Truck className="h-3.5 w-3.5" />
+                        <span>
+                          {isAr
+                            ? `موعد الوصول المتوقع: خلال ${activeGovernorate.deliveryEstimateDays.min} إلى ${activeGovernorate.deliveryEstimateDays.max} أيام عمل`
+                            : `Estimated delivery: ${activeGovernorate.deliveryEstimateDays.min} to ${activeGovernorate.deliveryEstimateDays.max} business days`}
+                        </span>
+                      </div>
+                    </div>
+
+                    {recipientNameValue && (
+                      <div className="sm:col-span-2">
+                        <span className="text-[var(--text-secondary)] block mb-1">{isAr ? 'مستلم الهدية (مفاجأة):' : 'Gift Recipient:'}</span>
+                        <strong className="text-sm text-[var(--text-main)]">{recipientNameValue}</strong>
+                      </div>
+                    )}
+
+                    {giftMessageValue && (
+                      <div className="sm:col-span-2 p-3 rounded-xs border border-dashed border-[var(--border-color)] bg-[var(--card-bg)]">
+                        <span className="text-[11px] text-[var(--text-secondary)] flex items-center gap-1 mb-1">
+                          <Gift className="h-3.5 w-3.5 text-amber-600" />
+                          <span>{isAr ? 'كارت الإهداء الملكي المرفق مع الهدية:' : 'Gift Card Message:'}</span>
+                        </span>
+                        <p className="text-xs text-[var(--text-main)] italic">&ldquo;{giftMessageValue}&rdquo;</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Summary Card 2: Payment Plan */}
+                <div className="bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] p-6 space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]">
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-2">
+                      <Wallet className="h-4 w-4" />
+                      <span>{isAr ? 'خطة وطريقة الدفع المعتمدة' : 'Payment Method Summary'}</span>
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setCurrentStep(2)}
+                      className="text-xs text-[var(--text-main)] font-semibold flex items-center gap-1 hover:underline cursor-pointer"
+                    >
+                      <Edit2 className="h-3 w-3" />
+                      <span>{isAr ? 'تعديل' : 'Edit'}</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-3 text-xs">
+                    <div className="flex items-center justify-between p-3 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)]">
+                      <div>
+                        <span className="text-[var(--text-secondary)] block text-[11px]">{isAr ? 'طريقة الدفع المختارة:' : 'Selected Method:'}</span>
+                        <strong className="text-sm text-[var(--text-main)]">
+                          {selectedPaymentMethod === 'cash_on_delivery'
+                            ? paymentSettings.cod.name[locale]
+                            : selectedPaymentMethod === 'instapay'
+                            ? paymentSettings.instapay.name[locale]
+                            : paymentSettings.wallets.name[locale]}
+                        </strong>
+                      </div>
+                      <span className="text-xs font-bold px-2.5 py-1 rounded-xs bg-neutral-900 text-white dark:bg-white dark:text-neutral-900">
+                        {isCodWithAdvance
+                          ? (isAr ? 'دفع عند الاستلام مع جدية شحن' : 'COD + Advance Shipping')
+                          : (isAr ? 'دفع إلكتروني كامل' : 'Full Payment')}
+                      </span>
+                    </div>
+
+                    {isCodWithAdvance && (
+                      <div className="p-3 rounded-xs border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 space-y-1.5">
+                        <div className="flex justify-between items-center text-amber-900 dark:text-amber-200 font-bold">
+                          <span>{isAr ? 'مصاريف الشحن المطلوب تحويلها مسبقاً:' : 'Advance Shipping Due:'}</span>
+                          <span className="font-extrabold text-sm">{formatPrice(shippingFee, 'EGP', locale)}</span>
+                        </div>
+                        <div className="flex justify-between items-center text-[var(--text-main)] pt-1 border-t border-amber-200 dark:border-amber-800 font-semibold">
+                          <span>{isAr ? 'المتبقي كاش عند استلام الهدية:' : 'Remaining on Delivery:'}</span>
+                          <span className="font-bold text-sm">{formatPrice(remainingDueOnDelivery, 'EGP', locale)}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {receipt && (
+                      <div className="p-2.5 rounded-xs border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 flex items-center gap-2 text-emerald-800 dark:text-emerald-300">
+                        <FileCheck className="h-4 w-4 flex-shrink-0" />
+                        <span className="truncate">
+                          {isAr ? 'تم إرفاق إيصال التحويل بنجاح:' : 'Receipt Attached:'} {receipt.fileName}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Navigation & Submit CTA */}
+                <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setCurrentStep(2)}
+                    leftIcon={<ChevronLeft className="h-4 w-4 rtl:rotate-180" />}
+                  >
+                    {isAr ? 'السابق: تعديل طريقة الدفع' : 'Back to Payment'}
+                  </Button>
+
+                  <Button
+                    type="submit"
+                    isLoading={isSubmitting}
+                    size="xl"
+                    className="w-full sm:w-auto px-10"
+                    rightIcon={<CheckCircle2 className="h-5 w-5" />}
+                  >
+                    {isAr ? 'تأكيد وإرسال الطلب النهائي' : 'Confirm & Place Order'}
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Sidebar Summary */}
+          {/* Sidebar Summary (Visible across all steps) */}
           <div className="lg:col-span-1">
-            <div className="sticky top-24 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-sm p-6 space-y-4">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-main)] pb-3 border-b border-[var(--border-color)]">
-                {isAr ? 'ملخص الحساب والتفاصيل' : 'Order Breakdown'}
+            <div className="sticky top-24 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-sm p-6 space-y-4 shadow-xs">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-main)] pb-3 border-b border-[var(--border-color)] flex items-center justify-between">
+                <span>{isAr ? 'ملخص الحساب والطلب' : 'Order Breakdown'}</span>
+                <span className="text-xs font-normal text-[var(--text-secondary)] font-mono">
+                  {cartItems.length} {isAr ? 'منتجات' : 'items'}
+                </span>
               </h2>
 
               {/* Itemized preview */}
@@ -877,7 +1264,7 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
                         <span className="font-medium text-[var(--text-main)] block truncate">
                           {item.productName[locale] || item.productName.ar}
                         </span>
-                        <span className="text-[var(--text-secondary)]">
+                        <span className="text-[var(--text-secondary)] text-[11px]">
                           {item.quantity} &times; {formatPrice(item.unitPrice + (item.customizationPrice || 0), 'EGP', locale)}
                         </span>
                       </div>
@@ -896,7 +1283,9 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
                 </div>
 
                 <div className="flex justify-between text-xs">
-                  <span className="text-[var(--text-secondary)]">{isAr ? 'مصاريف الشحن' : 'Shipping Fee'}</span>
+                  <span className="text-[var(--text-secondary)]">
+                    {isAr ? `مصاريف الشحن (${activeGovernorate.name.ar})` : `Shipping (${activeGovernorate.name.en})`}
+                  </span>
                   <span className="text-[var(--text-main)] font-semibold">
                     {isFreeShipping ? (
                       <span className="text-emerald-600 dark:text-emerald-400 font-bold">
@@ -942,19 +1331,56 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
                 )}
               </div>
 
-              <Button
-                type="submit"
-                isLoading={isSubmitting}
-                fullWidth
-                size="lg"
-                rightIcon={<ChevronRight className="h-4 w-4 rtl:rotate-180" />}
-              >
-                {isAr ? 'تأكيد وإرسال الطلب' : 'Confirm & Submit Order'}
-              </Button>
+              {/* Progress CTA based on current step */}
+              {currentStep === 1 && (
+                <Button
+                  type="button"
+                  onClick={handleProceedToPayment}
+                  fullWidth
+                  size="lg"
+                  rightIcon={<ChevronRight className="h-4 w-4 rtl:rotate-180" />}
+                >
+                  {isAr ? 'المتابعة للدفع (الخطوة 2)' : 'Proceed to Payment (Step 2)'}
+                </Button>
+              )}
 
-              <div className="pt-3 border-t border-[var(--border-color)] flex items-center justify-center gap-2 text-xs text-[var(--text-secondary)]">
-                <ShieldCheck className="h-4 w-4 text-[var(--text-main)]" />
-                <span>{isAr ? 'تسوق آمن وتوصيل معتمد لجميع المحافظات' : 'Secure Shopping & Guaranteed Delivery'}</span>
+              {currentStep === 2 && (
+                <Button
+                  type="button"
+                  onClick={handleProceedToReview}
+                  fullWidth
+                  size="lg"
+                  rightIcon={<ChevronRight className="h-4 w-4 rtl:rotate-180" />}
+                >
+                  {isAr ? 'مراجعة وتأكيد الطلب (الخطوة 3)' : 'Review Order (Step 3)'}
+                </Button>
+              )}
+
+              {currentStep === 3 && (
+                <Button
+                  type="submit"
+                  isLoading={isSubmitting}
+                  fullWidth
+                  size="lg"
+                  rightIcon={<CheckCircle2 className="h-4 w-4" />}
+                >
+                  {isAr ? 'تأكيد وإرسال الطلب النهائي' : 'Confirm & Place Order'}
+                </Button>
+              )}
+
+              <div className="pt-3 border-t border-[var(--border-color)] space-y-1.5 text-xs text-[var(--text-secondary)]">
+                <div className="flex items-center gap-1.5">
+                  <ShieldCheck className="h-4 w-4 text-[var(--text-main)] flex-shrink-0" />
+                  <span>{isAr ? 'تسوق آمن وتوصيل معتمد لجميع المحافظات' : 'Secure Shopping & Guaranteed Delivery'}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Clock className="h-4 w-4 text-[var(--text-main)] flex-shrink-0" />
+                  <span>
+                    {isAr
+                      ? `مدة التوصيل لـ ${activeGovernorate.name.ar}: ${activeGovernorate.deliveryEstimateDays.min} - ${activeGovernorate.deliveryEstimateDays.max} أيام`
+                      : `Delivery to ${activeGovernorate.name.en}: ${activeGovernorate.deliveryEstimateDays.min} - ${activeGovernorate.deliveryEstimateDays.max} days`}
+                  </span>
+                </div>
               </div>
             </div>
           </div>

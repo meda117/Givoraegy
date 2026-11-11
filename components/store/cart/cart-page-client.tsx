@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Trash2, Plus, Minus, ArrowRight, ShoppingBag, Tag, Package, Image as ImageIcon, Type, Sparkles } from 'lucide-react';
+import { Trash2, Plus, Minus, ArrowRight, ShoppingBag, Tag, Package, Image as ImageIcon, Type, Sparkles, Truck, ShieldCheck, Gift } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -91,22 +91,49 @@ export function CartPageClient({ locale }: CartPageClientProps) {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
-      <div className="mb-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10">
+      <div className="mb-6">
         <h1
-          className="text-3xl md:text-4xl font-light text-[var(--text-main)] mb-2"
+          className="text-2xl sm:text-3xl md:text-4xl font-light text-[var(--text-main)] mb-2"
           style={{ fontFamily: "'Cormorant Garamond', serif" }}
         >
-          {isAr ? 'سلة الهدايا' : 'Shopping Cart'}
+          {isAr ? 'سلة الهدايا الفاخرة' : 'Shopping Cart'}
         </h1>
-        <p className="text-sm text-[var(--text-secondary)]">
+        <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
           {isAr
-            ? `عندك ${items.length} ${items.length === 1 ? 'هدية' : 'هدايا'} في سلتك`
+            ? `عندك ${items.length} ${items.length === 1 ? 'هدية مضافة' : 'هدايا مضافة'} في سلتك`
             : `You have ${items.length} item${items.length > 1 ? 's' : ''} in your cart`}
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
+      {/* Free Shipping Dynamic Progress Bar */}
+      <div className="mb-8 p-4 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] shadow-xs">
+        <div className="flex items-center justify-between gap-2 text-xs sm:text-sm font-medium mb-2.5">
+          <div className="flex items-center gap-2">
+            <Truck className="h-4 w-4 text-[var(--text-main)] flex-shrink-0" />
+            <span>
+              {isFreeShipping
+                ? (isAr ? '🎉 مبروك! طلبك مؤهل للشحن المجاني الفاخر لكافة محافظات مصر' : '🎉 Congratulations! You unlocked Free Shipping across Egypt')
+                : (isAr
+                    ? `أضف بقيمة ${formatPrice(freeShippingThreshold - subtotal, 'EGP', locale)} إضافية للحصول على شحن مجاني لكافة محافظات مصر!`
+                    : `Add ${formatPrice(freeShippingThreshold - subtotal, 'EGP', locale)} more to get Free Shipping across Egypt!`)}
+            </span>
+          </div>
+          <span className="font-bold text-xs font-mono text-[var(--text-secondary)] flex-shrink-0">
+            {Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100))}%
+          </span>
+        </div>
+        <div className="w-full h-2 rounded-full bg-[var(--bg-secondary)] overflow-hidden">
+          <div
+            className={`h-full transition-all duration-500 rounded-full ${
+              isFreeShipping ? 'bg-emerald-500' : 'bg-neutral-900 dark:bg-white'
+            }`}
+            style={{ width: `${Math.min(100, (subtotal / freeShippingThreshold) * 100)}%` }}
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Cart Items List */}
         <div className="lg:col-span-2 space-y-4">
           {items.map((item) => {
@@ -363,18 +390,34 @@ export function CartPageClient({ locale }: CartPageClientProps) {
               <span>{formatPrice(total, 'EGP', locale)}</span>
             </div>
 
-            <Link href={`/${locale}/checkout`} className="block">
+            <Link href={`/${locale}/checkout`} prefetch={true} className="block">
               <Button fullWidth size="lg" rightIcon={<ArrowRight className="h-4 w-4 rtl:rotate-180" />}>
-                {isAr ? 'متابعة الشراء' : 'Proceed to Checkout'}
+                {isAr ? 'متابعة الشراء وإتمام الطلب' : 'Proceed to Checkout'}
               </Button>
             </Link>
 
             <Link
               href={`/${locale}`}
-              className="block text-center text-xs text-[var(--text-secondary)] hover:text-[var(--text-main)] transition-colors pt-2"
+              className="block text-center text-xs text-[var(--text-secondary)] hover:text-[var(--text-main)] transition-colors pt-1"
             >
               {isAr ? 'متابعة التسوق وإضافة هدايا أخرى' : 'Continue shopping'}
             </Link>
+
+            {/* Trust Features */}
+            <div className="pt-3 border-t border-[var(--border-color)] space-y-2 text-xs text-[var(--text-secondary)]">
+              <div className="flex items-center gap-2">
+                <Truck className="h-4 w-4 text-[var(--text-main)] flex-shrink-0" />
+                <span>{isAr ? 'توصيل سريع ومضمون لكافة محافظات ومراكز مصر' : 'Fast guaranteed shipping across Egypt'}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Gift className="h-4 w-4 text-[var(--text-main)] flex-shrink-0" />
+                <span>{isAr ? 'تغليف هدايا ملكي مجاني مع كارت إهداء خاص' : 'Complimentary luxury gift wrapping & card'}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-[var(--text-main)] flex-shrink-0" />
+                <span>{isAr ? 'دفع إلكتروني آمن، تحويل إنستاباي، أو دفع عند الاستلام' : 'Secure payment via InstaPay, Wallets or COD'}</span>
+              </div>
+            </div>
 
             {!isFreeShipping && (
               <div className="p-3 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-sm text-xs text-center text-[var(--text-secondary)]">
