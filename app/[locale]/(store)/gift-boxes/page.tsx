@@ -14,7 +14,7 @@ export async function generateMetadata({ params }: Props) {
   const { locale } = await params;
   return {
     title: locale === 'ar' ? 'بوكسات الهدايا | Givora' : 'Gift Boxes | Givora',
-    description: locale === 'ar' ? 'بوكسات هدايا شيك متنسقة بعناية ومغلفة تغليف فاخر' : 'Carefully curated luxury gift collections',
+    description: locale === 'ar' ? 'بوكسات هدايا منسقة بعناية ومغلفة بأناقة' : 'Carefully curated gift collections',
   };
 }
 
@@ -25,8 +25,8 @@ export default async function GiftBoxesPage({ params }: Props) {
       title={locale === 'ar' ? 'بوكسات الهدايا' : 'Gift Boxes'}
       description={
         locale === 'ar'
-          ? 'بوكسات هدايا شيك متنسقة بعناية ومغلفة تغليف فاخر عشان تفاجئ حبايبك في كل مناسبة حلوة'
-          : 'Curated luxury gift collections designed and crafted with utmost care for your special occasions'
+          ? 'بوكسات هدايا منسقة بعناية ومغلفة بأناقة عشان تسعد حبايبك في كل مناسبة'
+          : 'Curated gift collections designed and crafted with utmost care for your special occasions'
       }
       mainCategory="gift-boxes"
       subcategories={SUBCATEGORIES}

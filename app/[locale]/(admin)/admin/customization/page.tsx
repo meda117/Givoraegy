@@ -116,7 +116,7 @@ export default function AdminCustomizationPage() {
           <h2 className="text-sm font-semibold text-[var(--text-main)] border-b border-[var(--border-color)] pb-3 flex items-center justify-between">
             <span>{isAr ? 'إضافة حقل تخصيص جديد' : 'Add New Custom Field'}</span>
             <span className="text-[11px] font-normal text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 px-2 py-0.5 rounded-full">
-              ترجمة إنجليزية تلقائية ✓
+              ترجمة إنجليزية تلقائية
             </span>
           </h2>
           <form onSubmit={handleAddField} className="space-y-4">

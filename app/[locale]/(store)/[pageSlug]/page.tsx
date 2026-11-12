@@ -6,8 +6,8 @@ const PAGES_DATA: Record<string, { title: { ar: string; en: string }; content: {
   'about-us': {
     title: { ar: 'عن جيفورا', en: 'About Givora' },
     content: {
-      ar: 'جيفورا هو براند مصري راقي للهدايا والتجارب الرقمية المميزة. بنجمع بين شياكة بوكسات الهدايا الفاخرة، والهدايا المودرن اللي بتتصمم بالاسم والصور مخصوص، وتجارب الذكريات الرقمية اللي تفضل عايشة.',
-      en: 'Givora is an upscale Egyptian luxury gifting brand and digital experiences platform, combining physical gift boxes, trending personalized gifts, and unforgettable digital memories across Egypt.',
+      ar: 'جيفورا هو براند مصري راقي للهدايا والتجارب الرقمية المميزة. بنجمع بين أناقة بوكسات الهدايا المنسقة، والهدايا المودرن اللي بتتصمم بالاسم والصور مخصوص، وتجارب الذكريات الرقمية اللي تفضل عايشة.',
+      en: 'Givora is an upscale Egyptian gifting brand and digital experiences platform, combining physical gift boxes, trending personalized gifts, and unforgettable digital memories across Egypt.',
     },
   },
   'contact-us': {
@@ -20,7 +20,7 @@ const PAGES_DATA: Record<string, { title: { ar: string; en: string }; content: {
   'faq': {
     title: { ar: 'الأسئلة الشائعة', en: 'Frequently Asked Questions' },
     content: {
-      ar: 'إزاي أطلب؟ وهل ينفع أخفي السعر عن المستلم؟ أكيد، تقدّر تفعّل خيار إخفاء السعر وتكتب رسالة إهداء شيك على كارت هدايا فاخر في صفحة تأكيد الأوردر.',
+      ar: 'إزاي أطلب؟ وهل ينفع أخفي السعر عن المستلم؟ أكيد، تقدّر تفعّل خيار إخفاء السعر وتكتب رسالة إهداء شيك على كارت هدايا أنيق في صفحة تأكيد الأوردر.',
       en: 'How do I order? Can I hide prices from the recipient? Absolutely! Simply enable the "Hide Price" toggle at checkout and add your personalized gift message.',
     },
   },

@@ -173,7 +173,7 @@ export function ImageKitUploader({
               {recentUpload.name}
             </span>
             <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono">
-              ✓ تم الرفع بنجاح إلى ImageKit
+              تم الرفع بنجاح إلى ImageKit
             </span>
           </div>
           <button

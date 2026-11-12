@@ -68,10 +68,10 @@ export function ProductCard({ product, locale }: ProductCardProps) {
                 <span className="text-xs font-bold tracking-wider uppercase text-neutral-400">
                   {product.type === 'gift_box' || product.type === 'gift-box'
                     ? locale === 'ar'
-                      ? 'بوكس هدية فاخر'
-                      : 'Luxury Gift Box'
+                      ? 'بوكس هدية'
+                      : 'Gift Box'
                     : locale === 'ar'
-                    ? 'هدية سبيشال'
+                    ? 'هدية مميزة'
                     : 'Special Gift'}
                 </span>
               </div>

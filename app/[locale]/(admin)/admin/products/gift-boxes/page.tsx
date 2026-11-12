@@ -138,7 +138,7 @@ export default function AdminGiftBoxesPage() {
           <h2 className="text-sm font-bold text-neutral-900 dark:text-white border-b border-neutral-100 dark:border-neutral-800 pb-3 flex items-center justify-between">
             <span>{isAr ? 'إضافة محتوى جديد لمكتبة البوكسات' : 'Add New Box Item'}</span>
             <span className="text-[11px] font-normal text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 px-2 py-0.5 rounded-full">
-              ترجمة إنجليزية تلقائية ✓
+              ترجمة إنجليزية تلقائية
             </span>
           </h2>
           <form onSubmit={handleAddItem} className="space-y-3">
@@ -204,7 +204,7 @@ export default function AdminGiftBoxesPage() {
           </h3>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 max-w-md mx-auto mb-6 leading-relaxed">
             {isAr
-              ? 'لم يتم تسجيل أي محتويات أو إكسسوارات للبوكسات حتى الآن. يمكنك إضافة الورد المجفف، الشوكولاتة، الشموع العطرية، والكروت الفاخرة.'
+              ? 'لم يتم تسجيل أي محتويات أو إكسسوارات للبوكسات حتى الآن. يمكنك إضافة الورد المجفف، الشوكولاتة، الشموع العطرية، وكروت الإهداء.'
               : 'No items have been registered in the gift box library yet. Add your standard box contents.'}
           </p>
           <Button onClick={() => setShowAddModal(true)} leftIcon={<Plus className="h-4 w-4" />}>

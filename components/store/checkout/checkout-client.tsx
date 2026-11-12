@@ -25,6 +25,10 @@ import {
   Gift,
   ArrowRight,
   Lock,
+  Upload,
+  Trash2,
+  SlidersHorizontal,
+  Printer,
 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -97,6 +101,16 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
     fileName: string;
     size: number;
   } | null>(null);
+
+  // Customer custom uploads & text per item during checkout
+  const [itemCustomizations, setItemCustomizations] = useState<
+    Record<string, {
+      uploadedImages: Array<{ url: string; fileName: string; fileId?: string }>;
+      engravingText: string;
+      engravingDate?: string;
+    }>
+  >({});
+  const [uploadingItemIds, setUploadingItemIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     getPaymentSettings().then((res) => {
@@ -208,6 +222,104 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
     setTimeout(() => setCopiedKey(null), 2500);
   };
 
+  // Check customizable items in cart
+  const customizableItems = useMemo(() => {
+    return cartItems.filter((it) => {
+      const snap = it.customizationSnapshot;
+      return !!(
+        snap?.isPrintable ||
+        snap?.isEngravable ||
+        it.productType === 'printed' ||
+        it.productType === 'engraved' ||
+        (it as any).isPrintable ||
+        (it as any).isEngravable
+      );
+    });
+  }, [cartItems]);
+
+  const handleItemImageUpload = async (
+    itemId: string,
+    maxAllowed: number,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    const currentImages = itemCustomizations[itemId]?.uploadedImages || [];
+    if (currentImages.length >= maxAllowed) {
+      alert(isAr ? `الحد الأقصى لرفع الصور لهذا المنتج هو ${maxAllowed} صور` : `Maximum ${maxAllowed} images allowed`);
+      return;
+    }
+
+    setUploadingItemIds((prev) => ({ ...prev, [itemId]: true }));
+    try {
+      const file = files[0];
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('folder', '/givora/customizations');
+      formData.append('fileName', `order-${Date.now()}-${file.name}`);
+
+      const res = await fetch('/api/imagekit/upload', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setItemCustomizations((prev) => ({
+          ...prev,
+          [itemId]: {
+            uploadedImages: [
+              ...(prev[itemId]?.uploadedImages || []),
+              { url: data.url, fileName: file.name, fileId: data.fileId },
+            ],
+            engravingText: prev[itemId]?.engravingText || '',
+            engravingDate: prev[itemId]?.engravingDate || '',
+          },
+        }));
+      } else {
+        const fallbackUrl = URL.createObjectURL(file);
+        setItemCustomizations((prev) => ({
+          ...prev,
+          [itemId]: {
+            uploadedImages: [
+              ...(prev[itemId]?.uploadedImages || []),
+              { url: fallbackUrl, fileName: file.name },
+            ],
+            engravingText: prev[itemId]?.engravingText || '',
+            engravingDate: prev[itemId]?.engravingDate || '',
+          },
+        }));
+      }
+    } catch (err) {
+      console.warn('Image upload error:', err);
+    } finally {
+      setUploadingItemIds((prev) => ({ ...prev, [itemId]: false }));
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveItemImage = (itemId: string, index: number) => {
+    setItemCustomizations((prev) => ({
+      ...prev,
+      [itemId]: {
+        ...prev[itemId],
+        uploadedImages: (prev[itemId]?.uploadedImages || []).filter((_, i) => i !== index),
+        engravingText: prev[itemId]?.engravingText || '',
+      },
+    }));
+  };
+
+  const handleItemEngravingChange = (itemId: string, text: string) => {
+    setItemCustomizations((prev) => ({
+      ...prev,
+      [itemId]: {
+        uploadedImages: prev[itemId]?.uploadedImages || [],
+        engravingText: text,
+        engravingDate: prev[itemId]?.engravingDate || '',
+      },
+    }));
+  };
+
   // Step 1 -> Step 2 validation handler
   const handleProceedToPayment = async () => {
     const valid = await trigger([
@@ -234,21 +346,39 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
   const onSubmit = async (data: CheckoutFormData) => {
     try {
       const itemsPayload = cartItems.length > 0
-        ? cartItems.map((it) => ({
-            id: it.id,
-            productId: it.productId,
-            name: it.productName,
-            productType: it.productType || 'gift_box',
-            unitPrice: it.unitPrice,
-            customizationPrice: it.customizationPrice || 0,
-            quantity: it.quantity,
-            productImage: it.productImage || '',
-            customizationSnapshot: it.customizationSnapshot || null,
-          }))
+        ? cartItems.map((it) => {
+            const itemCust = itemCustomizations[it.id];
+            const mergedSnapshot = {
+              ...(it.customizationSnapshot || {}),
+              uploadedImages: itemCust?.uploadedImages?.length
+                ? itemCust.uploadedImages
+                : (it.customizationSnapshot?.uploadedImages || []),
+              nameToEngrave: itemCust?.engravingText
+                ? itemCust.engravingText
+                : (it.customizationSnapshot?.nameToEngrave || undefined),
+              customerText: itemCust?.engravingText
+                ? itemCust.engravingText
+                : (it.customizationSnapshot?.customerText || undefined),
+              engravingDate: itemCust?.engravingDate
+                ? itemCust.engravingDate
+                : (it.customizationSnapshot?.engravingDate || undefined),
+            };
+            return {
+              id: it.id,
+              productId: it.productId,
+              name: it.productName,
+              productType: it.productType || 'standard',
+              unitPrice: it.unitPrice,
+              customizationPrice: it.customizationPrice || 0,
+              quantity: it.quantity,
+              productImage: it.productImage || '',
+              customizationSnapshot: mergedSnapshot,
+            };
+          })
         : [
             {
               id: `item_${Date.now()}`,
-              name: { ar: 'طلب هدية جيفورا الفاخرة', en: 'Givora Luxury Gift Order' },
+              name: { ar: 'طلب هدية جيفورا', en: 'Givora Gift Order' },
               productType: 'gift_box',
               unitPrice: subtotal || 650,
               quantity: 1,
@@ -704,6 +834,132 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
                   </div>
                 </div>
 
+                {/* DEDICATED CUSTOMIZATION BLOCK FOR PRINTABLE / ENGRAVABLE PRODUCTS */}
+                {customizableItems.length > 0 && (
+                  <div className="pt-4 border-t border-[var(--border-color)] space-y-4">
+                    <div className="flex items-center gap-2 pb-2 border-b border-[var(--border-color)]">
+                      <SlidersHorizontal className="h-4 w-4 text-[var(--text-main)]" />
+                      <div>
+                        <h3 className="text-sm font-bold text-[var(--text-main)]">
+                          {isAr ? 'تخصيص المنتجات في طلبك (الصور ونصوص الحفر)' : 'Customization Details (Photos & Engravings)'}
+                        </h3>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          {isAr
+                            ? 'يرجى إرفاق صور الطباعة وكتابة نصوص الحفر للمنتجات المخصصة في سلتك قبل المتابعة:'
+                            : 'Please upload the photos and write the engraving texts for the customized items in your cart:'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-4">
+                      {customizableItems.map((item) => {
+                        const isItemPrintable = !!(item.customizationSnapshot?.isPrintable || item.productType === 'printed' || (item as any).isPrintable);
+                        const isItemEngravable = !!(item.customizationSnapshot?.isEngravable || item.productType === 'engraved' || (item as any).isEngravable);
+                        const maxAllowed = item.customizationSnapshot?.maxPhotos || (item as any).maxPhotos || 1;
+                        const currentCust = itemCustomizations[item.id] || { uploadedImages: [], engravingText: '', engravingDate: '' };
+                        const isUploadingThis = !!uploadingItemIds[item.id];
+
+                        return (
+                          <div key={item.id} className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] space-y-4">
+                            <div className="flex items-center gap-3">
+                              {item.productImage && (
+                                <div className="relative w-12 h-12 rounded-xs overflow-hidden flex-shrink-0 border border-[var(--border-color)]">
+                                  <Image src={item.productImage} alt="" fill className="object-cover" />
+                                </div>
+                              )}
+                              <div>
+                                <p className="text-xs font-bold text-[var(--text-main)]">
+                                  {typeof item.productName === 'object' ? item.productName[locale] || item.productName.ar : item.productName}
+                                </p>
+                                <div className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)] mt-0.5">
+                                  {isItemPrintable && (
+                                    <span className="bg-neutral-200 dark:bg-neutral-800 px-1.5 py-0.5 rounded-xs font-medium">
+                                      {isAr ? `متاح طباعة ${maxAllowed} صور` : `Up to ${maxAllowed} photos`}
+                                    </span>
+                                  )}
+                                  {isItemEngravable && (
+                                    <span className="bg-neutral-200 dark:bg-neutral-800 px-1.5 py-0.5 rounded-xs font-medium">
+                                      {isAr ? 'حفر بالليزر' : 'Laser Engraving'}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Printable Images Dropzone */}
+                            {isItemPrintable && (
+                              <div className="space-y-2 pt-2 border-t border-[var(--border-color)]">
+                                <div className="flex items-center justify-between">
+                                  <label className="text-xs font-bold text-[var(--text-main)] flex items-center gap-1.5">
+                                    <Printer className="h-3.5 w-3.5" />
+                                    <span>{isAr ? `صور الطباعة المطلوبة (مسموح حتى ${maxAllowed} صور):` : `Print Photos (up to ${maxAllowed}):`}</span>
+                                  </label>
+                                  <span className="text-[11px] font-mono font-bold text-[var(--text-secondary)]">
+                                    {currentCust.uploadedImages.length} / {maxAllowed}
+                                  </span>
+                                </div>
+
+                                {currentCust.uploadedImages.length < maxAllowed && (
+                                  <div className="border border-dashed border-[var(--border-color)] rounded-xs p-3 text-center bg-[var(--card-bg)]">
+                                    <input
+                                      type="file"
+                                      id={`file-upload-${item.id}`}
+                                      accept="image/*"
+                                      className="hidden"
+                                      disabled={isUploadingThis}
+                                      onChange={(e) => handleItemImageUpload(item.id, maxAllowed, e)}
+                                    />
+                                    <label
+                                      htmlFor={`file-upload-${item.id}`}
+                                      className="cursor-pointer flex flex-col items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-main)]"
+                                    >
+                                      <Upload className="h-4 w-4" />
+                                      <span>{isUploadingThis ? (isAr ? 'جاري رفع الصورة...' : 'Uploading...') : (isAr ? 'اضغط لاختيار صورة من جهازك' : 'Select Photo')}</span>
+                                    </label>
+                                  </div>
+                                )}
+
+                                {currentCust.uploadedImages.length > 0 && (
+                                  <div className="flex flex-wrap gap-2 pt-1">
+                                    {currentCust.uploadedImages.map((img, imgIdx) => (
+                                      <div key={imgIdx} className="relative w-16 h-16 rounded-xs overflow-hidden border border-[var(--border-color)] group">
+                                        <Image src={img.url} alt="" fill className="object-cover" />
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRemoveItemImage(item.id, imgIdx)}
+                                          className="absolute inset-0 bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                                        >
+                                          <Trash2 className="h-4 w-4 text-red-400" />
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Engraving Text Input */}
+                            {isItemEngravable && (
+                              <div className="space-y-2 pt-2 border-t border-[var(--border-color)]">
+                                <label className="text-xs font-bold text-[var(--text-main)] flex items-center gap-1.5">
+                                  <Sparkles className="h-3.5 w-3.5" />
+                                  <span>{isAr ? 'الاسم أو النص المطلوب حفره بالليزر:' : 'Name or Text to Engrave:'}</span>
+                                </label>
+                                <Input
+                                  placeholder={isAr ? 'اكتب الاسم أو العبارة المطلوبة...' : 'Enter inscription...'}
+                                  value={currentCust.engravingText || ''}
+                                  onChange={(e) => handleItemEngravingChange(item.id, e.target.value)}
+                                  maxLength={40}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 <div className="pt-4 flex justify-end">
                   <Button
                     type="button"
@@ -1152,7 +1408,7 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
                       <div className="sm:col-span-2 p-3 rounded-xs border border-dashed border-[var(--border-color)] bg-[var(--card-bg)]">
                         <span className="text-[11px] text-[var(--text-secondary)] flex items-center gap-1 mb-1">
                           <Gift className="h-3.5 w-3.5 text-amber-600" />
-                          <span>{isAr ? 'كارت الإهداء الملكي المرفق مع الهدية:' : 'Gift Card Message:'}</span>
+                          <span>{isAr ? 'كارت الإهداء المرفق مع الهدية:' : 'Gift Card Message:'}</span>
                         </span>
                         <p className="text-xs text-[var(--text-main)] italic">&ldquo;{giftMessageValue}&rdquo;</p>
                       </div>
@@ -1219,6 +1475,72 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
                     )}
                   </div>
                 </div>
+
+                {/* Summary Card 3: Customization Details if any */}
+                {customizableItems.length > 0 && (
+                  <div className="bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] p-6 space-y-4">
+                    <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]">
+                      <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-2">
+                        <SlidersHorizontal className="h-4 w-4" />
+                        <span>{isAr ? 'بيانات التخصيص المرفقة بالطلب' : 'Customization Details'}</span>
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setCurrentStep(1)}
+                        className="text-xs text-[var(--text-main)] font-semibold flex items-center gap-1 hover:underline cursor-pointer"
+                      >
+                        <Edit2 className="h-3 w-3" />
+                        <span>{isAr ? 'تعديل' : 'Edit'}</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-3">
+                      {customizableItems.map((item) => {
+                        const cust = itemCustomizations[item.id];
+                        const isItemPrintable = !!(item.customizationSnapshot?.isPrintable || item.productType === 'printed' || (item as any).isPrintable);
+                        const isItemEngravable = !!(item.customizationSnapshot?.isEngravable || item.productType === 'engraved' || (item as any).isEngravable);
+
+                        return (
+                          <div key={item.id} className="p-3 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)] space-y-2 text-xs">
+                            <p className="font-bold text-[var(--text-main)]">
+                              {typeof item.productName === 'object' ? item.productName[locale] || item.productName.ar : item.productName}
+                            </p>
+                            {isItemPrintable && (
+                              <div>
+                                <span className="text-[var(--text-secondary)] block mb-1">
+                                  {isAr ? `صور الطباعة (${cust?.uploadedImages?.length || 0} صور):` : `Print Photos (${cust?.uploadedImages?.length || 0}):`}
+                                </span>
+                                {cust?.uploadedImages && cust.uploadedImages.length > 0 ? (
+                                  <div className="flex flex-wrap gap-2">
+                                    {cust.uploadedImages.map((img, i) => (
+                                      <div key={i} className="relative w-12 h-12 rounded-xs overflow-hidden border border-[var(--border-color)]">
+                                        <Image src={img.url} alt="" fill className="object-cover" />
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <span className="text-[11px] text-amber-600 font-medium">
+                                    {isAr ? 'لم يتم إرفاق صور' : 'No photos attached'}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {isItemEngravable && (
+                              <div>
+                                <span className="text-[var(--text-secondary)] block mb-0.5">
+                                  {isAr ? 'النص المطلوب حفره:' : 'Engraving text:'}
+                                </span>
+                                <strong className="text-sm text-[var(--text-main)]">
+                                  {cust?.engravingText || (isAr ? 'لم يتم إدخال نص' : 'None entered')}
+                                </strong>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Navigation & Submit CTA */}
                 <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">

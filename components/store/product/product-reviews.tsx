@@ -166,8 +166,8 @@ export function ProductReviews({ product, locale }: ProductReviewsProps) {
           </h2>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
             {isAr
-              ? 'شاركنا تجربتك الحقيقية مع هذه الهدية الفاخرة'
-              : 'Share your genuine experience with this curated luxury gift'}
+              ? 'شاركنا تجربتك الحقيقية مع هذا المنتج'
+              : 'Share your genuine experience with this product'}
           </p>
         </div>
         {reviews.length > 0 && (
@@ -320,8 +320,8 @@ export function ProductReviews({ product, locale }: ProductReviewsProps) {
               </h4>
               <p className="text-xs text-[var(--text-secondary)] max-w-sm mx-auto leading-relaxed">
                 {isAr
-                  ? 'كن أول من يشارك رأيه وتجربته مع هذه الهدية الفاخرة عبر النموذج بجانبك!'
-                  : 'Be the first to share your experience with this luxury gift using the form!'}
+                  ? 'كن أول من يشارك رأيه وتجربته مع هذا المنتج عبر النموذج بجانبك!'
+                  : 'Be the first to share your experience with this product using the form!'}
               </p>
             </div>
           ) : (

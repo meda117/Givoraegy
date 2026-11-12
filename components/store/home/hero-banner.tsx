@@ -65,7 +65,7 @@ const DEFAULT_SLIDES: HeroSlide[] = [
       en: 'Every piece has a story — customize with their name',
     },
     subtitle: {
-      ar: 'حفر بالليزر وطباعة عالية الدقة على السلاسل، الميداليات، والمنتجات الفاخرة بجودة تدوم للأبد.',
+      ar: 'حفر بالليزر وطباعة عالية الدقة على السلاسل، الميداليات، والمنتجات بجودة تدوم للأبد.',
       en: 'Precision laser engraving and high-definition customization crafted to last forever.',
     },
     desktopImage: 'https://images.unsplash.com/photo-1513519245088-0e12902e5a38?q=80&w=1200&auto=format&fit=crop',
@@ -73,7 +73,7 @@ const DEFAULT_SLIDES: HeroSlide[] = [
     primaryCtaLink: '/trending-gifts',
     secondaryCtaText: { ar: 'تسوق الآن', en: 'Shop Now' },
     secondaryCtaLink: '/gift-boxes',
-    tagline: { ar: 'حفر ليزر مجاني وتغليف ملكي خاص', en: 'Free Laser Engraving & Luxury Packaging' },
+    tagline: { ar: 'حفر ليزر مجاني وتغليف أنيق خاص', en: 'Free Laser Engraving & Elegant Packaging' },
   },
   {
     id: 'slide-3',
@@ -82,8 +82,8 @@ const DEFAULT_SLIDES: HeroSlide[] = [
       en: 'Fast Nationwide Delivery',
     },
     title: {
-      ar: 'توصيل فاخر لباب البيت في جميع محافظات ومراكز مصر',
-      en: 'Luxury doorstep delivery across all Egyptian governorates',
+      ar: 'توصيل سريع لباب البيت في جميع محافظات ومراكز مصر',
+      en: 'Doorstep delivery across all Egyptian governorates',
     },
     subtitle: {
       ar: 'من القاهرة والإسكندرية وحتى البحيرة والدلتا والصعيد، هديتك بتوصل في موعدها بأمان ومعاينة عند الاستلام.',

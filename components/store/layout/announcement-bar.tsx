@@ -26,8 +26,8 @@ const DEFAULT_CONFIG: AnnouncementBarConfig = {
     en: 'Season Special Offer',
   },
   subText: {
-    ar: 'شحن مجاني لكافة محافظات مصر للطلبات فوق 1000 ج.م مع كارت إهداء ملكي مجاني 🎁',
-    en: 'Free shipping across Egypt on orders over 1000 EGP + complimentary gift card 🎁',
+    ar: 'شحن مجاني لكافة محافظات مصر للطلبات فوق 1000 ج.م مع كارت إهداء مجاني',
+    en: 'Free shipping across Egypt on orders over 1000 EGP + complimentary gift card',
   },
   badge: {
     ar: 'لفترة محدودة',
@@ -37,16 +37,16 @@ const DEFAULT_CONFIG: AnnouncementBarConfig = {
   countdownEndDate: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
   messages: [
     {
-      ar: 'شحن مجاني وتوصيل سريع لكافة محافظات ومراكز مصر 🚚',
-      en: 'Free shipping & fast delivery across all Egypt governorates 🚚',
+      ar: 'شحن مجاني وتوصيل سريع لكافة محافظات ومراكز مصر',
+      en: 'Free shipping & fast delivery across all Egypt governorates',
     },
     {
-      ar: 'مش مجرد هدية.. دي لحظة هتفضل فاكرها بتغليف ملكي خاص ✨',
-      en: 'More than a gift — an unforgettable luxury moment ✨',
+      ar: 'مش مجرد هدية.. لحظة تذكارية تدوم بتغليف أنيق',
+      en: 'More than a gift — an unforgettable memorable moment',
     },
     {
-      ar: 'تخصيص فوري بالاسم وحفر ليزر عالي الدقة على هداياك 🎁',
-      en: 'Instant personalization with precision laser engraving 🎁',
+      ar: 'تخصيص فوري بالاسم وحفر ليزر عالي الدقة على هداياك',
+      en: 'Instant personalization with precision laser engraving',
     },
   ],
 };
@@ -220,13 +220,13 @@ export function AnnouncementBar() {
           <div className="flex-1 overflow-hidden whitespace-nowrap relative">
             <div className="inline-block animate-[marquee_25s_linear_infinite] rtl:animate-[marquee-rtl_25s_linear_infinite]">
               <span className="font-bold text-xs sm:text-sm mx-6 text-white">
-                ✨ {config.boldText[locale] || config.boldText.ar} — {config.subText[locale] || config.subText.ar}
+                {config.boldText[locale] || config.boldText.ar} — {config.subText[locale] || config.subText.ar}
               </span>
-              <span className="font-bold text-xs sm:text-sm mx-6 text-amber-300">
-                🎁 {messages[0]?.[locale] || messages[0]?.ar}
+              <span className="font-bold text-xs sm:text-sm mx-6 text-neutral-300">
+                {messages[0]?.[locale] || messages[0]?.ar}
               </span>
               <span className="font-bold text-xs sm:text-sm mx-6 text-white">
-                🚚 {messages[1]?.[locale] || messages[1]?.ar}
+                {messages[1]?.[locale] || messages[1]?.ar}
               </span>
             </div>
           </div>

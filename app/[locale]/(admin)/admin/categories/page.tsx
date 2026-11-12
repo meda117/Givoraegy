@@ -181,7 +181,7 @@ export default function AdminCategoriesPage() {
               {isAr ? 'إضافة فئة فرعية جديدة' : 'Add New Category'}
             </h2>
             <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-              ✨ الترجمة للإنجليزية تتم تلقائياً
+              الترجمة للإنجليزية تتم تلقائياً
             </span>
           </div>
           <form onSubmit={handleAddCategory} className="space-y-4">
@@ -189,7 +189,7 @@ export default function AdminCategoriesPage() {
               label={isAr ? 'اسم الفئة بالعربية *' : 'Category Name *'}
               value={newNameAr}
               onChange={(e) => setNewNameAr(e.target.value)}
-              placeholder={isAr ? 'مثال: بوكسات نسائية فاخرة' : 'Category name'}
+              placeholder={isAr ? 'مثال: بوكسات هدايا نسائية' : 'Category name'}
               required
             />
             <div className="flex flex-col gap-1.5">

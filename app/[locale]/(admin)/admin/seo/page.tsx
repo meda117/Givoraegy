@@ -12,9 +12,9 @@ export default function AdminSEOPage() {
   const isAr = true;
   const locale: Locale = 'ar';
 
-  const [metaTitleAr, setMetaTitleAr] = useState('جيفورا | متجر الهدايا الفاخرة وتنسيق البوكسات');
-  const [metaTitleEn, setMetaTitleEn] = useState('Givora | Luxury Curated Gift Boxes & Personalized Gifts');
-  const [metaDescAr, setMetaDescAr] = useState('متجر جيفورا للهدايا الفاخرة في مصر: بوكسات هدايا منسقة بعناية، سلاسل اسم فضة إيطالي 925، ومجات سيراميك مطبوعة بتوصيل سريع لجميع المحافظات.');
+  const [metaTitleAr, setMetaTitleAr] = useState('جيفورا | متجر الهدايا وتنسيق البوكسات');
+  const [metaTitleEn, setMetaTitleEn] = useState('Givora | Curated Gift Boxes & Personalized Gifts');
+  const [metaDescAr, setMetaDescAr] = useState('متجر جيفورا للهدايا في مصر: بوكسات هدايا منسقة بعناية، سلاسل اسم فضة إيطالي 925، ومجات سيراميك مطبوعة بتوصيل سريع لجميع المحافظات.');
   const [metaDescEn, setMetaDescEn] = useState('Discover premium curated gift boxes, laser engraved 925 silver jewelry, and bespoke gifts with fast delivery across Egypt.');
   const [keywords, setKeywords] = useState('هدايا, بوكسات هدايا, هدايا كابلز, هدايا تخرج, هدايا شخصية, فضة إيطالي, مصر, givora');
   const [ogImage, setOgImage] = useState('https://ik.imagekit.io/0dvd2f7nv/givora/og-cover.jpg');

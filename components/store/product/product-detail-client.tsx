@@ -14,12 +14,14 @@ import {
   Sparkles,
   ChevronLeft,
   ChevronRight,
-  Upload,
   ShieldCheck,
   Truck,
+  Palette,
+  Shapes,
+  Gem,
+  Info,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { useCartStore } from '@/lib/store/cart';
 import { useWishlistStore } from '@/lib/store/wishlist';
 import { cn, formatPrice, calculateDiscount, t } from '@/lib/utils';
@@ -86,7 +88,7 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
     return (
       <div className="max-w-7xl mx-auto px-4 py-28 flex flex-col items-center justify-center gap-3">
         <div className="w-8 h-8 border-2 border-black dark:border-white border-t-transparent animate-spin rounded-full" />
-        <p className="text-xs text-neutral-400">{isAr ? 'جاري تجهيز بيانات الهدية...' : 'Loading gift details...'}</p>
+        <p className="text-xs text-neutral-400">{isAr ? 'جاري تجهيز بيانات المنتج...' : 'Loading product details...'}</p>
       </div>
     );
   }
@@ -95,10 +97,10 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
     return (
       <div className="max-w-7xl mx-auto px-4 py-24 text-center">
         <h1 className="text-xl font-bold text-neutral-900 dark:text-white mb-3">
-          {locale === 'ar' ? 'الهدية المطلوبة غير متوفرة أو تم تعديل الرابط' : 'The requested gift was not found'}
+          {locale === 'ar' ? 'المنتج المطلوب غير متوفر أو تم تعديل الرابط' : 'The requested product was not found'}
         </h1>
         <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-6">
-          {locale === 'ar' ? 'تقدر تتصفح أحدث بوكسات وتشكيلات الهدايا في متجرنا' : 'Browse our active luxury collections'}
+          {locale === 'ar' ? 'يمكنك تصفح أحدث البوكسات وتشكيلات الهدايا في متجرنا' : 'Browse our active collections'}
         </p>
         <Link href={`/${locale}`}>
           <Button variant="outline">{locale === 'ar' ? 'العودة للرئيسية' : 'Back to Home'}</Button>
@@ -115,23 +117,14 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
   const [activeTab, setActiveTab] = useState<'details' | 'contents' | 'shipping'>('details');
   const [addedToCart, setAddedToCart] = useState(false);
 
-  // Customization states
-  const [customerText, setCustomerText] = useState('');
-  const [nameToEngrave, setNameToEngrave] = useState('');
-  const [engravingDate, setEngravingDate] = useState('');
-  const [selectedFont, setSelectedFont] = useState('ruqaa');
-  const [selectedPosition, setSelectedPosition] = useState('front');
-  const [specialInstructions, setSpecialInstructions] = useState('');
+  // Standard Product Variant choices
+  const initialColor = (product.colors && product.colors.length > 0) ? product.colors[0].name : '';
+  const initialShape = (product.shapes && product.shapes.length > 0) ? product.shapes[0].name : '';
+  const initialMaterial = (product.materials && product.materials.length > 0) ? product.materials[0].name : '';
 
-  // Standard Product Variant selection
-  const [selectedAttributes, setSelectedAttributes] = useState<Record<string, string>>({
-    size: 'm',
-    color: 'black',
-  });
-
-  // Customer Image Upload (ImageKit)
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadedImages, setUploadedImages] = useState<{ url: string; fileName: string }[]>([]);
+  const [selectedColor, setSelectedColor] = useState(initialColor);
+  const [selectedShape, setSelectedShape] = useState(initialShape);
+  const [selectedMaterial, setSelectedMaterial] = useState(initialMaterial);
 
   const name = t(product.name, locale);
   const description = t(product.description, locale);
@@ -146,59 +139,27 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
 
   const activeImageSrc = imagesList[currentImageIndex] || imagesList[0] || '';
 
-  // Calculate extra customization fee if configured
-  const customizationFee =
-    product.type === 'printed'
-      ? product.printedCustomization?.customizationFee || 0
-      : product.type === 'engraved'
-      ? product.engravedCustomization?.customizationFee || 0
-      : 0;
+  const isPrintable = !!(product.isPrintable || product.type === 'printed' || (product as any).printedConfig);
+  const maxPhotosAllowed = product.maxPhotos || (product as any).maxPhotos || 1;
+  const isEngravable = !!(product.isEngravable || product.type === 'engraved' || (product as any).engravedConfig);
 
-  const unitPrice = basePriceToUse + customizationFee;
+  const unitPrice = basePriceToUse;
   const totalPrice = unitPrice * quantity;
 
-  // Handle image upload to ImageKit via proxy route
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-
-    setIsUploading(true);
-    try {
-      const file = files[0];
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('folder', '/givora/customizations');
-      formData.append('fileName', `order-${Date.now()}-${file.name}`);
-
-      const res = await fetch('/api/imagekit/upload', {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        setUploadedImages([...uploadedImages, { url: data.url, fileName: file.name }]);
-      } else {
-        const fallbackUrl = URL.createObjectURL(file);
-        setUploadedImages([...uploadedImages, { url: fallbackUrl, fileName: file.name }]);
-      }
-    } catch (err) {
-      console.warn('Upload error:', err);
-    } finally {
-      setIsUploading(false);
-    }
-  };
-
   const handleAddToCart = () => {
+    const selectedAttributes: Record<string, string> = {};
+    if (selectedColor) selectedAttributes[isAr ? 'اللون' : 'Color'] = selectedColor;
+    if (selectedShape) selectedAttributes[isAr ? 'الشكل' : 'Shape'] = selectedShape;
+    if (selectedMaterial) selectedAttributes[isAr ? 'الخامة' : 'Material'] = selectedMaterial;
+
     const snapshot: OrderCustomizationSnapshot = {
       productType: product.type,
-      customerText: customerText || undefined,
-      nameToEngrave: nameToEngrave || undefined,
-      engravingDate: engravingDate || undefined,
-      fontStyle: selectedFont,
-      position: selectedPosition,
-      specialInstructions: specialInstructions || undefined,
-      uploadedImages: uploadedImages.map((img) => ({ url: img.url, fileName: img.fileName })),
+      isPrintable,
+      maxPhotos: isPrintable ? maxPhotosAllowed : undefined,
+      isEngravable,
+      selectedColor: selectedColor || undefined,
+      selectedShape: selectedShape || undefined,
+      selectedMaterial: selectedMaterial || undefined,
       selectedAttributes: Object.keys(selectedAttributes).length > 0 ? selectedAttributes : undefined,
     };
 
@@ -210,7 +171,7 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
       productImage: activeImageSrc || undefined,
       productType: product.type,
       unitPrice: basePriceToUse,
-      customizationPrice: customizationFee,
+      customizationPrice: 0,
       quantity: quantity,
       customizationSnapshot: snapshot,
     });
@@ -220,10 +181,12 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
   };
 
   const audienceLabels: Record<string, { ar: string; en: string }> = {
-    women: { ar: 'بوكس حريمي فاخر', en: "Women's Luxury Box" },
-    men: { ar: 'بوكس رجالي فاخر', en: "Men's Luxury Box" },
-    couples: { ar: 'بوكس كابلز رومانسي', en: 'Couples Gift Box' },
-    unisex: { ar: 'بوكس يناسب الجميع', en: 'Unisex Gift Box' },
+    women: { ar: 'بوكس حريمي', en: "Women's Box" },
+    men: { ar: 'بوكس رجالي', en: "Men's Box" },
+    couples: { ar: 'بوكس كابلز', en: 'Couples Box' },
+    unisex: { ar: 'بوكس هدايا', en: 'Gift Box' },
+    kids: { ar: 'بوكس أطفال', en: 'Kids Box' },
+    corporate: { ar: 'بوكس شركات', en: 'Corporate Box' },
   };
 
   return (
@@ -250,8 +213,8 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
                 )}
                 <span className="text-xs uppercase tracking-widest text-neutral-400">
                   {product.type === 'gift_box' || product.type === 'gift-box'
-                    ? (isAr ? 'بوكس هدايا فاخر' : 'Luxury Gift Box')
-                    : (isAr ? 'هدية مميزة' : 'Signature Gift')}
+                    ? (isAr ? 'بوكس هدايا' : 'Gift Box')
+                    : (isAr ? 'منتج مميز' : 'Signature Product')}
                 </span>
               </div>
             )}
@@ -322,7 +285,7 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
             )}
           </div>
 
-          {/* Product Title & Subtitle — Balanced, Elegant Sizing */}
+          {/* Product Title & Subtitle */}
           <div className="space-y-2">
             <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-neutral-950 dark:text-white leading-snug tracking-tight">
               {name}
@@ -345,125 +308,109 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
               </span>
             )}
             <span className="text-xs text-neutral-500 dark:text-neutral-400 ms-auto">
-              {isAr ? 'شامل التغليف الفاخر والضريبة' : 'Includes luxury packaging & VAT'}
+              {isAr ? 'شامل التغليف الأنيق والضريبة' : 'Includes packaging & VAT'}
             </span>
           </div>
 
-          {/* CUSTOMIZATION WORKFLOW 1: PRINTED PRODUCT */}
-          {(product.type === 'printed' || product.printedCustomization) && (
-            <div className="p-4 sm:p-5 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#151515] space-y-4">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-neutral-900 dark:text-white">
-                <Printer className="h-4 w-4" />
-                <span>{isAr ? 'بيانات الطباعة المخصصة' : 'Custom Print Information'}</span>
+          {/* CUSTOMIZATION INFORMATIVE BANNER (No in-page uploads or text fields) */}
+          {(isPrintable || isEngravable) && (
+            <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#151515] space-y-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-neutral-900 dark:text-white">
+                <Info className="h-4 w-4" />
+                <span>{isAr ? 'منتج مخصص حسب طلبك' : 'Customized Product'}</span>
               </div>
-
-              <Input
-                label={isAr ? 'الاسم أو النص المطلوب طباعته' : 'Custom Text / Name'}
-                placeholder={isAr ? 'اكتب الاسم أو الجملة المطلوبة...' : 'Enter your custom inscription...'}
-                value={customerText}
-                onChange={(e) => setCustomerText(e.target.value)}
-                maxLength={40}
-                required
-              />
-
-              {/* Image Upload for Print */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">
-                  {isAr ? 'ارفع صورتك أو تصميمك الخاص (JPG, PNG, WEBP)' : 'Upload your photo or artwork'}
-                </label>
-                <div className="border border-dashed border-neutral-300 dark:border-neutral-700 rounded-sm p-4 text-center bg-white dark:bg-[#1A1A1A]">
-                  <input
-                    type="file"
-                    id="print-upload"
-                    accept="image/png, image/jpeg, image/webp"
-                    className="hidden"
-                    onChange={handleFileUpload}
-                  />
-                  <label htmlFor="print-upload" className="cursor-pointer flex flex-col items-center gap-2">
-                    <Upload className="h-5 w-5 text-neutral-400" />
-                    <span className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                      {isUploading
-                        ? (isAr ? 'جاري رفع الصورة...' : 'Uploading to ImageKit...')
-                        : (isAr ? 'اضغط لاختيار صورة من جهازك' : 'Click to choose image')}
-                    </span>
-                  </label>
-                </div>
-                {uploadedImages.length > 0 && (
-                  <div className="flex items-center gap-2 pt-1 text-xs text-neutral-800 dark:text-neutral-200">
-                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span>{isAr ? 'تم رفع الصورة وتأكيد ارتباطها بالطلب' : 'Image uploaded successfully'}</span>
-                  </div>
-                )}
-              </div>
+              <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                {isAr
+                  ? `سيُطلب منك إرفاق ${isPrintable ? `صور الطباعة (حتى ${maxPhotosAllowed} صور)` : ''} ${isPrintable && isEngravable ? 'و' : ''} ${isEngravable ? 'نص الحفر المطلوب' : ''} أثناء خطوة إتمام الطلب عند إدخال بيانات الشحن.`
+                  : `You will be asked to attach your ${isPrintable ? `photos (up to ${maxPhotosAllowed})` : ''} ${isPrintable && isEngravable ? 'and' : ''} ${isEngravable ? 'engraving text' : ''} during checkout.`}
+              </p>
             </div>
           )}
 
-          {/* CUSTOMIZATION WORKFLOW 2: ENGRAVED PRODUCT */}
-          {(product.type === 'engraved' || product.engravedCustomization) && (
-            <div className="p-4 sm:p-5 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#151515] space-y-4">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-neutral-900 dark:text-white">
-                <Sparkles className="h-4 w-4" />
-                <span>{isAr ? 'تخصيص الحفر بالليزر' : 'Laser Engraving Options'}</span>
-              </div>
-
-              <Input
-                label={isAr ? 'الاسم المطلوب حفره على القطعة' : 'Name to Engrave'}
-                placeholder={isAr ? 'مثال: نورا، أحمد، سارة...' : 'e.g. Sarah, Ahmed'}
-                value={nameToEngrave}
-                onChange={(e) => setNameToEngrave(e.target.value)}
-                required
-              />
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Input
-                  label={isAr ? 'تاريخ الذكرى السعيدة (اختياري)' : 'Date to Engrave (Optional)'}
-                  type="date"
-                  value={engravingDate}
-                  onChange={(e) => setEngravingDate(e.target.value)}
-                />
-                <div>
-                  <label className="text-xs font-semibold text-neutral-800 dark:text-neutral-200 block mb-1.5">
-                    {isAr ? 'نوع الخط المفضل' : 'Font Style'}
-                  </label>
-                  <select
-                    value={selectedFont}
-                    onChange={(e) => setSelectedFont(e.target.value)}
-                    className="w-full h-11 px-3 rounded-sm border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-[#1A1A1A] text-neutral-900 dark:text-neutral-100 text-xs font-medium"
+          {/* STANDARD PRODUCT VARIANTS: Colors */}
+          {product.hasColors && product.colors && product.colors.length > 0 && (
+            <div className="space-y-2.5">
+              <label className="text-xs font-bold text-neutral-900 dark:text-white flex items-center gap-2">
+                <Palette className="h-3.5 w-3.5" />
+                <span>{isAr ? 'اللون المفضل:' : 'Color:'}</span>
+                {selectedColor && <span className="font-normal text-neutral-500">{selectedColor}</span>}
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {product.colors.map((c, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setSelectedColor(c.name)}
+                    className={cn(
+                      'flex items-center gap-2 px-3 py-1.5 rounded-sm border text-xs font-bold transition-all',
+                      selectedColor === c.name
+                        ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 ring-1 ring-black dark:ring-white text-neutral-950 dark:text-white'
+                        : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300'
+                    )}
                   >
-                    <option value="ruqaa">{isAr ? 'خط رقعة عربي فخم' : 'Classic Ruqaa Arabic'}</option>
-                    <option value="diwani">{isAr ? 'خط ديواني ملوكي' : 'Royal Diwani Arabic'}</option>
-                    <option value="naskh">{isAr ? 'خط نسخ عصري' : 'Modern Naskh Arabic'}</option>
-                    <option value="script">English Modern Script</option>
-                  </select>
-                </div>
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border border-neutral-300 dark:border-neutral-600"
+                      style={{ backgroundColor: c.hex || '#000' }}
+                    />
+                    <span>{c.name}</span>
+                  </button>
+                ))}
               </div>
             </div>
           )}
 
-          {/* STANDARD PRODUCT ATTRIBUTES (Size & Color) */}
-          {product.type === 'standard' && (
-            <div className="space-y-4">
-              <div>
-                <label className="text-xs font-semibold text-neutral-800 dark:text-neutral-200 block mb-2">
-                  {isAr ? 'المقاس:' : 'Size:'}
-                </label>
-                <div className="flex gap-2">
-                  {['s', 'm', 'l'].map((sz) => (
-                    <button
-                      key={sz}
-                      type="button"
-                      onClick={() => setSelectedAttributes({ ...selectedAttributes, size: sz })}
-                      className={cn(
-                        'w-10 h-10 rounded-xs border text-xs font-bold uppercase transition-colors',
-                        selectedAttributes.size === sz
-                          ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white'
-                          : 'bg-white dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700 text-neutral-800 dark:text-neutral-200'
-                      )}
-                    >
-                      {sz}
-                    </button>
-                  ))}
-                </div>
+          {/* STANDARD PRODUCT VARIANTS: Shapes */}
+          {product.hasShapes && product.shapes && product.shapes.length > 0 && (
+            <div className="space-y-2.5">
+              <label className="text-xs font-bold text-neutral-900 dark:text-white flex items-center gap-2">
+                <Shapes className="h-3.5 w-3.5" />
+                <span>{isAr ? 'الشكل / الموديل:' : 'Shape / Style:'}</span>
+                {selectedShape && <span className="font-normal text-neutral-500">{selectedShape}</span>}
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {product.shapes.map((s, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setSelectedShape(s.name)}
+                    className={cn(
+                      'px-3.5 py-1.5 rounded-sm border text-xs font-bold transition-all',
+                      selectedShape === s.name
+                        ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 ring-1 ring-black dark:ring-white text-neutral-950 dark:text-white'
+                        : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300'
+                    )}
+                  >
+                    {s.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* STANDARD PRODUCT VARIANTS: Materials */}
+          {product.hasMaterials && product.materials && product.materials.length > 0 && (
+            <div className="space-y-2.5">
+              <label className="text-xs font-bold text-neutral-900 dark:text-white flex items-center gap-2">
+                <Gem className="h-3.5 w-3.5" />
+                <span>{isAr ? 'الخامة:' : 'Material:'}</span>
+                {selectedMaterial && <span className="font-normal text-neutral-500">{selectedMaterial}</span>}
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {product.materials.map((m, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setSelectedMaterial(m.name)}
+                    className={cn(
+                      'px-3.5 py-1.5 rounded-sm border text-xs font-bold transition-all',
+                      selectedMaterial === m.name
+                        ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 ring-1 ring-black dark:ring-white text-neutral-950 dark:text-white'
+                        : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300'
+                    )}
+                  >
+                    {m.name}
+                  </button>
+                ))}
               </div>
             </div>
           )}
@@ -504,8 +451,8 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
                 className="h-11 flex-1 font-semibold"
               >
                 {addedToCart
-                  ? (isAr ? 'تمت الإضافة للسلة ✓' : 'Added to Cart ✓')
-                  : (isAr ? `ضيف للسلة (${formatPrice(totalPrice, 'EGP', locale)})` : `Add to Cart (${formatPrice(totalPrice, 'EGP', locale)})`)}
+                  ? (isAr ? 'تمت الإضافة للسلة' : 'Added to Cart')
+                  : (isAr ? `أضف إلى السلة (${formatPrice(totalPrice, 'EGP', locale)})` : `Add to Cart (${formatPrice(totalPrice, 'EGP', locale)})`)}
               </Button>
 
               {/* Wishlist Icon */}
@@ -545,7 +492,7 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
                     : 'border-transparent text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200'
                 )}
               >
-                {isAr ? 'تفاصيل الهدية' : 'Details'}
+                {isAr ? 'تفاصيل المنتج' : 'Details'}
               </button>
               {(product.type === 'gift_box' || product.type === 'gift-box' || (product.boxContents && product.boxContents.length > 0)) && (
                 <button
@@ -558,37 +505,51 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
                       : 'border-transparent text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200'
                   )}
                 >
-                  {isAr ? 'محتويات البوكس المشمولة' : 'Included Contents'}
+                  {isAr ? 'محتويات البوكس' : 'Included Contents'}
                 </button>
               )}
             </div>
 
             {activeTab === 'details' && (
               <div className="text-xs sm:text-sm text-neutral-700 dark:text-neutral-300 leading-relaxed space-y-2">
-                <p>{description || (isAr ? 'هدية مميزة تم إعدادها وتغليفها بعناية فائقة لتليق بمناسبتك السعيدة.' : 'Crafted with premium materials and exquisite attention to detail.')}</p>
+                <p>{description || (isAr ? 'منتج مميز تم إعداده وتغليفه بعناية فائقة.' : 'Crafted with premium materials and exquisite attention to detail.')}</p>
               </div>
             )}
 
             {activeTab === 'contents' && (
               <div className="space-y-3">
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                  {isAr ? 'يحتوي هذا البوكس على المكونات التالية كاملة داخل علبة هدايا فاخرة:' : 'This box includes all the following curated items inside a luxury gift packaging:'}
+                  {isAr ? 'يحتوي هذا البوكس على المكونات التالية داخل علبة هدايا أنيقة:' : 'This box includes all the following items inside elegant gift packaging:'}
                 </p>
                 <div className="divide-y divide-neutral-100 dark:divide-neutral-800 border border-neutral-200 dark:border-neutral-800 rounded-sm">
-                  {[
-                    { name: isAr ? 'ورد طبيعي دائم (Eternal Rose)' : 'Eternal Preserved Rose', qty: 1 },
-                    { name: isAr ? 'سلسلة فضة إيطالي عيار 925' : '925 Italian Silver Necklace', qty: 1 },
-                    { name: isAr ? 'شوكولاتة بلجيكية فاخرة' : 'Belgian Chocolate Truffles', qty: 1 },
-                    { name: isAr ? 'كارت إهداء كلاسيكي بالرسالة المخصصة' : 'Wax-Sealed Custom Card', qty: 1 },
-                  ].map((item, idx) => (
-                    <div key={idx} className="p-3 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2">
-                        <span className="w-4 text-neutral-400">{idx + 1}.</span>
-                        <span className="font-semibold text-neutral-900 dark:text-white">{item.name}</span>
+                  {(product.boxContents && product.boxContents.length > 0) ? (
+                    product.boxContents.map((item, idx) => (
+                      <div key={item.id || idx} className="p-3 flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="w-4 text-neutral-400">{idx + 1}.</span>
+                          <span className="font-semibold text-neutral-900 dark:text-white">
+                            {typeof item.name === 'object' ? item.name[locale] || item.name.ar : item.name}
+                          </span>
+                        </div>
+                        <span className="text-neutral-500 dark:text-neutral-400">× {item.quantity}</span>
                       </div>
-                      <span className="text-neutral-500 dark:text-neutral-400">× {item.qty}</span>
-                    </div>
-                  ))}
+                    ))
+                  ) : (
+                    [
+                      { name: isAr ? 'ورد دائم (Eternal Rose)' : 'Eternal Preserved Rose', qty: 1 },
+                      { name: isAr ? 'سلسلة فضة عيار 925' : '925 Silver Necklace', qty: 1 },
+                      { name: isAr ? 'شوكولاتة مميزة' : 'Chocolate Truffles', qty: 1 },
+                      { name: isAr ? 'كارت إهداء بالرسالة المخصصة' : 'Custom Gift Card', qty: 1 },
+                    ].map((item, idx) => (
+                      <div key={idx} className="p-3 flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="w-4 text-neutral-400">{idx + 1}.</span>
+                          <span className="font-semibold text-neutral-900 dark:text-white">{item.name}</span>
+                        </div>
+                        <span className="text-neutral-500 dark:text-neutral-400">× {item.qty}</span>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
             )}
@@ -596,10 +557,10 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
         </div>
       </div>
 
-      {/* Google-Style Product Reviews Section */}
+      {/* Product Reviews Section */}
       <ProductReviews product={product} locale={locale} />
 
-      {/* Related Products Section ("ممكن يعجبك كمان") */}
+      {/* Related Products Section */}
       <RelatedProducts products={relatedProducts} locale={locale} />
     </div>
   );

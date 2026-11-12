@@ -120,7 +120,7 @@ export default function AdminLoginPage({ params }: { params: Promise<{ locale: s
           <GivoraLogo className="h-9 justify-center mb-4 tracking-[0.25em]" />
           <div className="inline-block px-3 py-1 rounded-full border border-[var(--border-color)] bg-[var(--bg-secondary)] mb-3">
             <span className="text-[10px] font-mono tracking-widest text-[var(--text-muted)] uppercase">
-              {isAr ? 'بوابة الإدارة المركزية الفاخرة' : 'EXECUTIVE MANAGEMENT PORTAL'}
+              {isAr ? 'بوابة الإدارة المركزية' : 'EXECUTIVE MANAGEMENT PORTAL'}
             </span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-main)]">

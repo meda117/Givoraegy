@@ -96,15 +96,15 @@ export function CategoryShowcases({ locale }: CategoryShowcasesProps) {
           <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 text-[11px] font-bold uppercase tracking-wider mb-2">
               <Gift className="h-3.5 w-3.5" />
-              <span>{isAr ? 'بوكس الهدايا المتكامل • فاخر ومتكامل' : 'Signature Gift Boxes • Complete Experience'}</span>
+              <span>{isAr ? 'بوكس الهدايا المتكامل • تصميم متكامل' : 'Signature Gift Boxes • Complete Experience'}</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-[var(--text-main)] tracking-tight">
-              {isAr ? 'بوكسات الهدايا الفاخرة' : 'Signature Luxury Gift Boxes'}
+              {isAr ? 'بوكسات الهدايا' : 'Signature Gift Boxes'}
             </h2>
             <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
               {isAr
-                ? 'تشكيلة متكاملة مع تغليف ملكي فاخر، شريط ستان، وكارت إهداء بكلماتك الخاصة'
-                : 'Curated gift boxes with signature ribbons, luxury packaging, and custom message cards'}
+                ? 'تشكيلة متكاملة مع تغليف أنيق، شريط ستان، وكارت إهداء بكلماتك الخاصة'
+                : 'Curated gift boxes with signature ribbons, elegant packaging, and custom message cards'}
             </p>
           </div>
 
@@ -165,7 +165,7 @@ export function CategoryShowcases({ locale }: CategoryShowcasesProps) {
               <div className="h-full min-h-[300px] rounded-sm border border-dashed border-[var(--border-color)] bg-[var(--card-bg)] flex flex-col items-center justify-center p-6 text-center">
                 <Package className="h-10 w-10 text-[var(--text-secondary)] mb-2 stroke-1" />
                 <p className="text-xs text-[var(--text-secondary)] font-medium">
-                  {isAr ? 'جاري تحديث تشكيلة البوكسات الفاخرة...' : 'Loading signature gift boxes...'}
+                  {isAr ? 'جاري تحديث تشكيلة البوكسات...' : 'Loading signature gift boxes...'}
                 </p>
               </div>
             )}

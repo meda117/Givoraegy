@@ -574,7 +574,7 @@ export default function AdminReviewsPage() {
                       ))}
                     </div>
                     <span className="text-xs font-bold text-[var(--text-main)]">{review.rating} / 5</span>
-                    <span className="text-xs text-[var(--text-secondary)] ms-2">📅 {review.date}</span>
+                    <span className="text-xs text-[var(--text-secondary)] ms-2">{review.date}</span>
                   </div>
 
                   {/* Review Text */}
@@ -597,7 +597,7 @@ export default function AdminReviewsPage() {
                       {review.showOnProductPage ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
                       <span>
                         {review.showOnProductPage
-                          ? isAr ? '✓ ظاهر في صفحة المنتج' : 'Live on Product Page'
+                          ? isAr ? 'ظاهر في صفحة المنتج' : 'Live on Product Page'
                           : isAr ? 'مخفي من صفحة المنتج' : 'Hidden from Product Page'}
                       </span>
                     </button>
@@ -615,7 +615,7 @@ export default function AdminReviewsPage() {
                       <Home className="h-3 w-3" />
                       <span>
                         {review.showOnHomepage
-                          ? isAr ? '✓ ظاهر في الرئيسية (آراء عملائنا)' : 'Live on Homepage'
+                          ? isAr ? 'ظاهر في الرئيسية (آراء عملائنا)' : 'Live on Homepage'
                           : isAr ? 'مخفي من الرئيسية' : 'Hidden from Homepage'}
                       </span>
                     </button>

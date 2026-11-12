@@ -97,11 +97,11 @@ export function CartPageClient({ locale }: CartPageClientProps) {
           className="text-2xl sm:text-3xl md:text-4xl font-light text-[var(--text-main)] mb-2"
           style={{ fontFamily: "'Cormorant Garamond', serif" }}
         >
-          {isAr ? 'سلة الهدايا الفاخرة' : 'Shopping Cart'}
+          {isAr ? 'سلة المشتريات' : 'Shopping Cart'}
         </h1>
         <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
           {isAr
-            ? `عندك ${items.length} ${items.length === 1 ? 'هدية مضافة' : 'هدايا مضافة'} في سلتك`
+            ? `عندك ${items.length} ${items.length === 1 ? 'منتج مضاف' : 'منتجات مضافة'} في سلتك`
             : `You have ${items.length} item${items.length > 1 ? 's' : ''} in your cart`}
         </p>
       </div>
@@ -113,7 +113,7 @@ export function CartPageClient({ locale }: CartPageClientProps) {
             <Truck className="h-4 w-4 text-[var(--text-main)] flex-shrink-0" />
             <span>
               {isFreeShipping
-                ? (isAr ? '🎉 مبروك! طلبك مؤهل للشحن المجاني الفاخر لكافة محافظات مصر' : '🎉 Congratulations! You unlocked Free Shipping across Egypt')
+                ? (isAr ? 'طلبك مؤهل للشحن المجاني لكافة محافظات مصر' : 'You unlocked Free Shipping across Egypt')
                 : (isAr
                     ? `أضف بقيمة ${formatPrice(freeShippingThreshold - subtotal, 'EGP', locale)} إضافية للحصول على شحن مجاني لكافة محافظات مصر!`
                     : `Add ${formatPrice(freeShippingThreshold - subtotal, 'EGP', locale)} more to get Free Shipping across Egypt!`)}
@@ -284,13 +284,13 @@ export function CartPageClient({ locale }: CartPageClientProps) {
                 onChange={(e) => { if (!e.target.checked) setGiftMessage(''); }}
                 className="accent-[var(--text-main)] rounded"
               />
-              <span>{isAr ? 'إضافة كارت إهداء مجاني مع الطلب' : 'Add complimentary luxury gift card'}</span>
+              <span>{isAr ? 'إضافة كارت إهداء مجاني مع الطلب' : 'Add complimentary gift card'}</span>
             </label>
 
             <textarea
               value={giftMessage}
               onChange={(e) => setGiftMessage(e.target.value)}
-              placeholder={isAr ? 'اكتب إهدائك هنا وهنطبعهولك على كارت هدايا فاخر مرفق داخل البوكس...' : 'Write your gift message here...'}
+              placeholder={isAr ? 'اكتب إهدائك هنا وسنقوم بطباعته على كارت أنيق مرفق داخل البوكس...' : 'Write your gift message here...'}
               className="w-full text-sm border border-[var(--border-color)] bg-[var(--bg-main)] text-[var(--text-main)] rounded-sm p-3 resize-none min-h-[80px] focus:outline-none focus:ring-1 focus:ring-[var(--text-main)] placeholder:text-[var(--text-secondary)]"
             />
 

@@ -202,6 +202,20 @@ export interface Product {
   attributes?: ProductAttribute[];
   variantCombinations?: ProductVariantCombination[];
   variants?: ProductVariant[]; // legacy support
+
+  // Standard Product Options (Colors, Shapes, Materials)
+  hasColors?: boolean;
+  colors?: { name: string; hex?: string }[];
+  hasShapes?: boolean;
+  shapes?: { name: string }[];
+  hasMaterials?: boolean;
+  materials?: { name: string }[];
+
+  // Customization Capabilities (Printable & Engravable)
+  isPrintable?: boolean;
+  maxPhotos?: number;
+  isEngravable?: boolean;
+  engravingCharLimit?: number;
   
   // Printed Product Customization Schema
   printedCustomization?: PrintedProductCustomization;
@@ -514,6 +528,14 @@ export interface Order {
 
 export interface OrderCustomizationSnapshot {
   productType?: ProductType;
+  // Capability flags:
+  isPrintable?: boolean;
+  maxPhotos?: number;
+  isEngravable?: boolean;
+  // Selected variants:
+  selectedColor?: string;
+  selectedShape?: string;
+  selectedMaterial?: string;
   // Customer text / engraving:
   customerText?: string;
   nameToEngrave?: string;

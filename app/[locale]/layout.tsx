@@ -13,10 +13,10 @@ type Props = {
 
 export const metadata: Metadata = {
   title: {
-    default: 'Givora | جيفورا — متجر الهدايا الفاخرة والمخصصة',
+    default: 'Givora | جيفورا — متجر الهدايا وتنسيق البوكسات',
     template: '%s | Givora',
   },
-  description: 'Givora — براند الهدايا الفاخرة والمخصصة في مصر. بوكسات هدايا راقية، هدايا تريندي ومخصصة بالاسم والحفر وتوصيل لجميع المحافظات.',
+  description: 'Givora — براند الهدايا المنسقة والمخصصة في مصر. بوكسات هدايا راقية، هدايا تريندي ومخصصة بالاسم والحفر وتوصيل لجميع المحافظات.',
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'),
   alternates: {
     languages: {

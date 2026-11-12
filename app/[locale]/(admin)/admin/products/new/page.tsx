@@ -6,14 +6,10 @@ import {
   ArrowRight,
   Gift,
   Package,
-  Printer,
-  Sparkles,
   Plus,
   Trash2,
   Check,
-  RefreshCw,
   Search,
-  ExternalLink,
   SlidersHorizontal,
   Star,
   CheckCircle2,
@@ -27,6 +23,12 @@ import {
   Image as ImageIcon,
   ChevronLeft,
   ChevronRight,
+  Palette,
+  Shapes,
+  Gem,
+  Printer,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import { collection, doc, setDoc, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
@@ -39,12 +41,8 @@ import { ImageKitUploader, UploadedMediaItem } from '@/components/admin/media/im
 import { formatPrice } from '@/lib/utils';
 import type {
   Locale,
-  ProductType,
   GiftBoxAudience,
   GiftBoxItem,
-  ProductAttribute,
-  PrintedProductCustomization,
-  EngravedProductCustomization,
 } from '@/types';
 
 interface RealCatalogOption {
@@ -67,8 +65,8 @@ export default function NewProductWorkflowPage() {
   // 0. التبويب النشط
   const [activeTab, setActiveTab] = useState<'basic' | 'media' | 'pricing' | 'customization' | 'seo'>('basic');
 
-  // 1. مسار ونوع المنتج
-  const [selectedType, setSelectedType] = useState<ProductType>('gift_box');
+  // 1. مسار ونوع المنتج: بوكس أو منتج عادي فقط
+  const [selectedType, setSelectedType] = useState<'gift_box' | 'standard'>('gift_box');
 
   // 2. المعلومات الأساسية (باللغة العربية فقط - والترجمة بالخلفية تلقائياً)
   const [nameAr, setNameAr] = useState('');
@@ -97,7 +95,7 @@ export default function NewProductWorkflowPage() {
     Array<{ url: string; fileId: string; name: string; fileType?: string; isCover?: boolean }>
   >([]);
 
-  // 6. مسار بوكسات الهدايا
+  // 6. مسار البوكسات
   const [targetAudience, setTargetAudience] = useState<GiftBoxAudience>('women');
   const [boxContents, setBoxContents] = useState<GiftBoxItem[]>([]);
   const [catalogOptions, setCatalogOptions] = useState<RealCatalogOption[]>([]);
@@ -106,45 +104,27 @@ export default function NewProductWorkflowPage() {
   const [extItemQty, setExtItemQty] = useState('1');
   const [extItemDesc, setExtItemDesc] = useState('');
 
-  // 7. مسار المنتجات المطبوعة
-  const [printedConfig, setPrintedConfig] = useState<PrintedProductCustomization>({
-    requiredCustomerText: true,
-    textLabel: { ar: 'النص المطلوب طباعته (اسم / عبارة / كود أغنية)', en: 'Custom Text or Name' },
-    textMaxLength: 45,
-    allowCustomerImage: true,
-    imageUploadPrompt: { ar: 'ارفع صورة شخصية أو تصميم عالي الدقة', en: 'Upload high-res photo' },
-    printPositions: [
-      { id: 'front', label: { ar: 'الجهة الأمامية', en: 'Front Side' }, priceModifier: 0 },
-      { id: 'both', label: { ar: 'الجهتان (الأمام والخلف)', en: 'Both Sides' }, priceModifier: 35 },
-    ],
-    specialInstructionsAllowed: true,
-    customizationFee: 0,
-  });
+  // 7. خيارات المنتج العادي: ألوان، أشكال، خامات
+  const [hasColors, setHasColors] = useState(false);
+  const [colors, setColors] = useState<{ name: string; hex?: string }[]>([]);
+  const [newColorName, setNewColorName] = useState('');
+  const [newColorHex, setNewColorHex] = useState('#000000');
 
-  // 8. مسار المنتجات المحفورة بالليزر
-  const [engravedConfig, setEngravedConfig] = useState<EngravedProductCustomization>({
-    requireNameToEngrave: true,
-    nameLabel: { ar: 'الاسم أو الكلمة المطلوب حفرها بالليزر', en: 'Name to Engrave' },
-    allowDate: true,
-    dateLabel: { ar: 'تاريخ الذكرى السعيدة (اختياري)', en: 'Anniversary Date' },
-    fontOptions: [
-      { id: 'ruqaa', label: { ar: 'خط رقعة كلاسيكي', en: 'Classic Ruqaa' } },
-      { id: 'diwani', label: { ar: 'خط ديواني فخم', en: 'Royal Diwani' } },
-      { id: 'naskh', label: { ar: 'خط نسخ عصري', en: 'Modern Naskh' } },
-      { id: 'script', label: { ar: 'English Modern Script', en: 'Modern Script' } },
-    ],
-    engravingPositions: [
-      { id: 'outside', label: { ar: 'من الخارج بشكل بارز', en: 'Exterior Face' }, priceModifier: 0 },
-      { id: 'inside', label: { ar: 'من الداخل (حفر سري وخاص)', en: 'Interior Secret' }, priceModifier: 25 },
-    ],
-    allowReferenceImage: true,
-    specialInstructionsAllowed: true,
-    customizationFee: 0,
-  });
+  const [hasShapes, setHasShapes] = useState(false);
+  const [shapes, setShapes] = useState<{ name: string }[]>([]);
+  const [newShapeName, setNewShapeName] = useState('');
 
-  // 9. مسار المتغيرات للمنتجات القياسية
-  const [attributes, setAttributes] = useState<ProductAttribute[]>([]);
-  const [newAttrName, setNewAttrName] = useState('');
+  const [hasMaterials, setHasMaterials] = useState(false);
+  const [materials, setMaterials] = useState<{ name: string }[]>([]);
+  const [newMaterialName, setNewMaterialName] = useState('');
+
+  // 8. إمكانية التخصيص للمنتج العادي: طباعة وحفر بالليزر
+  const [isPrintable, setIsPrintable] = useState(false);
+  const [maxPhotos, setMaxPhotos] = useState('1');
+
+  const [isEngravable, setIsEngravable] = useState(false);
+  const [engravingCharLimit, setEngravingCharLimit] = useState('40');
+  const [allowEngravingDate, setAllowEngravingDate] = useState(true);
 
   // حالات الحفظ والتقدم
   const [isSaving, setIsSaving] = useState(false);
@@ -154,7 +134,6 @@ export default function NewProductWorkflowPage() {
   useEffect(() => {
     async function loadInitialData() {
       try {
-        // Categories
         const catSnap = await getDocs(collection(db, COLLECTIONS.CATEGORIES));
         const cats: CategoryOption[] = catSnap.docs.map((d) => {
           const data = d.data();
@@ -163,7 +142,6 @@ export default function NewProductWorkflowPage() {
         });
         setCategoriesList(cats);
 
-        // Catalog products for box items
         const prodSnap = await getDocs(collection(db, COLLECTIONS.PRODUCTS));
         const prods: RealCatalogOption[] = prodSnap.docs.map((d) => {
           const data = d.data();
@@ -186,7 +164,7 @@ export default function NewProductWorkflowPage() {
 
   // توليد كود الصنف SKU تلقائياً
   const generateAutoSku = () => {
-    const prefix = selectedType === 'gift_box' ? 'GIV-BOX' : selectedType === 'printed' ? 'GIV-PRT' : selectedType === 'engraved' ? 'GIV-ENG' : 'GIV-STD';
+    const prefix = selectedType === 'gift_box' ? 'GIV-BOX' : 'GIV-STD';
     const rand = Math.floor(1000 + Math.random() * 9000);
     setSku(`${prefix}-${rand}`);
   };
@@ -270,19 +248,25 @@ export default function NewProductWorkflowPage() {
     setBoxContents([...boxContents, newItem]);
   };
 
-  // المتغيرات
-  const addAttribute = () => {
-    if (!newAttrName.trim()) return;
-    const newId = `attr-${Date.now()}`;
-    setAttributes([
-      ...attributes,
-      {
-        id: newId,
-        name: { ar: newAttrName.trim(), en: newAttrName.trim() },
-        values: [],
-      },
-    ]);
-    setNewAttrName('');
+  // إدارة الألوان
+  const addColorItem = () => {
+    if (!newColorName.trim()) return;
+    setColors([...colors, { name: newColorName.trim(), hex: newColorHex }]);
+    setNewColorName('');
+  };
+
+  // إدارة الأشكال
+  const addShapeItem = () => {
+    if (!newShapeName.trim()) return;
+    setShapes([...shapes, { name: newShapeName.trim() }]);
+    setNewShapeName('');
+  };
+
+  // إدارة الخامات
+  const addMaterialItem = () => {
+    if (!newMaterialName.trim()) return;
+    setMaterials([...materials, { name: newMaterialName.trim() }]);
+    setNewMaterialName('');
   };
 
   // الحسابات المالية اللحظية
@@ -294,20 +278,19 @@ export default function NewProductWorkflowPage() {
   const profitMargin = finalPrice > 0 && numCost > 0 ? Math.round((profitAmount / finalPrice) * 100) : 0;
   const discountPct = numDiscount > 0 && numDiscount < numBase ? Math.round(((numBase - numDiscount) / numBase) * 100) : 0;
 
-  // حفظ المنتج في Firebase مع الترجمة التلقائية التامة في الخلفية
+  // حفظ المنتج في Firebase
   const handleSaveProduct = async (statusToSet: 'published' | 'draft') => {
     if (!nameAr.trim()) {
       alert('يرجى كتابة اسم المنتج بالعربية');
       return;
     }
     if (!basePrice.trim()) {
-      alert('يرجى تحديد سعر البيع الأصلي');
+      alert('يرجى تحديد سعر البيع');
       return;
     }
 
     setIsSaving(true);
     try {
-      // الترجمة الآلية في الخلفية دون أي تدخل من المستخدم
       const [nameEn, shortDescEn, fullDescEn] = await Promise.all([
         translateToEnglish(nameAr),
         translateToEnglish(shortDescAr || nameAr),
@@ -321,7 +304,7 @@ export default function NewProductWorkflowPage() {
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/(^-|-$)/g, '') || `item-${Date.now().toString().slice(-4)}`;
 
-      const finalSku = sku.trim() || `GIV-${selectedType.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`;
+      const finalSku = sku.trim() || `GIV-${selectedType === 'gift_box' ? 'BOX' : 'STD'}-${Date.now().toString().slice(-4)}`;
 
       const badges: string[] = [];
       if (isBestSeller) badges.push('best_seller');
@@ -346,7 +329,7 @@ export default function NewProductWorkflowPage() {
         isFeatured: isFeaturedHome,
         badges,
         productType: selectedType,
-        type: selectedType === 'gift_box' ? 'gift-box' : 'physical',
+        type: selectedType,
         mainCategory: selectedType === 'gift_box' ? 'gift-boxes' : mainCategory,
         categoryId: selectedCategoryId || null,
         images: uploadedMedia.map((m) => ({
@@ -362,12 +345,24 @@ export default function NewProductWorkflowPage() {
       if (selectedType === 'gift_box') {
         productPayload.targetAudience = targetAudience;
         productPayload.boxContents = boxContents;
-      } else if (selectedType === 'printed') {
-        productPayload.printedConfig = printedConfig;
-      } else if (selectedType === 'engraved') {
-        productPayload.engravedConfig = engravedConfig;
-      } else if (selectedType === 'standard') {
-        productPayload.attributes = attributes;
+      } else {
+        // Standard Product Options
+        productPayload.hasColors = hasColors;
+        productPayload.colors = hasColors ? colors : [];
+
+        productPayload.hasShapes = hasShapes;
+        productPayload.shapes = hasShapes ? shapes : [];
+
+        productPayload.hasMaterials = hasMaterials;
+        productPayload.materials = hasMaterials ? materials : [];
+
+        // Customization capabilities
+        productPayload.isPrintable = isPrintable;
+        productPayload.maxPhotos = isPrintable ? Math.max(1, parseInt(maxPhotos) || 1) : 0;
+
+        productPayload.isEngravable = isEngravable;
+        productPayload.engravingCharLimit = isEngravable ? Math.max(10, parseInt(engravingCharLimit) || 40) : 0;
+        productPayload.allowDate = isEngravable ? allowEngravingDate : false;
       }
 
       await setDoc(doc(db, COLLECTIONS.PRODUCTS, newId), productPayload);
@@ -393,7 +388,7 @@ export default function NewProductWorkflowPage() {
             <span className="text-[var(--text-main)] font-bold">إضافة منتج</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-[var(--text-main)]">
-            إضافة منتج وتجربة هدية جديدة
+            إضافة منتج جديد
           </h1>
         </div>
 
@@ -432,10 +427,10 @@ export default function NewProductWorkflowPage() {
             </div>
             <div>
               <h3 className="text-base font-bold text-emerald-950 dark:text-emerald-100">
-                تم حفظ وترجمة ونشر المنتج بنجاح في كتالوج جيفورا!
+                تم حفظ وترجمة ونشر المنتج بنجاح في كتالوج جيفورا
               </h3>
               <p className="text-xs text-emerald-800 dark:text-emerald-300">
-                تم توليد المعرف الرقمي، وترجمة النصوص تلقائياً للإنجليزية، والبيانات جاهزة للعرض الفوري في المتجر.
+                تم توليد المعرف الرقمي وترجمة النصوص تلقائياً للإنجليزية والبيانات جاهزة للعرض الفوري في المتجر.
               </p>
             </div>
           </div>
@@ -456,6 +451,10 @@ export default function NewProductWorkflowPage() {
                 setBasePrice('');
                 setDiscountedPrice('');
                 setUploadedMedia([]);
+                setBoxContents([]);
+                setColors([]);
+                setShapes([]);
+                setMaterials([]);
               }}
             >
               إضافة منتج آخر
@@ -467,10 +466,10 @@ export default function NewProductWorkflowPage() {
       {/* 5-Tabs Navigation Bar */}
       <div className="flex border-b border-[var(--border-color)] overflow-x-auto gap-2 bg-[var(--card-bg)] p-2 rounded-md shadow-xs">
         {[
-          { id: 'basic', label: '1. المعلومات الأساسية والتصنيف', icon: Package },
+          { id: 'basic', label: '1. المعلومات الأساسية والنوع', icon: Package },
           { id: 'media', label: '2. الصور والوسائط', icon: ImageIcon },
           { id: 'pricing', label: '3. الأسعار والمخزون', icon: DollarSign },
-          { id: 'customization', label: '4. التخصيص والخيارات', icon: Sparkles },
+          { id: 'customization', label: '4. التخصيص والخيارات', icon: SlidersHorizontal },
           { id: 'seo', label: '5. النشر والـ SEO والترجمة', icon: Eye },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -496,42 +495,30 @@ export default function NewProductWorkflowPage() {
       {/* TAB 1: BASIC INFO & TYPE & CATEGORY */}
       {activeTab === 'basic' && (
         <div className="space-y-6 animate-in fade-in">
-          {/* Step 1: Type Selection */}
+          {/* Step 1: Type Selection - Exactly Two Types */}
           <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-4 shadow-xs">
             <div className="flex items-center justify-between">
               <span className="text-xs font-black uppercase tracking-wider text-[var(--text-secondary)]">
-                نوع الهدية ومسار التخصيص
+                نوع المنتج
               </span>
               <span className="text-xs text-[var(--text-secondary)] font-medium">
-                يحدد نوع المنتج الخيارات التي يراها العميل عند الطلب
+                اختر نوع المنتج: بوكس أو منتج عادي
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {[
                 {
-                  type: 'gift_box' as ProductType,
+                  type: 'gift_box' as const,
                   icon: Gift,
-                  title: 'بوكس هدايا فاخر',
-                  desc: 'مجموعة مجمعة من الهدايا (ورد، شوكولاتة، إكسسوار) مع كارت وتغليف فاخر.',
+                  title: 'بوكس',
+                  desc: 'مجموعة مجمعة من الهدايا (ورد، شوكولاتة، إكسسوار) مع كارت إهداء وتغليف أنيق.',
                 },
                 {
-                  type: 'standard' as ProductType,
+                  type: 'standard' as const,
                   icon: Package,
-                  title: 'منتج قياسي بمتغيرات',
-                  desc: 'منتج جاهز بمقاسات أو ألوان متعددة (سلاسل، مجوهرات، حقائب، ساعات).',
-                },
-                {
-                  type: 'printed' as ProductType,
-                  icon: Printer,
-                  title: 'هدية مطبوعة مخصصة',
-                  desc: 'طباعة صورة شخصية للعميل، كود أغنية، تابلوه إكريليك، أو كتابة خاصة.',
-                },
-                {
-                  type: 'engraved' as ProductType,
-                  icon: Sparkles,
-                  title: 'هدية محفورة بالليزر',
-                  desc: 'حفر أسماء أو تواريخ أو كلمات محفورة بالليزر بدقة على المعادن والجلد.',
+                  title: 'منتج عادي',
+                  desc: 'منتج فردي يتيح لك تحديد الألوان، الأشكال، الخامات، وإمكانية الطباعة أو الحفر بالليزر.',
                 },
               ].map((item) => {
                 const Icon = item.icon;
@@ -540,16 +527,19 @@ export default function NewProductWorkflowPage() {
                   <button
                     key={item.type}
                     type="button"
-                    onClick={() => setSelectedType(item.type)}
-                    className={`p-4 rounded-md border text-start cursor-pointer transition-all ${
+                    onClick={() => {
+                      setSelectedType(item.type);
+                      setMainCategory(item.type === 'gift_box' ? 'gift-boxes' : 'trending-gifts');
+                    }}
+                    className={`p-5 rounded-md border text-start cursor-pointer transition-all ${
                       isSelected
-                        ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 ring-1 ring-black dark:ring-white shadow-xs'
-                        : 'border-[var(--border-color)] bg-[var(--card-bg)] hover:border-black/30 dark:hover:border-white/30'
+                        ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 ring-2 ring-black dark:ring-white shadow-xs'
+                        : 'border-[var(--border-color)] bg-[var(--card-bg)] hover:border-black/40 dark:hover:border-white/40'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <div
-                        className={`w-9 h-9 rounded-sm flex items-center justify-center ${
+                        className={`w-10 h-10 rounded-sm flex items-center justify-center ${
                           isSelected
                             ? 'bg-black text-white dark:bg-white dark:text-black'
                             : 'bg-neutral-100 dark:bg-neutral-800 text-[var(--text-main)]'
@@ -557,11 +547,16 @@ export default function NewProductWorkflowPage() {
                       >
                         <Icon className="h-5 w-5" />
                       </div>
-                      {isSelected && <Check className="h-4 w-4 text-black dark:text-white" />}
+                      {isSelected && (
+                        <span className="flex items-center gap-1 text-xs font-bold text-black dark:text-white">
+                          <Check className="h-4 w-4" />
+                          <span>تم الاختيار</span>
+                        </span>
+                      )}
                     </div>
                     <div className="mt-3">
-                      <h3 className="text-sm font-black text-[var(--text-main)]">{item.title}</h3>
-                      <p className="text-xs text-[var(--text-secondary)] mt-1 leading-snug">{item.desc}</p>
+                      <h3 className="text-base font-black text-[var(--text-main)]">{item.title}</h3>
+                      <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">{item.desc}</p>
                     </div>
                   </button>
                 );
@@ -576,14 +571,14 @@ export default function NewProductWorkflowPage() {
                 المعلومات الأساسية للمنتج (بالعربية فقط)
               </h2>
               <span className="text-xs text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-full border border-emerald-200 dark:border-emerald-800">
-                ✨ الترجمة للإنجليزية تتم تلقائياً في الخلفية
+                الترجمة للإنجليزية تتم تلقائياً في الخلفية
               </span>
             </div>
 
             <div className="space-y-4">
               <Input
-                label="اسم الهدية / المنتج *"
-                placeholder="مثال: بوكس الورد وسلسلة الفضة الملكي عيار 925"
+                label="اسم المنتج *"
+                placeholder="مثال: بوكس الورد وسلسلة الفضة عيار 925"
                 value={nameAr}
                 onChange={(e) => setNameAr(e.target.value)}
                 required
@@ -591,15 +586,15 @@ export default function NewProductWorkflowPage() {
 
               <Textarea
                 label="الوصف التسويقي السريع (يظهر أسفل الاسم في صفحة المنتج والكروت)"
-                placeholder="سطرين يوضحوا فكرة الهدية وسحر تقديمها لمن تحب..."
+                placeholder="سطرين يوضحوا فكرة المنتج وتفاصيل تقديمه..."
                 value={shortDescAr}
                 onChange={(e) => setShortDescAr(e.target.value)}
                 rows={2}
               />
 
               <Textarea
-                label="الوصف التفصيلي والقصة (محتويات العلبة، الخامات، المقاسات، والتغليف)"
-                placeholder="اكتب كل تفاصيل ومميزات الهدية بالتفصيل: نوع المعدن، التغليف الفاخر، الشوكولاتة البلجيكية، طريقة التوصيل..."
+                label="الوصف التفصيلي (المحتويات، الخامات، المقاسات، والتغليف)"
+                placeholder="اكتب كل تفاصيل ومميزات المنتج بالتفصيل: نوع المعدن، التغليف الأنيق، طريقة التوصيل..."
                 value={fullDescAr}
                 onChange={(e) => setFullDescAr(e.target.value)}
                 rows={4}
@@ -674,7 +669,7 @@ export default function NewProductWorkflowPage() {
                   معرض الصور والوسائط (ImageKit)
                 </h2>
                 <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  ارفع صور وفيديوهات حقيقية للهدية بجودة فائقة
+                  ارفع صور المنتج بجودة عالية
                 </p>
               </div>
               <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-[var(--bg-secondary)]">
@@ -707,14 +702,12 @@ export default function NewProductWorkflowPage() {
                       className="object-cover"
                     />
 
-                    {/* Cover Badge */}
                     {media.isCover && (
                       <span className="absolute top-2 start-2 bg-black text-white dark:bg-white dark:text-black text-[10px] font-black px-2 py-0.5 rounded-xs shadow-md">
                         صورة الغلاف
                       </span>
                     )}
 
-                    {/* Overlay Action Buttons */}
                     <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 p-2">
                       {!media.isCover && (
                         <button
@@ -740,7 +733,6 @@ export default function NewProductWorkflowPage() {
             )}
           </div>
 
-          {/* Tab 2 Navigation */}
           <div className="flex items-center justify-between pt-4">
             <Button
               type="button"
@@ -767,42 +759,40 @@ export default function NewProductWorkflowPage() {
           <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-5 shadow-xs">
             <div className="border-b border-[var(--border-color)] pb-3">
               <h2 className="text-base font-black text-[var(--text-main)]">
-                التسعير والربحية والمخزون
+                التسعير وحساب الأرباح والمخزون
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                تحديد سعر البيع وسعر الخصم وتكلفة الإنتاج
+                حدد سعر البيع وسعر التكلفة لتتبع هوامش الربحية
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <Input
-                label="سعر البيع الأصلي (ج.م) *"
+                label="سعر البيع الأصلي (جنيه) *"
                 type="number"
-                placeholder="650"
+                placeholder="250"
                 value={basePrice}
                 onChange={(e) => setBasePrice(e.target.value)}
                 required
               />
 
               <Input
-                label="سعر الخصم / العرض (اختياري)"
+                label="سعر العرض / التخفيض (اختياري)"
                 type="number"
-                placeholder="550"
+                placeholder="199"
                 value={discountedPrice}
                 onChange={(e) => setDiscountedPrice(e.target.value)}
-                hint={discountPct > 0 ? `نسبة الخصم المحسوبة: ${discountPct}%` : undefined}
               />
 
               <Input
-                label="تكلفة المنتج عليك (لحساب الربح)"
+                label="سعر التكلفة الداخلي (لحساب الأرباح)"
                 type="number"
-                placeholder="320"
+                placeholder="120"
                 value={costPrice}
                 onChange={(e) => setCostPrice(e.target.value)}
               />
             </div>
 
-            {/* Profit Calculation Highlight Banner */}
             {numBase > 0 && numCost > 0 && (
               <div className="p-4 rounded-md bg-[var(--bg-secondary)] border border-[var(--border-color)] flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2">
@@ -828,7 +818,7 @@ export default function NewProductWorkflowPage() {
                 <div className="flex gap-2">
                   <input
                     className="w-full h-11 rounded-sm border border-[var(--border-color)] bg-[var(--bg-main)] px-3 text-xs font-mono font-bold"
-                    placeholder="GIV-BOX-101"
+                    placeholder="GIV-STD-101"
                     value={sku}
                     onChange={(e) => setSku(e.target.value)}
                   />
@@ -862,7 +852,6 @@ export default function NewProductWorkflowPage() {
             </div>
           </div>
 
-          {/* Tab 3 Navigation */}
           <div className="flex items-center justify-between pt-4">
             <Button
               type="button"
@@ -886,11 +875,12 @@ export default function NewProductWorkflowPage() {
       {/* TAB 4: CUSTOMIZATION & SPECIALIZED OPTIONS */}
       {activeTab === 'customization' && (
         <div className="space-y-6 animate-in fade-in">
+          {/* ================= IF GIFT BOX ================= */}
           {selectedType === 'gift_box' && (
             <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-5 shadow-xs">
               <div className="border-b border-[var(--border-color)] pb-3">
                 <h2 className="text-base font-black text-[var(--text-main)]">
-                  محتويات بوكس الهدية وتحديد الفئة المستهدفة
+                  محتويات البوكس وتحديد الفئة المستهدفة
                 </h2>
                 <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                   حدد ما يحتويه هذا البوكس ومن تناسبه هذه الهدية
@@ -904,7 +894,7 @@ export default function NewProductWorkflowPage() {
                 <div className="flex flex-wrap gap-2">
                   {[
                     { id: 'women' as GiftBoxAudience, label: 'هدايا نسائية / للبنات' },
-                    { id: 'men' as GiftBoxAudience, label: 'هدايا رجالية فاخرة' },
+                    { id: 'men' as GiftBoxAudience, label: 'هدايا رجالية' },
                     { id: 'couples' as GiftBoxAudience, label: 'هدايا كابلز وخطوبة' },
                     { id: 'kids' as GiftBoxAudience, label: 'هدايا مواليد وأطفال' },
                     { id: 'corporate' as GiftBoxAudience, label: 'هدايا شركات وموظفين' },
@@ -928,7 +918,7 @@ export default function NewProductWorkflowPage() {
               {/* Box Items List */}
               <div className="space-y-3 pt-3 border-t border-[var(--border-color)]">
                 <label className="text-xs font-bold text-[var(--text-main)] block">
-                  عناصر ومكونات البوكس المجمعة ({boxContents.length})
+                  مكونات وعناصر البوكس ({boxContents.length})
                 </label>
 
                 {boxContents.length > 0 ? (
@@ -973,7 +963,7 @@ export default function NewProductWorkflowPage() {
                 {/* Add Manual Item Input */}
                 <div className="p-4 rounded-sm border border-dashed border-[var(--border-color)] space-y-3 bg-[var(--bg-main)]">
                   <span className="text-xs font-bold text-[var(--text-main)] block">
-                    + إضافة مكون يدوي للبوكس (مثل: شوكولاتة بلجيكية، كارت إهداء، إضاءة ليد)
+                    + إضافة مكون يدوي للبوكس (مثل: شوكولاتة، كارت إهداء، إضاءة ليد)
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                     <Input
@@ -1019,130 +1009,299 @@ export default function NewProductWorkflowPage() {
             </div>
           )}
 
-          {selectedType === 'printed' && (
-            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-4 shadow-xs">
-              <div className="border-b border-[var(--border-color)] pb-3">
-                <h2 className="text-base font-black text-[var(--text-main)]">
-                  خيارات الطباعة المخصصة
-                </h2>
-                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  تحكم فيما يطلبه النظام من العميل قبل إضافة الهدية للسلة
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <label className="flex items-center gap-3 p-3 rounded-sm border border-[var(--border-color)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={printedConfig.allowCustomerImage}
-                    onChange={(e) => setPrintedConfig({ ...printedConfig, allowCustomerImage: e.target.checked })}
-                    className="h-4 w-4 accent-black"
-                  />
-                  <div>
-                    <p className="text-xs font-bold text-[var(--text-main)]">السماح برفع صورة شخصية</p>
-                    <p className="text-[11px] text-[var(--text-secondary)]">يطلب من العميل إرفاق صورة عالية الدقة للطباعة</p>
-                  </div>
-                </label>
-
-                <label className="flex items-center gap-3 p-3 rounded-sm border border-[var(--border-color)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={printedConfig.requiredCustomerText}
-                    onChange={(e) => setPrintedConfig({ ...printedConfig, requiredCustomerText: e.target.checked })}
-                    className="h-4 w-4 accent-black"
-                  />
-                  <div>
-                    <p className="text-xs font-bold text-[var(--text-main)]">طلب نص أو إهداء كتابي</p>
-                    <p className="text-[11px] text-[var(--text-secondary)]">إدخال اسم أو كود أغنية Spotify أو عبارة حب</p>
-                  </div>
-                </label>
-              </div>
-            </div>
-          )}
-
-          {selectedType === 'engraved' && (
-            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-4 shadow-xs">
-              <div className="border-b border-[var(--border-color)] pb-3">
-                <h2 className="text-base font-black text-[var(--text-main)]">
-                  خيارات الحفر بالليزر
-                </h2>
-                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  تحديد إعدادات حفر الأسماء والتواريخ على المجوهرات والمنتجات
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <label className="flex items-center gap-3 p-3 rounded-sm border border-[var(--border-color)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={engravedConfig.requireNameToEngrave}
-                    onChange={(e) => setEngravedConfig({ ...engravedConfig, requireNameToEngrave: e.target.checked })}
-                    className="h-4 w-4 accent-black"
-                  />
-                  <div>
-                    <p className="text-xs font-bold text-[var(--text-main)]">طلب اسم للحفر بالليزر</p>
-                    <p className="text-[11px] text-[var(--text-secondary)]">يحدد العميل الاسم المطلوب نقشه على القطعة</p>
-                  </div>
-                </label>
-
-                <label className="flex items-center gap-3 p-3 rounded-sm border border-[var(--border-color)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={engravedConfig.allowDate}
-                    onChange={(e) => setEngravedConfig({ ...engravedConfig, allowDate: e.target.checked })}
-                    className="h-4 w-4 accent-black"
-                  />
-                  <div>
-                    <p className="text-xs font-bold text-[var(--text-main)]">السماح بإضافة تاريخ ذكرى</p>
-                    <p className="text-[11px] text-[var(--text-secondary)]">تاريخ خطوبة أو زواج أو مناسبة خاصة</p>
-                  </div>
-                </label>
-              </div>
-            </div>
-          )}
-
+          {/* ================= IF STANDARD PRODUCT ================= */}
           {selectedType === 'standard' && (
-            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-4 shadow-xs">
-              <div className="border-b border-[var(--border-color)] pb-3">
-                <h2 className="text-base font-black text-[var(--text-main)]">
-                  متغيرات وخيارات المنتج (المقاسات والألوان)
-                </h2>
-                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  إضافة خصائص للمنتج ليختار منها المشتري
-                </p>
-              </div>
-
-              <div className="flex gap-2">
-                <Input
-                  placeholder="اسم الخاصية (مثال: المقاس، اللون، الخامة)"
-                  value={newAttrName}
-                  onChange={(e) => setNewAttrName(e.target.value)}
-                />
-                <Button type="button" onClick={addAttribute} size="md">
-                  إضافة خاصية
-                </Button>
-              </div>
-
-              {attributes.length > 0 && (
-                <div className="space-y-2 pt-2">
-                  {attributes.map((attr) => (
-                    <div key={attr.id} className="p-3 border border-[var(--border-color)] rounded-sm flex items-center justify-between">
-                      <span className="text-xs font-bold text-[var(--text-main)]">{attr.name.ar}</span>
-                      <button
-                        type="button"
-                        onClick={() => setAttributes(attributes.filter((a) => a.id !== attr.id))}
-                        className="text-red-500 hover:text-red-700"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  ))}
+            <div className="space-y-6">
+              {/* BLOCK 1: VARIANTS (Colors, Shapes, Materials) */}
+              <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-6 shadow-xs">
+                <div className="border-b border-[var(--border-color)] pb-3">
+                  <h2 className="text-base font-black text-[var(--text-main)]">
+                    خيارات ومتغيرات المنتج (ألوان، أشكال، خامات)
+                  </h2>
+                  <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                    حدد ما إذا كان للمنتج خيارات يختار منها العميل قبل الإضافة للسلة
+                  </p>
                 </div>
-              )}
+
+                {/* Option 1: Colors */}
+                <div className="p-4 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] space-y-4">
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hasColors}
+                      onChange={(e) => setHasColors(e.target.checked)}
+                      className="h-4 w-4 accent-black"
+                    />
+                    <div className="flex items-center gap-2">
+                      <Palette className="h-4 w-4 text-[var(--text-main)]" />
+                      <div>
+                        <p className="text-xs font-bold text-[var(--text-main)]">هل للمنتج ألوان متعددة؟</p>
+                        <p className="text-[11px] text-[var(--text-secondary)]">تفعيل خيارات الألوان ليختار العميل اللون المفضل</p>
+                      </div>
+                    </div>
+                  </label>
+
+                  {hasColors && (
+                    <div className="pt-3 border-t border-[var(--border-color)] space-y-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Input
+                          placeholder="اسم اللون (مثال: أسود، فضي، ذهبي، كحلي)"
+                          value={newColorName}
+                          onChange={(e) => setNewColorName(e.target.value)}
+                          className="flex-1 min-w-[200px]"
+                        />
+                        <div className="flex items-center gap-2">
+                          <label className="text-xs text-[var(--text-secondary)] font-medium">كود اللون:</label>
+                          <input
+                            type="color"
+                            value={newColorHex}
+                            onChange={(e) => setNewColorHex(e.target.value)}
+                            className="w-10 h-10 rounded-sm border border-[var(--border-color)] cursor-pointer"
+                          />
+                        </div>
+                        <Button type="button" onClick={addColorItem} size="md">
+                          + إضافة لون
+                        </Button>
+                      </div>
+
+                      {colors.length > 0 && (
+                        <div className="flex flex-wrap gap-2 pt-2">
+                          {colors.map((c, idx) => (
+                            <span
+                              key={idx}
+                              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-xs font-bold"
+                            >
+                              <span
+                                className="w-3.5 h-3.5 rounded-full border border-neutral-300"
+                                style={{ backgroundColor: c.hex || '#000' }}
+                              />
+                              <span>{c.name}</span>
+                              <button
+                                type="button"
+                                onClick={() => setColors(colors.filter((_, i) => i !== idx))}
+                                className="text-red-500 hover:text-red-700"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Option 2: Shapes */}
+                <div className="p-4 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] space-y-4">
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hasShapes}
+                      onChange={(e) => setHasShapes(e.target.checked)}
+                      className="h-4 w-4 accent-black"
+                    />
+                    <div className="flex items-center gap-2">
+                      <Shapes className="h-4 w-4 text-[var(--text-main)]" />
+                      <div>
+                        <p className="text-xs font-bold text-[var(--text-main)]">هل للمنتج أشكال أو موديلات متعددة؟</p>
+                        <p className="text-[11px] text-[var(--text-secondary)]">تفعيل خيارات الشكل (مثل: قلب، دائري، مستطيل، إنفينيتي)</p>
+                      </div>
+                    </div>
+                  </label>
+
+                  {hasShapes && (
+                    <div className="pt-3 border-t border-[var(--border-color)] space-y-3">
+                      <div className="flex items-center gap-2">
+                        <Input
+                          placeholder="اسم الشكل أو الموديل (مثال: قلب مفرغ، دائري كلاسيكي)"
+                          value={newShapeName}
+                          onChange={(e) => setNewShapeName(e.target.value)}
+                          className="flex-1"
+                        />
+                        <Button type="button" onClick={addShapeItem} size="md">
+                          + إضافة شكل
+                        </Button>
+                      </div>
+
+                      {shapes.length > 0 && (
+                        <div className="flex flex-wrap gap-2 pt-2">
+                          {shapes.map((s, idx) => (
+                            <span
+                              key={idx}
+                              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-xs font-bold"
+                            >
+                              <span>{s.name}</span>
+                              <button
+                                type="button"
+                                onClick={() => setShapes(shapes.filter((_, i) => i !== idx))}
+                                className="text-red-500 hover:text-red-700"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Option 3: Materials */}
+                <div className="p-4 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] space-y-4">
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hasMaterials}
+                      onChange={(e) => setHasMaterials(e.target.checked)}
+                      className="h-4 w-4 accent-black"
+                    />
+                    <div className="flex items-center gap-2">
+                      <Gem className="h-4 w-4 text-[var(--text-main)]" />
+                      <div>
+                        <p className="text-xs font-bold text-[var(--text-main)]">هل للمنتج خامات متعددة؟</p>
+                        <p className="text-[11px] text-[var(--text-secondary)]">تفعيل خيارات الخامة (مثل: فضة عيار 925، ستانلس، خشب طبيعي)</p>
+                      </div>
+                    </div>
+                  </label>
+
+                  {hasMaterials && (
+                    <div className="pt-3 border-t border-[var(--border-color)] space-y-3">
+                      <div className="flex items-center gap-2">
+                        <Input
+                          placeholder="اسم الخامة (مثال: فضة إيطالي 925، جلد طبيعي هاندميد)"
+                          value={newMaterialName}
+                          onChange={(e) => setNewMaterialName(e.target.value)}
+                          className="flex-1"
+                        />
+                        <Button type="button" onClick={addMaterialItem} size="md">
+                          + إضافة خامة
+                        </Button>
+                      </div>
+
+                      {materials.length > 0 && (
+                        <div className="flex flex-wrap gap-2 pt-2">
+                          {materials.map((m, idx) => (
+                            <span
+                              key={idx}
+                              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-xs font-bold"
+                            >
+                              <span>{m.name}</span>
+                              <button
+                                type="button"
+                                onClick={() => setMaterials(materials.filter((_, i) => i !== idx))}
+                                className="text-red-500 hover:text-red-700"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* BLOCK 2: CUSTOMIZATION CAPABILITIES (Printing & Engraving) */}
+              <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-6 shadow-xs">
+                <div className="border-b border-[var(--border-color)] pb-3">
+                  <h2 className="text-base font-black text-[var(--text-main)]">
+                    إمكانية الطباعة والحفر بالليزر
+                  </h2>
+                  <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                    العميل سيرسل الصور ونصوص الحفر في صفحة إتمام الطلب أثناء كتابة بياناته وليس في صفحة تفاصيل المنتج
+                  </p>
+                </div>
+
+                {/* Capability 1: Printable */}
+                <div className="p-4 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] space-y-4">
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isPrintable}
+                      onChange={(e) => setIsPrintable(e.target.checked)}
+                      className="h-4 w-4 accent-black"
+                    />
+                    <div className="flex items-center gap-2">
+                      <Printer className="h-4 w-4 text-[var(--text-main)]" />
+                      <div>
+                        <p className="text-xs font-bold text-[var(--text-main)]">هل المنتج قابل للطباعة؟</p>
+                        <p className="text-[11px] text-[var(--text-secondary)]">يتيح للعميل رفع صور لطباعتها على المنتج</p>
+                      </div>
+                    </div>
+                  </label>
+
+                  {isPrintable && (
+                    <div className="pt-3 border-t border-[var(--border-color)] space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <Input
+                          label="الحد الأقصى لعدد الصور المسموح برفعها *"
+                          type="number"
+                          min={1}
+                          max={10}
+                          placeholder="1"
+                          value={maxPhotos}
+                          onChange={(e) => setMaxPhotos(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div className="p-3 rounded-sm bg-neutral-100 dark:bg-neutral-800 text-xs text-[var(--text-secondary)]">
+                        ملاحظة: سيتم طلب رفع الصور ({maxPhotos || 1} صور) من العميل أثناء خطوة إتمام الطلب عند إدخال بيانات الشحن، ولن تظهر خانات رفع الصور في صفحة تفاصيل المنتج.
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Capability 2: Engravable */}
+                <div className="p-4 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] space-y-4">
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isEngravable}
+                      onChange={(e) => setIsEngravable(e.target.checked)}
+                      className="h-4 w-4 accent-black"
+                    />
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="h-4 w-4 text-[var(--text-main)]" />
+                      <div>
+                        <p className="text-xs font-bold text-[var(--text-main)]">هل المنتج قابل للحفر بالليزر؟</p>
+                        <p className="text-[11px] text-[var(--text-secondary)]">يتيح للعميل إرسال اسم أو تاريخ أو عبارة لحفرها على المنتج</p>
+                      </div>
+                    </div>
+                  </label>
+
+                  {isEngravable && (
+                    <div className="pt-3 border-t border-[var(--border-color)] space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <Input
+                          label="الحد الأقصى لعدد حروف النص المطلوب حفره"
+                          type="number"
+                          placeholder="40"
+                          value={engravingCharLimit}
+                          onChange={(e) => setEngravingCharLimit(e.target.value)}
+                        />
+                        <label className="flex items-center gap-2 pt-6 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={allowEngravingDate}
+                            onChange={(e) => setAllowEngravingDate(e.target.checked)}
+                            className="h-4 w-4 accent-black"
+                          />
+                          <span className="text-xs font-bold text-[var(--text-main)]">
+                            السماح بإضافة تاريخ ذكرى خاص
+                          </span>
+                        </label>
+                      </div>
+                      <div className="p-3 rounded-sm bg-neutral-100 dark:bg-neutral-800 text-xs text-[var(--text-secondary)]">
+                        ملاحظة: سيطلب من العميل إدخال نص الحفر أثناء خطوة إتمام الطلب عند إدخال بيانات الشحن، ولن تظهر في صفحة تفاصيل المنتج.
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
-          {/* Tab 4 Navigation */}
           <div className="flex items-center justify-between pt-4">
             <Button
               type="button"
@@ -1166,7 +1325,6 @@ export default function NewProductWorkflowPage() {
       {/* TAB 5: PUBLISHING, SEO & PREVIEW */}
       {activeTab === 'seo' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-in fade-in">
-          {/* Settings & SEO Details (7 cols) */}
           <div className="lg:col-span-7 space-y-6">
             {/* Status & Visibility */}
             <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-4 shadow-xs">
@@ -1221,7 +1379,7 @@ export default function NewProductWorkflowPage() {
                     onChange={(e) => setIsBestSeller(e.target.checked)}
                     className="h-4 w-4 accent-black"
                   />
-                  <span>وسم «الأكتر طلباً» (Best Seller)</span>
+                  <span>وسم «الأكثر طلباً» (Best Seller)</span>
                 </label>
                 <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
                   <input
@@ -1250,95 +1408,64 @@ export default function NewProductWorkflowPage() {
                 محركات البحث (SEO) والترجمة التلقائية
               </h3>
               <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                يتم إنشاء رابط SEO الصديق لمحركات البحث وترجمة جميع النصوص العربية للغة الإنجليزية فور الضغط على حفظ باستخدام خوادم الترجمة العصبية المتقدمة.
+                يتم توليد الروابط اللطيفة والوسوم الوصفية (Meta Title & Description) تلقائياً باللغتين العربية والإنجليزية بواسطة الذكاء الاصطناعي عند حفظ المنتج.
               </p>
-              <div className="p-3 bg-[var(--bg-secondary)] rounded-sm border border-[var(--border-color)] text-xs font-mono">
-                <span className="text-[var(--text-secondary)]">الرابط المتوقع: </span>
-                <span className="text-[var(--text-main)] font-bold">
-                  /products/{nameAr ? nameAr.trim().replace(/\s+/g, '-').slice(0, 30) : 'product-slug'}
-                </span>
-              </div>
-            </div>
-
-            {/* Tab 5 Navigation */}
-            <div className="flex items-center justify-between pt-4">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setActiveTab('customization')}
-              >
-                السابق
-              </Button>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  isLoading={isSaving}
-                  onClick={() => handleSaveProduct('draft')}
-                >
-                  حفظ كمسودة
-                </Button>
-                <Button
-                  type="button"
-                  variant="primary"
-                  isLoading={isSaving}
-                  onClick={() => handleSaveProduct('published')}
-                  className="font-bold px-6"
-                >
-                  حفظ ونشر المنتج
-                </Button>
-              </div>
             </div>
           </div>
 
-          {/* Right Column: Live Store Card Preview (5 cols) */}
-          <div className="lg:col-span-5 space-y-4">
-            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-4 shadow-xs sticky top-24">
+          {/* Live Mobile Card Preview (5 cols) */}
+          <div className="lg:col-span-5 sticky top-24">
+            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-5 space-y-4 shadow-xs">
               <span className="text-xs font-black uppercase tracking-wider text-[var(--text-secondary)] block">
-                معاينة حية لكارت الهدية بالمتجر
+                معاينة مباشرة لشكل الكارت في المتجر
               </span>
 
-              <div className="rounded-md border border-[var(--border-color)] p-4 bg-[var(--bg-main)] space-y-3">
-                <div className="aspect-square rounded-sm bg-neutral-100 dark:bg-neutral-800 relative overflow-hidden flex items-center justify-center">
-                  {uploadedMedia.length > 0 ? (
+              <div className="max-w-[280px] mx-auto border border-[var(--border-color)] rounded-sm overflow-hidden bg-white dark:bg-[#111111]">
+                <div className="relative aspect-square bg-neutral-100 dark:bg-neutral-800">
+                  {uploadedMedia[0]?.url ? (
                     <Image
-                      src={uploadedMedia.find((m) => m.isCover)?.url || uploadedMedia[0].url}
-                      alt="Preview"
+                      src={uploadedMedia[0].url}
+                      alt="Product preview"
                       fill
                       className="object-cover"
                     />
                   ) : (
-                    <Gift className="h-12 w-12 text-neutral-400 stroke-[1.2]" />
+                    <div className="w-full h-full flex items-center justify-center text-neutral-400">
+                      {selectedType === 'gift_box' ? (
+                        <Gift className="h-12 w-12 stroke-[1.2]" />
+                      ) : (
+                        <Package className="h-12 w-12 stroke-[1.2]" />
+                      )}
+                    </div>
                   )}
 
-                  {/* Badge Preview */}
-                  <div className="absolute top-2.5 start-2.5 flex flex-col gap-1">
+                  <div className="absolute top-2 start-2 flex flex-col gap-1">
                     {discountPct > 0 && (
-                      <span className="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-xs">
-                        {discountPct}% خصم
+                      <span className="bg-black text-white dark:bg-white dark:text-black text-[10px] font-bold px-1.5 py-0.5 rounded-xs">
+                        خصم {discountPct}%
                       </span>
                     )}
                     {isBestSeller && (
-                      <span className="bg-[#FBBC04] text-neutral-950 text-[10px] font-black px-2 py-0.5 rounded-xs">
-                        الأكتر طلباً
+                      <span className="bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black text-[10px] font-bold px-1.5 py-0.5 rounded-xs">
+                        الأكثر طلباً
                       </span>
                     )}
                   </div>
                 </div>
 
-                <div>
-                  <h4 className="text-sm font-extrabold text-[var(--text-main)] line-clamp-1">
-                    {nameAr || 'اسم الهدية الفاخرة'}
+                <div className="p-3 space-y-1">
+                  <h4 className="text-xs font-bold text-[var(--text-main)] line-clamp-1">
+                    {nameAr || 'اسم المنتج سيظهر هنا'}
                   </h4>
-                  <p className="text-[11px] text-[var(--text-secondary)] line-clamp-1 mt-0.5">
-                    {shortDescAr || 'الوصف التسويقي الجذاب للهدية'}
+                  <p className="text-[11px] text-[var(--text-secondary)] line-clamp-1">
+                    {shortDescAr || 'الوصف السريع للمنتج...'}
                   </p>
-                  <div className="flex items-baseline gap-2 mt-2">
-                    <span className="text-base font-black text-[var(--text-main)]">
-                      {formatPrice(finalPrice || 650, 'EGP', locale)}
+                  <div className="flex items-center gap-2 pt-1">
+                    <span className="text-xs font-black text-[var(--text-main)]">
+                      {formatPrice(finalPrice || 250, 'EGP', locale)}
                     </span>
-                    {numDiscount > 0 && numDiscount < numBase && (
-                      <span className="text-xs text-[var(--text-secondary)] line-through">
+                    {discountPct > 0 && (
+                      <span className="text-[10px] text-[var(--text-secondary)] line-through">
                         {formatPrice(numBase, 'EGP', locale)}
                       </span>
                     )}
@@ -1346,6 +1473,26 @@ export default function NewProductWorkflowPage() {
                 </div>
               </div>
             </div>
+          </div>
+
+          <div className="lg:col-span-12 flex items-center justify-between pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setActiveTab('customization')}
+            >
+              السابق
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              isLoading={isSaving}
+              onClick={() => handleSaveProduct('published')}
+              className="gap-2 font-bold px-8"
+            >
+              <span>حفظ ونشر المنتج في المتجر</span>
+              <Check className="h-4 w-4" />
+            </Button>
           </div>
         </div>
       )}
