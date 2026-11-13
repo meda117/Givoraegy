@@ -7,13 +7,17 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/ui/empty-state';
+import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
 import type { Locale, CustomFieldType, CustomizationField } from '@/types';
+
+const CACHE_KEY = 'admin_customization_fields';
 
 export default function AdminCustomizationPage() {
   const isAr = true;
   const locale: Locale = 'ar';
-  const [fields, setFields] = useState<CustomizationField[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const cached = getCachedData<CustomizationField[]>(CACHE_KEY);
+  const [fields, setFields] = useState<CustomizationField[]>(cached || []);
+  const [isLoading, setIsLoading] = useState(!cached);
   const [isSaving, setIsSaving] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
 
@@ -22,8 +26,8 @@ export default function AdminCustomizationPage() {
   const [isRequired, setIsRequired] = useState(true);
   const [priceModifier, setPriceModifier] = useState('');
 
-  const loadFields = async () => {
-    setIsLoading(true);
+  const loadFields = async (isBackground = false) => {
+    if (!isBackground && !cached) setIsLoading(true);
     try {
       const snap = await getDocs(collection(db, 'customization_fields'));
       const loaded: CustomizationField[] = [];
@@ -32,6 +36,7 @@ export default function AdminCustomizationPage() {
       });
       loaded.sort((a, b) => (a.order || 0) - (b.order || 0));
       setFields(loaded);
+      setCachedData(CACHE_KEY, loaded);
     } catch (err) {
       console.error('Failed to load customization fields:', err);
     } finally {
@@ -40,7 +45,7 @@ export default function AdminCustomizationPage() {
   };
 
   useEffect(() => {
-    loadFields();
+    loadFields(!!cached);
   }, []);
 
   const handleAddField = async (e: React.FormEvent) => {
@@ -73,6 +78,7 @@ export default function AdminCustomizationPage() {
 
       await setDoc(doc(db, 'customization_fields', newId), newF);
       setFields([...fields, newF]);
+      invalidateCache(CACHE_KEY);
       setLabelAr('');
       setPriceModifier('');
       setShowAddModal(false);
@@ -87,6 +93,7 @@ export default function AdminCustomizationPage() {
     if (!confirm(isAr ? 'هل أنت متأكد من حذف هذا الحقل؟' : 'Are you sure you want to delete this field?')) return;
     try {
       await deleteDoc(doc(db, 'customization_fields', id));
+      invalidateCache(CACHE_KEY);
       setFields(fields.filter((x) => x.id !== id));
     } catch (err) {
       console.error('Failed to delete field:', err);

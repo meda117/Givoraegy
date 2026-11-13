@@ -4,6 +4,8 @@ import { NextIntlClientProvider } from 'next-intl';
 import { getMessages } from 'next-intl/server';
 import { ToastProvider } from '@/components/ui/toast';
 import { ThemeProvider } from '@/components/shared/theme-provider';
+import { CustomerAuthProvider } from '@/lib/store/customer-auth-context';
+import { CustomerAuthModal } from '@/components/store/auth/auth-modal';
 import '../globals.css';
 
 type Props = {
@@ -42,14 +44,15 @@ export default async function LocaleLayout({ children, params }: Props) {
         className={`${fontClass} bg-[var(--bg-main)] text-[var(--text-main)] antialiased transition-colors duration-150`}
       >
         <ThemeProvider>
-          <NextIntlClientProvider messages={messages} locale={locale}>
-            {children}
-            <ToastProvider />
-          </NextIntlClientProvider>
+          <CustomerAuthProvider>
+            <NextIntlClientProvider messages={messages} locale={locale}>
+              {children}
+              <CustomerAuthModal locale={locale as 'ar' | 'en'} />
+              <ToastProvider />
+            </NextIntlClientProvider>
+          </CustomerAuthProvider>
         </ThemeProvider>
       </body>
-
     </html>
-
   );
 }

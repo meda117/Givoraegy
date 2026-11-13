@@ -7,6 +7,7 @@ import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
 import type { Locale, MainCategory } from '@/types';
 
 interface CategoryItem {
@@ -18,11 +19,14 @@ interface CategoryItem {
   isVisible: boolean;
 }
 
+const CACHE_KEY = 'admin_categories_list';
+
 export default function AdminCategoriesPage() {
   const isAr = true;
   const locale: Locale = 'ar';
-  const [categories, setCategories] = useState<CategoryItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const cached = getCachedData<CategoryItem[]>(CACHE_KEY);
+  const [categories, setCategories] = useState<CategoryItem[]>(cached || []);
+  const [isLoading, setIsLoading] = useState(!cached);
   const [isSaving, setIsSaving] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newNameAr, setNewNameAr] = useState('');
@@ -30,8 +34,8 @@ export default function AdminCategoriesPage() {
   const [mainCat, setMainCat] = useState<MainCategory>('gift-boxes');
   const [isTranslating, setIsTranslating] = useState(false);
 
-  const fetchCategories = async () => {
-    setIsLoading(true);
+  const fetchCategories = async (isBackground = false) => {
+    if (!isBackground && !cached) setIsLoading(true);
     try {
       const snap = await getDocs(collection(db, COLLECTIONS.CATEGORIES));
       const list: CategoryItem[] = snap.docs.map((d) => {
@@ -45,17 +49,19 @@ export default function AdminCategoriesPage() {
           isVisible: data.isVisible !== false,
         };
       });
-      setCategories(list.sort((a, b) => (a.order || 0) - (b.order || 0)));
+      const sorted = list.sort((a, b) => (a.order || 0) - (b.order || 0));
+      setCategories(sorted);
+      setCachedData(CACHE_KEY, sorted);
     } catch (err) {
       console.error('Failed to fetch categories:', err);
-      setCategories([]);
+      if (!cached) setCategories([]);
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchCategories();
+    fetchCategories(!!cached);
   }, []);
 
   const handleAutoTranslate = async () => {
@@ -114,6 +120,7 @@ export default function AdminCategoriesPage() {
       });
 
       setCategories((prev) => [...prev, newCat]);
+      invalidateCache(CACHE_KEY);
       setNewNameAr('');
       setNewNameEn('');
       setShowAddModal(false);
@@ -127,6 +134,7 @@ export default function AdminCategoriesPage() {
   const handleDeleteCategory = async (id: string) => {
     try {
       await deleteDoc(doc(db, COLLECTIONS.CATEGORIES, id));
+      invalidateCache(CACHE_KEY);
       setCategories((prev) => prev.filter((c) => c.id !== id));
     } catch (err) {
       console.error('Failed to delete category:', err);
@@ -137,6 +145,7 @@ export default function AdminCategoriesPage() {
     const nextVal = !cat.isVisible;
     try {
       await updateDoc(doc(db, COLLECTIONS.CATEGORIES, cat.id), { isVisible: nextVal });
+      invalidateCache(CACHE_KEY);
       setCategories((prev) =>
         prev.map((c) => (c.id === cat.id ? { ...c, isVisible: nextVal } : c))
       );
@@ -162,7 +171,7 @@ export default function AdminCategoriesPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={fetchCategories}
+            onClick={() => fetchCategories()}
             isLoading={isLoading}
             leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
           >

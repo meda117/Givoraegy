@@ -7,6 +7,7 @@ import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatPrice } from '@/lib/utils';
+import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
 import { EGYPTIAN_GOVERNORATES } from '@/lib/data/egyptian-locations';
 import type { Locale } from '@/types';
 
@@ -36,32 +37,42 @@ const DEFAULT_SHIPPING: EditableGovernorateShipping[] = EGYPTIAN_GOVERNORATES.ma
   cityCount: g.cities.length,
 }));
 
+const CACHE_KEY = 'admin_shipping_config';
+
 export default function AdminShippingPage() {
   const isAr = true;
   const locale: Locale = 'ar';
-  const [shippingList, setShippingList] = useState<EditableGovernorateShipping[]>(DEFAULT_SHIPPING);
+  const cached = getCachedData<{ list: EditableGovernorateShipping[]; threshold: string }>(CACHE_KEY);
+  const [shippingList, setShippingList] = useState<EditableGovernorateShipping[]>(cached?.list || DEFAULT_SHIPPING);
   const [search, setSearch] = useState('');
-  const [globalThreshold, setGlobalThreshold] = useState('1000');
+  const [globalThreshold, setGlobalThreshold] = useState(cached?.threshold || '1000');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editFee, setEditFee] = useState<number>(50);
   const [editMinDays, setEditMinDays] = useState<number>(1);
   const [editMaxDays, setEditMaxDays] = useState<number>(2);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(!cached);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   // Fetch real settings from Firestore
   useEffect(() => {
-    const fetchShipping = async () => {
-      setIsLoading(true);
+    const fetchShipping = async (isBackground = false) => {
+      if (!isBackground && !cached) setIsLoading(true);
       try {
         const snap = await getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'shipping'));
         if (snap.exists()) {
           const data = snap.data();
-          if (data.globalThreshold) setGlobalThreshold(String(data.globalThreshold));
-          if (Array.isArray(data.governorates) && data.governorates.length > 0) {
-            setShippingList(data.governorates);
+          let finalThreshold = globalThreshold;
+          let finalList = shippingList;
+          if (data.globalThreshold) {
+            finalThreshold = String(data.globalThreshold);
+            setGlobalThreshold(finalThreshold);
           }
+          if (Array.isArray(data.governorates) && data.governorates.length > 0) {
+            finalList = data.governorates;
+            setShippingList(finalList);
+          }
+          setCachedData(CACHE_KEY, { list: finalList, threshold: finalThreshold });
         }
       } catch (err) {
         console.error('Failed to load shipping settings from Firestore:', err);
@@ -69,7 +80,7 @@ export default function AdminShippingPage() {
         setIsLoading(false);
       }
     };
-    fetchShipping();
+    fetchShipping(!!cached);
   }, []);
 
   const persistToFirestore = async (updatedList: EditableGovernorateShipping[], threshold: string) => {
@@ -84,6 +95,7 @@ export default function AdminShippingPage() {
         },
         { merge: true }
       );
+      setCachedData(CACHE_KEY, { list: updatedList, threshold });
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2500);
     } catch (err) {

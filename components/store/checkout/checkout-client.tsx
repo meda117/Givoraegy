@@ -38,6 +38,7 @@ import { ReceiptUploader } from './receipt-uploader';
 import { generateOrderNumber, formatPrice, isValidEgyptianPhone } from '@/lib/utils';
 import { EGYPTIAN_GOVERNORATES } from '@/lib/data/egyptian-locations';
 import { useCartStore } from '@/lib/store/cart';
+import { useCustomerAuth } from '@/lib/store/customer-auth-context';
 import {
   getPaymentSettings,
   DEFAULT_PAYMENT_SETTINGS,
@@ -83,6 +84,7 @@ interface CheckoutClientProps {
 
 export function CheckoutClient({ locale }: CheckoutClientProps) {
   const isAr = locale === 'ar';
+  const { customer, openAuthModal } = useCustomerAuth();
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
   const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(DEFAULT_PAYMENT_SETTINGS);
   const [orderSuccess, setOrderSuccess] = useState(false);
@@ -170,6 +172,24 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
       }
     }
   }, [selectedGovId, cities, selectedCityId, setValue]);
+
+  // Auto-fill from authenticated customer profile and saved default address
+  useEffect(() => {
+    if (customer) {
+      if (customer.displayName) setValue('fullName', customer.displayName);
+      if (customer.phone) setValue('phone', customer.phone);
+      if (customer.email) setValue('email', customer.email);
+
+      const defaultAddr = customer.savedAddresses?.find((a) => a.isDefault) || customer.savedAddresses?.[0];
+      if (defaultAddr) {
+        if (defaultAddr.fullName) setValue('fullName', defaultAddr.fullName);
+        if (defaultAddr.phone) setValue('phone', defaultAddr.phone);
+        if (defaultAddr.governorate) setValue('governorateId', defaultAddr.governorate);
+        if (defaultAddr.city) setValue('cityId', defaultAddr.city);
+        if (defaultAddr.streetAddress) setValue('street', defaultAddr.streetAddress);
+      }
+    }
+  }, [customer, setValue]);
 
   // Filtered cities based on quick search
   const filteredCities = useMemo(() => {
@@ -389,6 +409,9 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
           ];
 
       const payload = {
+        customerId: customer?.uid || '',
+        customerEmail: customer?.email || data.email || '',
+        customerName: customer?.displayName || data.fullName,
         items: itemsPayload,
         shippingAddress: {
           fullName: data.fullName,
@@ -642,6 +665,74 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Main Stepped Content Area */}
           <div className="lg:col-span-2 space-y-6">
+
+            {/* Google Sign-in Banner for Quick Fill */}
+            {!customer ? (
+              <div className="bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-sm p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-full bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 flex items-center justify-center shrink-0">
+                    <svg className="w-4 h-4" viewBox="0 0 24 24">
+                      <path
+                        fill="#4285F4"
+                        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                      />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-neutral-900 dark:text-white">
+                      {isAr ? 'لديك حساب في جيفورا؟' : 'Have a Givora account?'}
+                    </p>
+                    <p className="text-[11px] text-neutral-500">
+                      {isAr
+                        ? 'سجل دخولك عبر Google لملء بيانات المستلم وعناوين التوصيل تلقائياً.'
+                        : 'Sign in with Google to autofill your contact details and saved addresses.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={openAuthModal}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-sm bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 text-xs font-semibold hover:bg-neutral-800 dark:hover:bg-neutral-100 transition-colors shrink-0 cursor-pointer"
+                >
+                  <span>{isAr ? 'تسجيل الدخول عبر Google' : 'Sign in with Google'}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/60 dark:border-emerald-800/60 rounded-sm p-3.5 flex items-center justify-between text-xs">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center font-bold text-[10px]">
+                    ✓
+                  </div>
+                  <div>
+                    <span className="text-neutral-600 dark:text-neutral-300">
+                      {isAr ? 'تم تسجيل الدخول بحساب: ' : 'Signed in as: '}
+                    </span>
+                    <strong className="text-neutral-900 dark:text-white ms-1 font-semibold">
+                      {customer.displayName}
+                    </strong>
+                    <span className="text-[11px] text-neutral-400 ms-2 font-mono">({customer.email})</span>
+                  </div>
+                </div>
+                <Link
+                  href={`/${locale}/account`}
+                  className="text-[11px] font-semibold text-neutral-700 dark:text-neutral-300 hover:underline"
+                >
+                  {isAr ? 'إدارة العناوين' : 'Manage Addresses'}
+                </Link>
+              </div>
+            )}
 
             {/* STEP 1: DELIVERY & RECIPIENT INFORMATION */}
             {currentStep === 1 && (

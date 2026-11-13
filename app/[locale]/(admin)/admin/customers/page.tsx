@@ -7,6 +7,7 @@ import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { formatPrice } from '@/lib/utils';
+import { getCachedData, setCachedData } from '@/lib/cache/admin-cache';
 import type { Locale } from '@/types';
 
 interface RealCustomerItem {
@@ -21,15 +22,18 @@ interface RealCustomerItem {
   lastOrderDate: string;
 }
 
+const CACHE_KEY = 'admin_customers_list';
+
 export default function AdminCustomersPage() {
   const isAr = true;
   const locale: Locale = 'ar';
-  const [customers, setCustomers] = useState<RealCustomerItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const cached = getCachedData<RealCustomerItem[]>(CACHE_KEY);
+  const [customers, setCustomers] = useState<RealCustomerItem[]>(cached || []);
+  const [isLoading, setIsLoading] = useState(!cached);
   const [search, setSearch] = useState('');
 
-  const fetchCustomers = async () => {
-    setIsLoading(true);
+  const fetchCustomers = async (isBackground = false) => {
+    if (!isBackground && !cached) setIsLoading(true);
     try {
       const snap = await getDocs(collection(db, COLLECTIONS.ORDERS));
       const customerMap = new Map<string, RealCustomerItem>();
@@ -70,17 +74,19 @@ export default function AdminCustomersPage() {
         }
       });
 
-      setCustomers(Array.from(customerMap.values()));
+      const list = Array.from(customerMap.values());
+      setCustomers(list);
+      setCachedData(CACHE_KEY, list);
     } catch (err) {
       console.error('Failed to aggregate real customers from Firestore:', err);
-      setCustomers([]);
+      if (!cached) setCustomers([]);
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchCustomers();
+    fetchCustomers(!!cached);
   }, []);
 
   const filtered = customers.filter(
@@ -118,7 +124,7 @@ export default function AdminCustomersPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={fetchCustomers}
+          onClick={() => fetchCustomers()}
           isLoading={isLoading}
           leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
         >

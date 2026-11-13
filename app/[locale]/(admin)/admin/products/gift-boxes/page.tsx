@@ -5,13 +5,17 @@ import { collection, getDocs, setDoc, deleteDoc, doc, query, orderBy } from 'fir
 import { db } from '@/lib/firebase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
 import type { Locale, GiftBoxItem } from '@/types';
+
+const CACHE_KEY = 'admin_gift_box_items';
 
 export default function AdminGiftBoxesPage() {
   const isAr = true;
   const locale: Locale = 'ar';
-  const [items, setItems] = useState<GiftBoxItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const cached = getCachedData<GiftBoxItem[]>(CACHE_KEY);
+  const [items, setItems] = useState<GiftBoxItem[]>(cached || []);
+  const [isLoading, setIsLoading] = useState(!cached);
   const [isSaving, setIsSaving] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [nameAr, setNameAr] = useState('');
@@ -19,8 +23,8 @@ export default function AdminGiftBoxesPage() {
   const [isOptional, setIsOptional] = useState(false);
   const [price, setPrice] = useState('');
 
-  const fetchItems = async () => {
-    setIsLoading(true);
+  const fetchItems = async (isBackground = false) => {
+    if (!isBackground && !cached) setIsLoading(true);
     try {
       const snap = await getDocs(collection(db, 'gift_box_items'));
       const list: GiftBoxItem[] = snap.docs.map((d) => {
@@ -35,17 +39,19 @@ export default function AdminGiftBoxesPage() {
           order: data.order || 1,
         };
       });
-      setItems(list.sort((a, b) => (a.order || 0) - (b.order || 0)));
+      const sorted = list.sort((a, b) => (a.order || 0) - (b.order || 0));
+      setItems(sorted);
+      setCachedData(CACHE_KEY, sorted);
     } catch (err) {
       console.error('Failed to fetch gift box items:', err);
-      setItems([]);
+      if (!cached) setItems([]);
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchItems();
+    fetchItems(!!cached);
   }, []);
 
   const handleAddItem = async (e: React.FormEvent) => {
@@ -84,6 +90,7 @@ export default function AdminGiftBoxesPage() {
       });
 
       setItems((prev) => [...prev, newItem]);
+      invalidateCache(CACHE_KEY);
       setNameAr('');
       setQty('1');
       setPrice('');
@@ -98,6 +105,7 @@ export default function AdminGiftBoxesPage() {
   const handleDeleteItem = async (id: string) => {
     try {
       await deleteDoc(doc(db, 'gift_box_items', id));
+      invalidateCache(CACHE_KEY);
       setItems((prev) => prev.filter((x) => x.id !== id));
     } catch (err) {
       console.error('Failed to delete gift box item:', err);
@@ -121,7 +129,7 @@ export default function AdminGiftBoxesPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={fetchItems}
+            onClick={() => fetchItems()}
             isLoading={isLoading}
             leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
           >

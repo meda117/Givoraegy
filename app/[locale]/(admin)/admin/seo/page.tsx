@@ -6,36 +6,58 @@ import { db } from '@/lib/firebase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
 import type { Locale } from '@/types';
+
+interface SeoData {
+  metaTitleAr: string;
+  metaTitleEn: string;
+  metaDescAr: string;
+  metaDescEn: string;
+  keywords: string;
+  ogImage: string;
+}
+
+const CACHE_KEY = 'admin_seo_settings';
 
 export default function AdminSEOPage() {
   const isAr = true;
   const locale: Locale = 'ar';
+  const cached = getCachedData<SeoData>(CACHE_KEY);
 
-  const [metaTitleAr, setMetaTitleAr] = useState('جيفورا | متجر الهدايا وتنسيق البوكسات');
-  const [metaTitleEn, setMetaTitleEn] = useState('Givora | Curated Gift Boxes & Personalized Gifts');
-  const [metaDescAr, setMetaDescAr] = useState('متجر جيفورا للهدايا في مصر: بوكسات هدايا منسقة بعناية، سلاسل اسم فضة إيطالي 925، ومجات سيراميك مطبوعة بتوصيل سريع لجميع المحافظات.');
-  const [metaDescEn, setMetaDescEn] = useState('Discover premium curated gift boxes, laser engraved 925 silver jewelry, and bespoke gifts with fast delivery across Egypt.');
-  const [keywords, setKeywords] = useState('هدايا, بوكسات هدايا, هدايا كابلز, هدايا تخرج, هدايا شخصية, فضة إيطالي, مصر, givora');
-  const [ogImage, setOgImage] = useState('https://ik.imagekit.io/0dvd2f7nv/givora/og-cover.jpg');
+  const [metaTitleAr, setMetaTitleAr] = useState(cached?.metaTitleAr || 'جيفورا | متجر الهدايا وتنسيق البوكسات');
+  const [metaTitleEn, setMetaTitleEn] = useState(cached?.metaTitleEn || 'Givora | Curated Gift Boxes & Personalized Gifts');
+  const [metaDescAr, setMetaDescAr] = useState(cached?.metaDescAr || 'متجر جيفورا للهدايا في مصر: بوكسات هدايا منسقة بعناية، سلاسل اسم فضة إيطالي 925، ومجات سيراميك مطبوعة بتوصيل سريع لجميع المحافظات.');
+  const [metaDescEn, setMetaDescEn] = useState(cached?.metaDescEn || 'Discover premium curated gift boxes, laser engraved 925 silver jewelry, and bespoke gifts with fast delivery across Egypt.');
+  const [keywords, setKeywords] = useState(cached?.keywords || 'هدايا, بوكسات هدايا, هدايا كابلز, هدايا تخرج, هدايا شخصية, فضة إيطالي, مصر, givora');
+  const [ogImage, setOgImage] = useState(cached?.ogImage || 'https://ik.imagekit.io/0dvd2f7nv/givora/og-cover.jpg');
 
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(!cached);
   const [isSaving, setIsSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   useEffect(() => {
-    async function loadSEO() {
-      setIsLoading(true);
+    async function loadSEO(isBackground = false) {
+      if (!isBackground && !cached) setIsLoading(true);
       try {
         const snap = await getDoc(doc(db, 'website_settings', 'seo'));
         if (snap.exists()) {
           const data = snap.data();
+          const seo: SeoData = {
+            metaTitleAr: data.metaTitleAr || 'جيفورا | متجر الهدايا وتنسيق البوكسات',
+            metaTitleEn: data.metaTitleEn || 'Givora | Curated Gift Boxes & Personalized Gifts',
+            metaDescAr: data.metaDescAr || '',
+            metaDescEn: data.metaDescEn || '',
+            keywords: data.keywords || '',
+            ogImage: data.ogImage || '',
+          };
           if (data.metaTitleAr) setMetaTitleAr(data.metaTitleAr);
           if (data.metaTitleEn) setMetaTitleEn(data.metaTitleEn);
           if (data.metaDescAr) setMetaDescAr(data.metaDescAr);
           if (data.metaDescEn) setMetaDescEn(data.metaDescEn);
           if (data.keywords) setKeywords(data.keywords);
           if (data.ogImage) setOgImage(data.ogImage);
+          setCachedData(CACHE_KEY, seo);
         }
       } catch (err) {
         console.warn('Failed to load SEO settings from Firestore:', err);
@@ -43,7 +65,7 @@ export default function AdminSEOPage() {
         setIsLoading(false);
       }
     }
-    loadSEO();
+    loadSEO(!!cached);
   }, []);
 
   const handleSave = async (e: React.FormEvent) => {

@@ -7,6 +7,7 @@ import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
 import type { Locale, DiscountType } from '@/types';
 
 interface RealCoupon {
@@ -22,11 +23,14 @@ interface RealCoupon {
   createdAt?: string;
 }
 
+const CACHE_KEY = 'admin_coupons_list';
+
 export default function AdminCouponsPage() {
   const isAr = true;
   const locale: Locale = 'ar';
-  const [coupons, setCoupons] = useState<RealCoupon[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const cached = getCachedData<RealCoupon[]>(CACHE_KEY);
+  const [coupons, setCoupons] = useState<RealCoupon[]>(cached || []);
+  const [isLoading, setIsLoading] = useState(!cached);
   const [isSaving, setIsSaving] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
 
@@ -36,8 +40,8 @@ export default function AdminCouponsPage() {
   const [minOrder, setMinOrder] = useState('250');
   const [expiresAt, setExpiresAt] = useState('');
 
-  const fetchCoupons = async () => {
-    setIsLoading(true);
+  const fetchCoupons = async (isBackground = false) => {
+    if (!isBackground && !cached) setIsLoading(true);
     try {
       const snap = await getDocs(collection(db, COLLECTIONS.COUPONS));
       const list: RealCoupon[] = snap.docs.map((d) => {
@@ -56,16 +60,17 @@ export default function AdminCouponsPage() {
         };
       });
       setCoupons(list);
+      setCachedData(CACHE_KEY, list);
     } catch (err) {
       console.error('Failed to fetch coupons from Firestore:', err);
-      setCoupons([]);
+      if (!cached) setCoupons([]);
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchCoupons();
+    fetchCoupons(!!cached);
   }, []);
 
   const handleAddCoupon = async (e: React.FormEvent) => {
@@ -89,6 +94,7 @@ export default function AdminCouponsPage() {
       };
 
       await setDoc(doc(db, COLLECTIONS.COUPONS, newId), newCoupon);
+      invalidateCache(CACHE_KEY);
       setCoupons((prev) => [...prev, newCoupon]);
       setCode('');
       setValue('');
@@ -104,6 +110,7 @@ export default function AdminCouponsPage() {
   const handleDeleteCoupon = async (id: string) => {
     try {
       await deleteDoc(doc(db, COLLECTIONS.COUPONS, id));
+      invalidateCache(CACHE_KEY);
       setCoupons((prev) => prev.filter((c) => c.id !== id));
     } catch (err) {
       console.error('Failed to delete coupon:', err);
@@ -114,6 +121,7 @@ export default function AdminCouponsPage() {
     const nextVal = !c.isActive;
     try {
       await updateDoc(doc(db, COLLECTIONS.COUPONS, c.id), { isActive: nextVal });
+      invalidateCache(CACHE_KEY);
       setCoupons((prev) =>
         prev.map((item) => (item.id === c.id ? { ...item, isActive: nextVal } : item))
       );
@@ -139,7 +147,7 @@ export default function AdminCouponsPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={fetchCoupons}
+            onClick={() => fetchCoupons()}
             isLoading={isLoading}
             leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
           >
