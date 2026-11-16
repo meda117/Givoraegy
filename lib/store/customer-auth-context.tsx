@@ -70,11 +70,65 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
     } catch (_) {}
   }, []);
 
-  // 2. Sync with Firebase Auth state listener
+  // 2. Handle redirect login results (for mobile browsers where popup was blocked)
+  useEffect(() => {
+    import('firebase/auth').then(({ getRedirectResult }) => {
+      getRedirectResult(auth)
+        .then(async (result) => {
+          if (result?.user) {
+            const user = result.user;
+            const docRef = doc(db, COLLECTIONS.CUSTOMERS, user.uid);
+            const snap = await getDoc(docRef);
+
+            let profileData: CustomerProfile;
+            if (snap.exists()) {
+              profileData = snap.data() as CustomerProfile;
+              profileData.lastLoginAt = new Date().toISOString();
+              if (user.photoURL) profileData.photoURL = user.photoURL;
+              await updateDoc(docRef, {
+                lastLoginAt: profileData.lastLoginAt,
+                photoURL: profileData.photoURL || '',
+              });
+            } else {
+              profileData = {
+                uid: user.uid,
+                email: user.email || '',
+                displayName: user.displayName || 'عميل جيفورا',
+                photoURL: user.photoURL || '',
+                phone: user.phoneNumber || '',
+                savedAddresses: [],
+                createdAt: new Date().toISOString(),
+                lastLoginAt: new Date().toISOString(),
+                ordersCount: 0,
+                totalSpent: 0,
+              };
+              await setDoc(docRef, profileData);
+            }
+
+            setCustomer(profileData);
+            localStorage.setItem('givora_customer_session', JSON.stringify(profileData));
+          }
+        })
+        .catch(() => {});
+    });
+  }, []);
+
+  // 3. Sync with Firebase Auth state listener (Google Customers ONLY)
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user) {
+        // STRICT SEPARATION: Ensure this user is a genuine Google-authenticated customer
+        const isGoogleAuth = user.providerData?.some((p) => p.providerId === 'google.com');
+        const hasCustomerSession = typeof window !== 'undefined' && localStorage.getItem('givora_customer_session');
+
+        if (!isGoogleAuth && !hasCustomerSession) {
+          // Do NOT treat admin/password users as customers
+          setCustomer(null);
+          setIsLoading(false);
+          return;
+        }
+
         try {
           const docRef = doc(db, COLLECTIONS.CUSTOMERS, user.uid);
           const snap = await getDoc(docRef);
@@ -133,9 +187,23 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
   const loginWithGoogle = async (): Promise<{ success: boolean; error?: string }> => {
     try {
       const provider = new GoogleAuthProvider();
+      provider.addScope('email');
+      provider.addScope('profile');
       provider.setCustomParameters({ prompt: 'select_account' });
-      const res = await signInWithPopup(auth, provider);
-      const user = res.user;
+
+      let user: User;
+      try {
+        const res = await signInWithPopup(auth, provider);
+        user = res.user;
+      } catch (popupErr: any) {
+        // Fallback to redirect if popup is blocked by browser
+        if (popupErr.code === 'auth/popup-blocked') {
+          const { signInWithRedirect } = await import('firebase/auth');
+          await signInWithRedirect(auth, provider);
+          return { success: true };
+        }
+        throw popupErr;
+      }
 
       const docRef = doc(db, COLLECTIONS.CUSTOMERS, user.uid);
       const snap = await getDoc(docRef);
@@ -176,6 +244,8 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
         errorMsg = 'تم إغلاق نافذة تسجيل الدخول قبل إتمام العملية.';
       } else if (err.code === 'auth/network-request-failed') {
         errorMsg = 'تعذر الاتصال بالشبكة. تحقق من اتصالك بالإنترنت.';
+      } else if (err.code === 'auth/operation-not-allowed') {
+        errorMsg = 'تسجيل الدخول عبر Google غير مفعل في إعدادات Firebase.';
       }
       return { success: false, error: errorMsg };
     }

@@ -14,14 +14,56 @@ interface GivoraLogoProps {
   priority?: boolean;
 }
 
+// Global module-level logo cache to prevent redundant concurrent Firestore reads across components
+let globalLogoData: { light: string | null; dark: string | null } | null = null;
+let globalLogoPromise: Promise<{ light: string | null; dark: string | null }> | null = null;
+
+function fetchBrandLogosOnce() {
+  if (globalLogoData) return Promise.resolve(globalLogoData);
+  if (globalLogoPromise) return globalLogoPromise;
+
+  globalLogoPromise = getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'))
+    .then((snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        const res = {
+          light: data.logoLightUrl || null,
+          dark: data.logoDarkUrl || null,
+        };
+        globalLogoData = res;
+        try {
+          if (res.light) localStorage.setItem('givora_logo_light', res.light);
+          else localStorage.removeItem('givora_logo_light');
+          if (res.dark) localStorage.setItem('givora_logo_dark', res.dark);
+          else localStorage.removeItem('givora_logo_dark');
+        } catch (_) {}
+        return res;
+      }
+      return { light: null, dark: null };
+    })
+    .catch(() => ({ light: null, dark: null }))
+    .finally(() => {
+      globalLogoPromise = null;
+    });
+
+  return globalLogoPromise;
+}
+
 export function GivoraLogo({ className, variant = 'full', forceMode, priority = false }: GivoraLogoProps) {
   const { resolvedTheme } = useTheme();
-  const [logoLight, setLogoLight] = useState<string | null>(null);
-  const [logoDark, setLogoDark] = useState<string | null>(null);
-  const [isLoaded, setIsLoaded] = useState(false);
+  const [logoLight, setLogoLight] = useState<string | null>(globalLogoData?.light || null);
+  const [logoDark, setLogoDark] = useState<string | null>(globalLogoData?.dark || null);
+  const [isLoaded, setIsLoaded] = useState(!!globalLogoData);
 
   useEffect(() => {
     // 1. Instant Cache Hydration (0ms)
+    if (globalLogoData) {
+      setLogoLight(globalLogoData.light);
+      setLogoDark(globalLogoData.dark);
+      setIsLoaded(true);
+      return;
+    }
+
     try {
       const cachedLight = localStorage.getItem('givora_logo_light');
       const cachedDark = localStorage.getItem('givora_logo_dark');
@@ -30,32 +72,12 @@ export function GivoraLogo({ className, variant = 'full', forceMode, priority = 
       if (cachedLight || cachedDark) setIsLoaded(true);
     } catch (_) {}
 
-    // 2. Fetch fresh from Firestore in background
-    const loadBrandLogos = async () => {
-      try {
-        const snap = await getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'));
-        if (snap.exists()) {
-          const data = snap.data();
-          const lightUrl = data.logoLightUrl || null;
-          const darkUrl = data.logoDarkUrl || null;
-
-          setLogoLight(lightUrl);
-          setLogoDark(darkUrl);
-          setIsLoaded(true);
-
-          if (lightUrl) localStorage.setItem('givora_logo_light', lightUrl);
-          else localStorage.removeItem('givora_logo_light');
-
-          if (darkUrl) localStorage.setItem('givora_logo_dark', darkUrl);
-          else localStorage.removeItem('givora_logo_dark');
-        }
-      } catch (err) {
-        // Fallback to typography
-        setIsLoaded(true);
-      }
-    };
-
-    loadBrandLogos();
+    // 2. Fetch once in background across all logo instances
+    fetchBrandLogosOnce().then((res) => {
+      setLogoLight(res.light);
+      setLogoDark(res.dark);
+      setIsLoaded(true);
+    });
 
     // 3. Listen for immediate admin logo updates
     const handleLogoUpdate = (e: any) => {

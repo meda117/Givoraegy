@@ -1,16 +1,11 @@
 // ============================================================
 // GIVORA — FIREBASE CLIENT CONFIGURATION
-// Multi-tab IndexedDB persistence for lightning-fast reads
+// Complete Isolation between Customer Auth and Admin Auth
+// High-performance Non-blocking Firestore
 // ============================================================
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import {
-  getFirestore,
-  initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
-  Firestore,
-} from 'firebase/firestore';
+import { getFirestore } from 'firebase/firestore';
 import { getMessaging, isSupported } from 'firebase/messaging';
 
 const firebaseConfig = {
@@ -23,28 +18,18 @@ const firebaseConfig = {
   measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID,
 };
 
-// Initialize Firebase (singleton pattern)
-const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
-
+// 1. Default App & Dedicated Customer Auth (For public store & Google sign-in)
+const app = getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 
-// Enable Persistent Multi-Tab Local Cache in browser environment
-let firestoreInstance: Firestore;
-if (typeof window !== 'undefined') {
-  try {
-    firestoreInstance = initializeFirestore(app, {
-      localCache: persistentLocalCache({
-        tabManager: persistentMultipleTabManager(),
-      }),
-    });
-  } catch (_) {
-    firestoreInstance = getFirestore(app);
-  }
-} else {
-  firestoreInstance = getFirestore(app);
-}
+// 2. Named Admin App & Dedicated Admin Auth (100% isolated from customer store session)
+const adminApp =
+  getApps().find((a) => a.name === 'givora-admin') ||
+  initializeApp(firebaseConfig, 'givora-admin');
+export const adminAuth = getAuth(adminApp);
 
-export const db = firestoreInstance;
+// 3. High-performance non-blocking Firestore
+export const db = getFirestore(app);
 
 // Analytics — safe for Next.js browser SSR
 export const getFirebaseAnalytics = async () => {

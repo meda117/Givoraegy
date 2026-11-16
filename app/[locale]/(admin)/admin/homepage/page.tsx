@@ -75,6 +75,7 @@ const DEFAULT_HERO_SLIDES: HeroSlide[] = [
 
 const DEFAULT_ANNOUNCEMENT: AnnouncementBarConfig = {
   isVisible: true,
+  allowDismiss: true,
   mode: 'countdown',
   boldText: { ar: 'عروض الموسم الحصرية', en: 'Season Special Offer' },
   subText: { ar: 'شحن مجاني لكافة محافظات مصر للطلبات فوق 1000 ج.م مع كارت إهداء مجاني', en: 'Free shipping across Egypt on orders over 1000 EGP + complimentary gift card' },
@@ -519,20 +520,40 @@ export default function AdminHomepageManagement() {
               </p>
             </div>
 
-            {/* Visibility Toggle Switch */}
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-[var(--text-main)]">
-                {announcement.isVisible ? (isAr ? 'الشريط ظاهر بالموقع' : 'Visible') : (isAr ? 'الشريط مخفي' : 'Hidden')}
-              </span>
-              <button
-                type="button"
-                onClick={() => setAnnouncement({ ...announcement, isVisible: !announcement.isVisible })}
-                className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer ${announcement.isVisible ? 'bg-black dark:bg-white' : 'bg-neutral-300 dark:bg-neutral-700'}`}
-              >
-                <div
-                  className={`w-4 h-4 rounded-full bg-white dark:bg-black transition-transform absolute top-1 ${announcement.isVisible ? 'start-7' : 'start-1'}`}
-                />
-              </button>
+            {/* Toggles: Visibility & Close Button */}
+            <div className="flex flex-wrap items-center gap-6">
+              {/* Allow Dismiss Toggle Switch */}
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-[var(--text-main)]">
+                  {announcement.allowDismiss !== false ? (isAr ? 'زر الإغلاق مفعل' : 'Dismiss Enabled') : (isAr ? 'زر الإغلاق معطل' : 'Dismiss Disabled')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAnnouncement({ ...announcement, allowDismiss: announcement.allowDismiss === false ? true : false })}
+                  className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer ${announcement.allowDismiss !== false ? 'bg-black dark:bg-white' : 'bg-neutral-300 dark:bg-neutral-700'}`}
+                  title={isAr ? 'السماح للزوار بإغلاق الشريط الإعلاني' : 'Allow visitors to dismiss announcement bar'}
+                >
+                  <div
+                    className={`w-4 h-4 rounded-full bg-white dark:bg-black transition-transform absolute top-1 ${announcement.allowDismiss !== false ? 'start-7' : 'start-1'}`}
+                  />
+                </button>
+              </div>
+
+              {/* Visibility Toggle Switch */}
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-[var(--text-main)]">
+                  {announcement.isVisible ? (isAr ? 'الشريط ظاهر بالموقع' : 'Visible') : (isAr ? 'الشريط مخفي' : 'Hidden')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAnnouncement({ ...announcement, isVisible: !announcement.isVisible })}
+                  className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer ${announcement.isVisible ? 'bg-black dark:bg-white' : 'bg-neutral-300 dark:bg-neutral-700'}`}
+                >
+                  <div
+                    className={`w-4 h-4 rounded-full bg-white dark:bg-black transition-transform absolute top-1 ${announcement.isVisible ? 'start-7' : 'start-1'}`}
+                  />
+                </button>
+              </div>
             </div>
           </div>
 

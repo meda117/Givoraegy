@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { Bell, Globe, ExternalLink, ChevronDown, LogOut, ShieldCheck } from 'lucide-react';
 import { signOut } from 'firebase/auth';
-import { auth } from '@/lib/firebase/client';
+import { adminAuth } from '@/lib/firebase/client';
 import { ThemeSwitcher } from '@/components/shared/theme-switcher';
 import type { Locale, AdminRole } from '@/types';
 
@@ -50,7 +50,7 @@ export function AdminHeader({ locale }: { locale: Locale }) {
         sessionStorage.removeItem('givora_admin_user');
       } catch {}
       await fetch('/api/admin/auth/logout', { method: 'POST' });
-      await signOut(auth);
+      await signOut(adminAuth);
       router.push(`/${locale}/admin/login`);
       router.refresh();
     } catch (err) {

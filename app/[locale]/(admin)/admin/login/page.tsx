@@ -3,7 +3,7 @@ import { useState, use } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ShieldCheck, Lock, Mail, ArrowRight, Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { auth } from '@/lib/firebase/client';
+import { adminAuth } from '@/lib/firebase/client';
 import { GivoraLogo } from '@/components/shared/givora-logo';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -37,8 +37,8 @@ export default function AdminLoginPage({ params }: { params: Promise<{ locale: s
     }
 
     try {
-      // 1. Authenticate with secure authentication service
-      const userCredential = await signInWithEmailAndPassword(auth, cleanEmail, password);
+      // 1. Authenticate with dedicated admin authentication instance
+      const userCredential = await signInWithEmailAndPassword(adminAuth, cleanEmail, password);
       const user = userCredential.user;
 
       // 2. Fetch authenticated security token
@@ -55,7 +55,7 @@ export default function AdminLoginPage({ params }: { params: Promise<{ locale: s
 
       if (!sessionRes.ok || !sessionData.success) {
         // Sign out immediately if not authorized as an administrator
-        await signOut(auth);
+        await signOut(adminAuth);
 
         if (sessionRes.status === 403 || sessionData.code === 'UNAUTHORIZED_NOT_ADMIN') {
           setError(

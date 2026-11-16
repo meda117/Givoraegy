@@ -9,6 +9,7 @@ import type { Locale } from '@/types';
 
 export interface AnnouncementBarConfig {
   isVisible: boolean;
+  allowDismiss?: boolean;
   mode: 'fixed' | 'ticker' | 'slider' | 'countdown';
   boldText: { ar: string; en: string };
   subText: { ar: string; en: string };
@@ -20,6 +21,7 @@ export interface AnnouncementBarConfig {
 
 const DEFAULT_CONFIG: AnnouncementBarConfig = {
   isVisible: true,
+  allowDismiss: true,
   mode: 'countdown',
   boldText: {
     ar: 'عروض الموسم الحصرية',
@@ -57,7 +59,14 @@ export function AnnouncementBar() {
   const isAr = locale === 'ar';
 
   const [config, setConfig] = useState<AnnouncementBarConfig>(DEFAULT_CONFIG);
-  const [isDismissed, setIsDismissed] = useState(false);
+  const [isDismissed, setIsDismissed] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return sessionStorage.getItem('givora_announcement_bar_closed') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [timeLeft, setTimeLeft] = useState<{ hours: string; minutes: string; seconds: string }>({
     hours: '24',
@@ -233,14 +242,21 @@ export function AnnouncementBar() {
         )}
 
         {/* Dismiss Button */}
-        <button
-          onClick={() => setIsDismissed(true)}
-          className="p-1 rounded text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors flex-shrink-0"
-          aria-label={isAr ? 'إغلاق الإعلان' : 'Dismiss announcement'}
-          title={isAr ? 'إغلاق' : 'Close'}
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
+        {config.allowDismiss !== false && (
+          <button
+            onClick={() => {
+              setIsDismissed(true);
+              try {
+                sessionStorage.setItem('givora_announcement_bar_closed', 'true');
+              } catch (_) {}
+            }}
+            className="w-7 h-7 rounded-full flex items-center justify-center text-neutral-400 hover:text-white hover:bg-neutral-800 active:scale-95 transition-all flex-shrink-0 cursor-pointer"
+            aria-label={isAr ? 'إغلاق الشريط الإعلاني' : 'Close announcement bar'}
+            title={isAr ? 'إغلاق الشريط الإعلاني' : 'Close announcement bar'}
+          >
+            <X className="h-4 w-4 stroke-[2.5]" />
+          </button>
+        )}
       </div>
     </aside>
   );
