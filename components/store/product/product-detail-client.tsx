@@ -20,6 +20,7 @@ import {
   Shapes,
   Gem,
   Info,
+  Ruler,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useCartStore } from '@/lib/store/cart';
@@ -119,11 +120,13 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
 
   // Standard Product Variant choices
   const initialColor = (product.colors && product.colors.length > 0) ? product.colors[0].name : '';
+  const initialSize = (product.sizes && product.sizes.length > 0) ? product.sizes[0].name : '';
   const initialShape = (product.shapes && product.shapes.length > 0) ? product.shapes[0].name : '';
   const initialMaterial = (product.materials && product.materials.length > 0) ? product.materials[0].name : '';
   const initialOption = (product.customOptions && product.customOptions.length > 0) ? product.customOptions[0].name : '';
 
   const [selectedColor, setSelectedColor] = useState(initialColor);
+  const [selectedSize, setSelectedSize] = useState(initialSize);
   const [selectedShape, setSelectedShape] = useState(initialShape);
   const [selectedMaterial, setSelectedMaterial] = useState(initialMaterial);
   const [selectedOption, setSelectedOption] = useState(initialOption);
@@ -136,13 +139,19 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
   const basePriceToUse = hasDiscount ? product.discountedPrice! : product.basePrice;
 
   // Active selected variation items for dynamic pricing
+  const activeColorItem = (product.colors as any[])?.find((c) => c.name === selectedColor);
+  const activeSizeItem = (product.sizes as any[])?.find((s) => s.name === selectedSize);
   const activeShapeItem = (product.shapes as any[])?.find((s) => s.name === selectedShape);
   const activeMaterialItem = (product.materials as any[])?.find((m) => m.name === selectedMaterial);
   const activeOptionItem = (product.customOptions as any[])?.find((o) => o.name === selectedOption);
 
   // Dynamic unit price: use specific price if set (>0), otherwise fallback to basePriceToUse
   let unitPrice = basePriceToUse;
-  if (activeShapeItem?.price && activeShapeItem.price > 0) {
+  if (activeColorItem?.price && activeColorItem.price > 0) {
+    unitPrice = activeColorItem.price;
+  } else if (activeSizeItem?.price && activeSizeItem.price > 0) {
+    unitPrice = activeSizeItem.price;
+  } else if (activeShapeItem?.price && activeShapeItem.price > 0) {
     unitPrice = activeShapeItem.price;
   } else if (activeMaterialItem?.price && activeMaterialItem.price > 0) {
     unitPrice = activeMaterialItem.price;
@@ -162,6 +171,20 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
   const isEngravable = !!(product.isEngravable || product.type === 'engraved' || (product as any).engravedConfig);
 
   const totalPrice = unitPrice * quantity;
+
+  const handleSelectColor = (c: any) => {
+    setSelectedColor(c.name);
+    if (c.imageUrl) {
+      setCustomSelectedImage(c.imageUrl);
+    }
+  };
+
+  const handleSelectSize = (s: any) => {
+    setSelectedSize(s.name);
+    if (s.imageUrl) {
+      setCustomSelectedImage(s.imageUrl);
+    }
+  };
 
   const handleSelectShape = (s: any) => {
     setSelectedShape(s.name);
@@ -187,6 +210,7 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
   const handleAddToCart = () => {
     const selectedAttributes: Record<string, string> = {};
     if (selectedColor) selectedAttributes[isAr ? 'اللون' : 'Color'] = selectedColor;
+    if (selectedSize) selectedAttributes[isAr ? 'المقاس / الحجم' : 'Size'] = selectedSize;
     if (selectedShape) selectedAttributes[isAr ? 'الشكل' : 'Shape'] = selectedShape;
     if (selectedMaterial) selectedAttributes[isAr ? 'الخامة' : 'Material'] = selectedMaterial;
     if (selectedOption) selectedAttributes[isAr ? 'الإضافة / الموديل' : 'Option'] = selectedOption;
@@ -197,6 +221,7 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
       maxPhotos: isPrintable ? maxPhotosAllowed : undefined,
       isEngravable,
       selectedColor: selectedColor || undefined,
+      selectedSize: selectedSize || undefined,
       selectedShape: selectedShape || undefined,
       selectedMaterial: selectedMaterial || undefined,
       selectedAttributes: Object.keys(selectedAttributes).length > 0 ? selectedAttributes : undefined,
@@ -369,34 +394,102 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
             </div>
           )}
 
-          {/* STANDARD PRODUCT VARIANTS: Colors */}
+          {/* STANDARD PRODUCT VARIANTS: Colors (Name + Image + Custom Price) */}
           {product.hasColors && product.colors && product.colors.length > 0 && (
             <div className="space-y-2.5">
-              <label className="text-xs font-bold text-neutral-900 dark:text-white flex items-center gap-2">
-                <Palette className="h-3.5 w-3.5" />
-                <span>{isAr ? 'اللون المفضل:' : 'Color:'}</span>
-                {selectedColor && <span className="font-normal text-neutral-500">{selectedColor}</span>}
+              <label className="text-xs font-bold text-neutral-900 dark:text-white flex items-center justify-between">
+                <span className="flex items-center gap-2">
+                  <Palette className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'اللون:' : 'Color:'}</span>
+                </span>
+                {selectedColor && <span className="font-normal text-neutral-500 text-xs">{selectedColor}</span>}
               </label>
-              <div className="flex flex-wrap gap-2">
-                {product.colors.map((c, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => setSelectedColor(c.name)}
-                    className={cn(
-                      'flex items-center gap-2 px-3 py-1.5 rounded-sm border text-xs font-bold transition-all cursor-pointer active:scale-[0.98]',
-                      selectedColor === c.name
-                        ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 ring-1 ring-black dark:ring-white text-neutral-950 dark:text-white'
-                        : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300'
-                    )}
-                  >
-                    <span
-                      className="w-3.5 h-3.5 rounded-full border border-neutral-300 dark:border-neutral-600"
-                      style={{ backgroundColor: c.hex || '#000' }}
-                    />
-                    <span>{c.name}</span>
-                  </button>
-                ))}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {product.colors.map((c: any, i: number) => {
+                  const isSelected = selectedColor === c.name;
+                  const itemPrice = (c.price && c.price > 0) ? c.price : basePriceToUse;
+                  const hasCustom = c.price && c.price > 0;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => handleSelectColor(c)}
+                      className={cn(
+                        'flex items-center gap-2.5 p-2.5 rounded-sm border text-xs font-bold transition-all text-start cursor-pointer active:scale-[0.98]',
+                        isSelected
+                          ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 ring-1 ring-black dark:ring-white text-neutral-950 dark:text-white shadow-xs'
+                          : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:border-neutral-400'
+                      )}
+                    >
+                      {c.imageUrl ? (
+                        <div className="w-10 h-10 rounded-xs overflow-hidden flex-shrink-0 relative border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-900">
+                          <Image src={c.imageUrl} alt={c.name} fill className="object-cover" />
+                        </div>
+                      ) : (
+                        <div className="w-10 h-10 rounded-xs bg-neutral-100 dark:bg-neutral-700 flex items-center justify-center flex-shrink-0 text-neutral-400">
+                          <Palette className="h-4 w-4 stroke-[1.5]" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-bold leading-tight">{c.name}</p>
+                        <p className={cn('text-[11px] mt-0.5', hasCustom ? 'text-black dark:text-white font-extrabold' : 'text-neutral-500 font-normal')}>
+                          {formatPrice(itemPrice, 'EGP', locale)}
+                        </p>
+                      </div>
+                      {isSelected && <Check className="h-4 w-4 text-black dark:text-white flex-shrink-0 ms-auto" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* STANDARD PRODUCT VARIANTS: Sizes */}
+          {product.hasSizes && product.sizes && product.sizes.length > 0 && (
+            <div className="space-y-2.5">
+              <label className="text-xs font-bold text-neutral-900 dark:text-white flex items-center justify-between">
+                <span className="flex items-center gap-2">
+                  <Ruler className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'الحجم / المقاس:' : 'Size:'}</span>
+                </span>
+                {selectedSize && <span className="font-normal text-neutral-500 text-xs">{selectedSize}</span>}
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {product.sizes.map((s: any, i: number) => {
+                  const isSelected = selectedSize === s.name;
+                  const itemPrice = (s.price && s.price > 0) ? s.price : basePriceToUse;
+                  const hasCustom = s.price && s.price > 0;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => handleSelectSize(s)}
+                      className={cn(
+                        'flex items-center gap-2.5 p-2.5 rounded-sm border text-xs font-bold transition-all text-start cursor-pointer active:scale-[0.98]',
+                        isSelected
+                          ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 ring-1 ring-black dark:ring-white text-neutral-950 dark:text-white shadow-xs'
+                          : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:border-neutral-400'
+                      )}
+                    >
+                      {s.imageUrl ? (
+                        <div className="w-10 h-10 rounded-xs overflow-hidden flex-shrink-0 relative border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-900">
+                          <Image src={s.imageUrl} alt={s.name} fill className="object-cover" />
+                        </div>
+                      ) : (
+                        <div className="w-10 h-10 rounded-xs bg-neutral-100 dark:bg-neutral-700 flex items-center justify-center flex-shrink-0 text-neutral-400">
+                          <Ruler className="h-4 w-4 stroke-[1.5]" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-bold leading-tight">{s.name}</p>
+                        <p className={cn('text-[11px] mt-0.5', hasCustom ? 'text-black dark:text-white font-extrabold' : 'text-neutral-500 font-normal')}>
+                          {formatPrice(itemPrice, 'EGP', locale)}
+                        </p>
+                      </div>
+                      {isSelected && <Check className="h-4 w-4 text-black dark:text-white flex-shrink-0 ms-auto" />}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -661,13 +754,31 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
                   {(product.boxContents && product.boxContents.length > 0) ? (
                     product.boxContents.map((item, idx) => (
                       <div key={item.id || idx} className="p-3 flex items-center justify-between text-xs">
-                        <div className="flex items-center gap-2">
-                          <span className="w-4 text-neutral-400">{idx + 1}.</span>
-                          <span className="font-semibold text-neutral-900 dark:text-white">
-                            {typeof item.name === 'object' ? item.name[locale] || item.name.ar : item.name}
-                          </span>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-4 text-neutral-400 font-bold flex-shrink-0">{idx + 1}.</span>
+                          {item.imageUrl ? (
+                            <div className="relative w-10 h-10 rounded-xs overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 flex-shrink-0">
+                              <Image src={item.imageUrl} alt="" fill className="object-cover" />
+                            </div>
+                          ) : (
+                            <div className="w-10 h-10 rounded-xs bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center flex-shrink-0 text-neutral-400">
+                              <Gift className="h-4 w-4" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <span className="font-bold text-neutral-900 dark:text-white block truncate">
+                              {typeof item.name === 'object' ? item.name[locale] || item.name.ar : item.name}
+                            </span>
+                            {item.description && (
+                              <span className="text-[11px] text-neutral-500 block truncate">
+                                {typeof item.description === 'object' ? item.description[locale] || item.description.ar : item.description}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        <span className="text-neutral-500 dark:text-neutral-400">× {item.quantity}</span>
+                        <span className="text-xs font-bold px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 flex-shrink-0">
+                          × {item.quantity}
+                        </span>
                       </div>
                     ))
                   ) : (

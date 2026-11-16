@@ -30,6 +30,7 @@ import {
   Sparkles,
   X,
   Upload,
+  Ruler,
 } from 'lucide-react';
 import { collection, doc, setDoc, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
@@ -109,12 +110,23 @@ export default function NewProductWorkflowPage() {
   const [extItemName, setExtItemName] = useState('');
   const [extItemQty, setExtItemQty] = useState('1');
   const [extItemDesc, setExtItemDesc] = useState('');
+  const [extItemImage, setExtItemImage] = useState('');
+  const [isUploadingExtImg, setIsUploadingExtImg] = useState(false);
 
-  // 7. خيارات المنتج العادي: ألوان، أشكال، خامات
+  // 7. خيارات المنتج العادي: ألوان، أحجام ومقاسات، أشكال، خامات، إضافات
   const [hasColors, setHasColors] = useState(false);
-  const [colors, setColors] = useState<{ name: string; hex?: string }[]>([]);
+  const [colors, setColors] = useState<ProductVariationItem[]>([]);
   const [newColorName, setNewColorName] = useState('');
-  const [newColorHex, setNewColorHex] = useState('#000000');
+  const [newColorPrice, setNewColorPrice] = useState('');
+  const [newColorImage, setNewColorImage] = useState('');
+  const [isUploadingColorImg, setIsUploadingColorImg] = useState(false);
+
+  const [hasSizes, setHasSizes] = useState(false);
+  const [sizes, setSizes] = useState<ProductVariationItem[]>([]);
+  const [newSizeName, setNewSizeName] = useState('');
+  const [newSizePrice, setNewSizePrice] = useState('');
+  const [newSizeImage, setNewSizeImage] = useState('');
+  const [isUploadingSizeImg, setIsUploadingSizeImg] = useState(false);
 
   const [hasShapes, setHasShapes] = useState(false);
   const [shapes, setShapes] = useState<ProductVariationItem[]>([]);
@@ -251,6 +263,7 @@ export default function NewProductWorkflowPage() {
       source: 'external',
       name: { ar: extItemName.trim(), en: extItemName.trim() },
       description: extItemDesc ? { ar: extItemDesc.trim(), en: extItemDesc.trim() } : undefined,
+      imageUrl: extItemImage.trim() || undefined,
       quantity: parseInt(extItemQty) || 1,
       order: boxContents.length + 1,
     };
@@ -258,6 +271,7 @@ export default function NewProductWorkflowPage() {
     setExtItemName('');
     setExtItemQty('1');
     setExtItemDesc('');
+    setExtItemImage('');
   };
 
   const addCatalogProductToBox = (prod: RealCatalogOption) => {
@@ -266,17 +280,48 @@ export default function NewProductWorkflowPage() {
       source: 'catalog',
       productId: prod.id,
       name: { ar: prod.nameAr, en: prod.nameAr },
+      imageUrl: prod.image || undefined,
+      price: prod.price,
       quantity: 1,
       order: boxContents.length + 1,
     };
     setBoxContents([...boxContents, newItem]);
   };
 
-  // إدارة الألوان
+  // إدارة الألوان (اسم وصورة وسعر - بدون كود لون)
   const addColorItem = () => {
     if (!newColorName.trim()) return;
-    setColors([...colors, { name: newColorName.trim(), hex: newColorHex }]);
+    const priceNum = parseFloat(newColorPrice);
+    setColors([
+      ...colors,
+      {
+        id: `color_${Date.now()}`,
+        name: newColorName.trim(),
+        price: !isNaN(priceNum) && priceNum > 0 ? priceNum : null,
+        imageUrl: newColorImage.trim() || undefined,
+      },
+    ]);
     setNewColorName('');
+    setNewColorPrice('');
+    setNewColorImage('');
+  };
+
+  // إدارة الأحجام والمقاسات
+  const addSizeItem = () => {
+    if (!newSizeName.trim()) return;
+    const priceNum = parseFloat(newSizePrice);
+    setSizes([
+      ...sizes,
+      {
+        id: `size_${Date.now()}`,
+        name: newSizeName.trim(),
+        price: !isNaN(priceNum) && priceNum > 0 ? priceNum : null,
+        imageUrl: newSizeImage.trim() || undefined,
+      },
+    ]);
+    setNewSizeName('');
+    setNewSizePrice('');
+    setNewSizeImage('');
   };
 
   // رفع مباشر لصورة الخاصية (شكل / خامة / إضافة)
@@ -434,6 +479,9 @@ export default function NewProductWorkflowPage() {
         productPayload.hasColors = hasColors;
         productPayload.colors = hasColors ? colors : [];
 
+        productPayload.hasSizes = hasSizes;
+        productPayload.sizes = hasSizes ? sizes : [];
+
         productPayload.hasShapes = hasShapes;
         productPayload.shapes = hasShapes ? shapes : [];
 
@@ -540,8 +588,10 @@ export default function NewProductWorkflowPage() {
                 setUploadedMedia([]);
                 setBoxContents([]);
                 setColors([]);
+                setSizes([]);
                 setShapes([]);
                 setMaterials([]);
+                setCustomOptions([]);
               }}
             >
               إضافة منتج آخر
@@ -717,21 +767,28 @@ export default function NewProductWorkflowPage() {
               </div>
 
               {(() => {
+                const effectiveMainSlug = selectedType === 'gift_box' ? 'gift-boxes' : mainCategory;
                 const activeMain = availableMainCats.find(
-                  (mc) => mc.slug === mainCategory || mc.id === mainCategory
+                  (mc) => mc.slug === effectiveMainSlug || mc.id === effectiveMainSlug
                 );
                 const activeSubs = (activeMain?.subcategories || []).filter(
                   (s) => s.isVisible !== false
                 );
-                const displaySubs =
-                  activeSubs.length > 0
-                    ? activeSubs.map((s) => ({ id: s.slug || s.id, nameAr: s.name?.ar || s.name?.en }))
-                    : categoriesList;
+                const extraSubs = categoriesList.filter(
+                  (c) => c.mainCategory === effectiveMainSlug && !activeSubs.some((s) => s.id === c.id || s.slug === c.id)
+                );
+                const displaySubs = [
+                  ...activeSubs.map((s) => ({ id: s.slug || s.id, nameAr: s.name?.ar || s.name?.en })),
+                  ...extraSubs.map((c) => ({ id: c.id, nameAr: c.nameAr })),
+                ];
 
                 return (
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-bold text-[var(--text-main)]">
-                      القسم الفرعي
+                    <label className="text-xs font-bold text-[var(--text-main)] flex items-center justify-between">
+                      <span>القسم الفرعي {selectedType === 'gift_box' ? '(في قسم بوكسات الهدايا)' : ''}</span>
+                      {selectedType === 'gift_box' && (
+                        <span className="text-[10px] text-emerald-600 font-bold">يقرأ أقسام البوكسات تلقائياً</span>
+                      )}
                     </label>
                     <select
                       value={selectedCategoryId}
@@ -983,16 +1040,56 @@ export default function NewProductWorkflowPage() {
         <div className="space-y-6 animate-in fade-in">
           {/* ================= IF GIFT BOX ================= */}
           {selectedType === 'gift_box' && (
-            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-5 shadow-xs">
+            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-6 shadow-xs">
               <div className="border-b border-[var(--border-color)] pb-3">
                 <h2 className="text-base font-black text-[var(--text-main)]">
-                  محتويات البوكس وتحديد الفئة المستهدفة
+                  تجهيز البوكس، الأقسام الفرعية، ومحتويات الهدية
                 </h2>
                 <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  حدد ما يحتويه هذا البوكس ومن تناسبه هذه الهدية
+                  حدد القسم الفرعي في بوكسات الهدايا والمكونات المضمنة داخل البوكس
                 </p>
               </div>
 
+              {/* Gift Box Subcategory selector */}
+              {(() => {
+                const giftBoxMain = availableMainCats.find(
+                  (mc) => mc.slug === 'gift-boxes' || mc.id === 'gift-boxes'
+                );
+                const subs = (giftBoxMain?.subcategories || []).filter((s) => s.isVisible !== false);
+                const extraSubs = categoriesList.filter(
+                  (c) => c.mainCategory === 'gift-boxes' && !subs.some((s) => s.id === c.id || s.slug === c.id)
+                );
+                const allGiftBoxSubs = [
+                  ...subs.map((s) => ({ id: s.slug || s.id, nameAr: s.name?.ar || s.name?.en })),
+                  ...extraSubs.map((c) => ({ id: c.id, nameAr: c.nameAr })),
+                ];
+
+                return (
+                  <div className="p-4 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] space-y-2">
+                    <label className="text-xs font-bold text-[var(--text-main)] flex items-center justify-between">
+                      <span className="flex items-center gap-2">
+                        <Gift className="h-4 w-4" />
+                        <span>القسم الفرعي في بوكسات الهدايا *</span>
+                      </span>
+                      <span className="text-[11px] text-[var(--text-secondary)] font-normal">تم جلب الأقسام من لوحة التحكم</span>
+                    </label>
+                    <select
+                      value={selectedCategoryId}
+                      onChange={(e) => setSelectedCategoryId(e.target.value)}
+                      className="w-full h-11 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] px-3 text-xs font-bold"
+                    >
+                      <option value="">بدون قسم فرعي محدد (يظهر في القسم الرئيسي للبوكسات)</option>
+                      {allGiftBoxSubs.map((sub) => (
+                        <option key={sub.id} value={sub.id}>
+                          {sub.nameAr}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })()}
+
+              {/* Target Audience */}
               <div className="space-y-3">
                 <label className="text-xs font-bold text-[var(--text-main)] block">
                   الفئة المستهدفة للبوكس
@@ -1022,10 +1119,24 @@ export default function NewProductWorkflowPage() {
               </div>
 
               {/* Box Items List */}
-              <div className="space-y-3 pt-3 border-t border-[var(--border-color)]">
-                <label className="text-xs font-bold text-[var(--text-main)] block">
-                  مكونات وعناصر البوكس ({boxContents.length})
-                </label>
+              <div className="space-y-4 pt-4 border-t border-[var(--border-color)]">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-black text-[var(--text-main)]">
+                      مكونات وعناصر البوكس المضمنة ({boxContents.length})
+                    </h3>
+                    <p className="text-[11px] text-[var(--text-secondary)]">تظهر هذه المكونات للعميل داخل صفحة تفاصيل البوكس</p>
+                  </div>
+                  {boxContents.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setBoxContents([])}
+                      className="text-xs text-red-500 hover:underline"
+                    >
+                      مسح كافة المكونات
+                    </button>
+                  )}
+                </div>
 
                 {boxContents.length > 0 ? (
                   <div className="space-y-2">
@@ -1034,25 +1145,65 @@ export default function NewProductWorkflowPage() {
                         key={item.id}
                         className="flex items-center justify-between p-3 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)]"
                       >
-                        <div className="flex items-center gap-3">
-                          <span className="w-6 h-6 rounded-full bg-[var(--text-main)] text-[var(--bg-main)] flex items-center justify-center text-xs font-bold">
-                            {idx + 1}
-                          </span>
-                          <div>
-                            <p className="text-xs font-bold text-[var(--text-main)]">{item.name.ar}</p>
+                        <div className="flex items-center gap-3 min-w-0">
+                          {item.imageUrl ? (
+                            <div className="relative w-11 h-11 rounded-xs overflow-hidden border border-[var(--border-color)] bg-white dark:bg-neutral-800 flex-shrink-0">
+                              <Image src={item.imageUrl} alt="" fill className="object-cover" />
+                            </div>
+                          ) : (
+                            <div className="w-11 h-11 rounded-xs bg-[var(--card-bg)] border border-[var(--border-color)] flex items-center justify-center text-neutral-400 flex-shrink-0">
+                              <Gift className="h-5 w-5" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-black text-[var(--text-main)] truncate">
+                                {typeof item.name === 'object' ? item.name.ar : item.name}
+                              </span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-xs font-bold border border-[var(--border-color)] bg-[var(--card-bg)] text-[var(--text-secondary)]">
+                                {item.source === 'catalog' ? 'من منتجات الموقع' : 'منتج خارجي'}
+                              </span>
+                            </div>
                             {item.description?.ar && (
-                              <p className="text-[11px] text-[var(--text-secondary)]">{item.description.ar}</p>
+                              <p className="text-[11px] text-[var(--text-secondary)] truncate">{item.description.ar}</p>
+                            )}
+                            {item.price && item.price > 0 && (
+                              <p className="text-[11px] font-bold text-neutral-500">{formatPrice(item.price, 'EGP', 'ar')}</p>
                             )}
                           </div>
                         </div>
-                        <div className="flex items-center gap-3">
-                          <span className="text-xs font-bold px-2 py-0.5 rounded-xs bg-[var(--card-bg)] border border-[var(--border-color)]">
-                            العدد: {item.quantity}
-                          </span>
+
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          {/* Qty controls */}
+                          <div className="flex items-center border border-[var(--border-color)] rounded-xs bg-[var(--card-bg)] h-7">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const newQty = Math.max(1, (item.quantity || 1) - 1);
+                                setBoxContents(boxContents.map((b) => (b.id === item.id ? { ...b, quantity: newQty } : b)));
+                              }}
+                              className="px-2 h-full text-xs font-bold hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                            >
+                              -
+                            </button>
+                            <span className="px-2 text-xs font-bold text-[var(--text-main)]">{item.quantity}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const newQty = (item.quantity || 1) + 1;
+                                setBoxContents(boxContents.map((b) => (b.id === item.id ? { ...b, quantity: newQty } : b)));
+                              }}
+                              className="px-2 h-full text-xs font-bold hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                            >
+                              +
+                            </button>
+                          </div>
+
                           <button
                             type="button"
                             onClick={() => setBoxContents(boxContents.filter((b) => b.id !== item.id))}
-                            className="p-1 text-red-500 hover:text-red-700"
+                            className="p-1.5 text-red-500 hover:text-red-700"
+                            title="حذف المكون"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -1061,19 +1212,91 @@ export default function NewProductWorkflowPage() {
                     ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-[var(--text-secondary)] italic">
-                    لم تتم إضافة أي مكونات بعد إلى محتويات البوكس. أضف عناصر يدوية أو اختر من الكتالوج بالأسفل.
+                  <p className="text-xs text-[var(--text-secondary)] italic p-3 border border-dashed border-[var(--border-color)] rounded-sm text-center">
+                    لم تتم إضافة أي مكونات بعد إلى محتويات البوكس. يمكنك إضافة منتجات من الموقع أو إضافة منتجات ومكونات خارجية بالأسفل.
                   </p>
                 )}
 
-                {/* Add Manual Item Input */}
-                <div className="p-4 rounded-sm border border-dashed border-[var(--border-color)] space-y-3 bg-[var(--bg-main)]">
-                  <span className="text-xs font-bold text-[var(--text-main)] block">
-                    + إضافة مكون يدوي للبوكس (مثل: شوكولاتة، كارت إهداء، إضاءة ليد)
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                {/* 1. Pick from Store Products (من منتجات الموقع نفسه) */}
+                <div className="p-4 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-black text-[var(--text-main)] block flex items-center gap-1.5">
+                        <Package className="h-4 w-4" />
+                        <span>إضافة منتجات من الموقع نفسه داخل البوكس</span>
+                      </span>
+                      <p className="text-[11px] text-[var(--text-secondary)]">اختر من المنتجات الموجودة في الموقع لإدراجها تلقائياً بالبوكس</p>
+                    </div>
+                    <div className="w-full sm:w-64">
+                      <Input
+                        placeholder="بحث في منتجات الموقع..."
+                        value={catalogSearch}
+                        onChange={(e) => setCatalogSearch(e.target.value)}
+                        leftElement={<Search className="h-3.5 w-3.5" />}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  {catalogOptions.length > 0 ? (
+                    <div className="max-h-60 overflow-y-auto space-y-1.5 pe-1 border border-[var(--border-color)] rounded-sm p-2 bg-[var(--card-bg)]">
+                      {catalogOptions
+                        .filter((p) => !catalogSearch.trim() || p.nameAr.toLowerCase().includes(catalogSearch.trim().toLowerCase()))
+                        .slice(0, 30)
+                        .map((cProd) => {
+                          const isAlreadyIn = boxContents.some((b) => b.productId === cProd.id);
+                          return (
+                            <div
+                              key={cProd.id}
+                              className="flex items-center justify-between p-2 rounded-xs border border-neutral-100 dark:border-neutral-800 hover:border-black/30 dark:hover:border-white/30 transition-all bg-[var(--bg-main)]"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                {cProd.image ? (
+                                  <div className="relative w-8 h-8 rounded-xs overflow-hidden flex-shrink-0 border border-neutral-200 dark:border-neutral-700">
+                                    <Image src={cProd.image} alt="" fill className="object-cover" />
+                                  </div>
+                                ) : (
+                                  <div className="w-8 h-8 rounded-xs bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center flex-shrink-0 text-neutral-400">
+                                    <Package className="h-4 w-4" />
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-[var(--text-main)] truncate">{cProd.nameAr}</p>
+                                  <p className="text-[10px] text-neutral-500 font-mono">{formatPrice(cProd.price, 'EGP', 'ar')}</p>
+                                </div>
+                              </div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={isAlreadyIn ? 'secondary' : 'outline'}
+                                onClick={() => addCatalogProductToBox(cProd)}
+                                className="h-7 px-2.5 text-xs font-bold flex-shrink-0"
+                              >
+                                <Plus className="h-3 w-3 me-1" />
+                                {isAlreadyIn ? 'إضافة قطعة أخرى' : 'إضافة للبوكس'}
+                              </Button>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[var(--text-secondary)] italic">لا توجد منتجات مسجلة في الموقع حالياً.</p>
+                  )}
+                </div>
+
+                {/* 2. Add External Product Manually (منتجات خارج الموقع باسم وصورة يدوي) */}
+                <div className="p-4 rounded-md border border-dashed border-[var(--border-color)] bg-[var(--bg-main)] space-y-4">
+                  <div>
+                    <span className="text-xs font-black text-[var(--text-main)] block flex items-center gap-1.5">
+                      <Plus className="h-4 w-4" />
+                      <span>إضافة منتجات من خارج الموقع يدوياً (اسم وصورة المنتج)</span>
+                    </span>
+                    <p className="text-[11px] text-[var(--text-secondary)]">أدخل اسم المنتج الخارجي، الكمية، وارفع صورته مباشرة للبوكس</p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <Input
-                      placeholder="اسم المكون (مثال: برطمان كاندي)"
+                      placeholder="اسم المنتج الخارجي (مثال: برطمان كاندي، دبدوب)"
                       value={extItemName}
                       onChange={(e) => setExtItemName(e.target.value)}
                       className="sm:col-span-2"
@@ -1084,33 +1307,86 @@ export default function NewProductWorkflowPage() {
                       value={extItemQty}
                       onChange={(e) => setExtItemQty(e.target.value)}
                     />
-                    <Button type="button" onClick={addExternalItemToBox} size="md">
-                      إضافة للبوكس
-                    </Button>
                   </div>
-                </div>
 
-                {/* Pick from real catalog */}
-                {catalogOptions.length > 0 && (
-                  <div className="space-y-2 pt-2">
-                    <span className="text-xs font-bold text-[var(--text-secondary)] block">
-                      أو أضف منتج من الكتالوج الحالي ليكون ضمن مكونات هذا البوكس:
-                    </span>
-                    <div className="flex gap-2 overflow-x-auto pb-2">
-                      {catalogOptions.slice(0, 6).map((cProd) => (
+                  <Input
+                    placeholder="وصف مختصر للمنتج الخارجي (اختياري - يظهر أسفل الاسم)"
+                    value={extItemDesc}
+                    onChange={(e) => setExtItemDesc(e.target.value)}
+                  />
+
+                  {/* External Item Image Picker / Upload */}
+                  <div className="p-3 bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-[var(--text-main)] flex items-center gap-1.5">
+                        <ImageIcon className="h-3.5 w-3.5" />
+                        <span>صورة المنتج الخارجي (اختياري):</span>
+                      </span>
+                      {extItemImage && (
                         <button
-                          key={cProd.id}
                           type="button"
-                          onClick={() => addCatalogProductToBox(cProd)}
-                          className="px-3 py-1.5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] hover:border-black text-xs font-bold flex items-center gap-2 flex-shrink-0"
+                          onClick={() => setExtItemImage('')}
+                          className="text-[11px] text-red-500 hover:underline cursor-pointer"
                         >
-                          <Plus className="h-3.5 w-3.5" />
-                          <span>{cProd.nameAr}</span>
+                          إزالة الصورة
                         </button>
-                      ))}
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      {extItemImage ? (
+                        <div className="relative w-12 h-12 rounded-sm overflow-hidden border border-[var(--border-color)] flex-shrink-0">
+                          <Image src={extItemImage} alt="" fill className="object-cover" />
+                        </div>
+                      ) : (
+                        <div className="w-12 h-12 rounded-sm border border-dashed border-[var(--border-color)] flex items-center justify-center flex-shrink-0 text-neutral-400">
+                          <ImageIcon className="h-5 w-5" />
+                        </div>
+                      )}
+
+                      <div className="flex-1 flex flex-wrap items-center gap-2">
+                        <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xs border border-[var(--border-color)] bg-white dark:bg-neutral-800 text-xs font-bold hover:border-black dark:hover:border-white transition-colors">
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>{isUploadingExtImg ? 'جاري الرفع...' : 'رفع صورة من الجهاز'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            disabled={isUploadingExtImg}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) handleDirectVariationUpload(file, setExtItemImage, setIsUploadingExtImg);
+                            }}
+                          />
+                        </label>
+
+                        {uploadedMedia.length > 0 && (
+                          <div className="flex items-center gap-1.5 overflow-x-auto max-w-[280px] py-1">
+                            {uploadedMedia.map((m, mIdx) => (
+                              <button
+                                key={mIdx}
+                                type="button"
+                                onClick={() => setExtItemImage(m.url)}
+                                className={cn(
+                                  'relative w-8 h-8 rounded-xs overflow-hidden border transition-all flex-shrink-0 cursor-pointer',
+                                  extItemImage === m.url
+                                    ? 'border-black dark:border-white ring-1 ring-black dark:ring-white'
+                                    : 'border-neutral-200 dark:border-neutral-700 opacity-60 hover:opacity-100'
+                                )}
+                              >
+                                <Image src={m.url} alt="" fill className="object-cover" />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
-                )}
+
+                  <Button type="button" onClick={addExternalItemToBox} size="md">
+                    + إضافة المنتج الخارجي للبوكس
+                  </Button>
+                </div>
               </div>
             </div>
           )}
@@ -1118,18 +1394,18 @@ export default function NewProductWorkflowPage() {
           {/* ================= IF STANDARD PRODUCT ================= */}
           {selectedType === 'standard' && (
             <div className="space-y-6">
-              {/* BLOCK 1: VARIANTS (Colors, Shapes, Materials) */}
+              {/* BLOCK 1: VARIANTS (Colors, Sizes, Shapes, Materials) */}
               <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-md p-6 space-y-6 shadow-xs">
                 <div className="border-b border-[var(--border-color)] pb-3">
                   <h2 className="text-base font-black text-[var(--text-main)]">
-                    خيارات ومتغيرات المنتج (ألوان، أشكال، خامات)
+                    خيارات ومتغيرات المنتج (ألوان، أحجام ومقاسات، أشكال، خامات)
                   </h2>
                   <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                    حدد ما إذا كان للمنتج خيارات يختار منها العميل قبل الإضافة للسلة
+                    حدد ما إذا كان للمنتج خيارات يختار منها العميل قبل الإضافة للسلة مع صورة وسعر خاص لكل اختيار
                   </p>
                 </div>
 
-                {/* Option 1: Colors */}
+                {/* Option 1: Colors (Name, Image, Price - No Hex Code) */}
                 <div className="p-4 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] space-y-4">
                   <label className="flex items-center gap-3 cursor-pointer">
                     <input
@@ -1142,54 +1418,276 @@ export default function NewProductWorkflowPage() {
                       <Palette className="h-4 w-4 text-[var(--text-main)]" />
                       <div>
                         <p className="text-xs font-bold text-[var(--text-main)]">هل للمنتج ألوان متعددة؟</p>
-                        <p className="text-[11px] text-[var(--text-secondary)]">تفعيل خيارات الألوان ليختار العميل اللون المفضل</p>
+                        <p className="text-[11px] text-[var(--text-secondary)]">تفعيل خيارات الألوان (اسم اللون وصورته مع إمكانية تحديد سعر خاص لكل لون)</p>
                       </div>
                     </div>
                   </label>
 
                   {hasColors && (
-                    <div className="pt-3 border-t border-[var(--border-color)] space-y-3">
-                      <div className="flex flex-wrap items-center gap-2">
+                    <div className="pt-3 border-t border-[var(--border-color)] space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <Input
-                          placeholder="اسم اللون (مثال: أسود، فضي، ذهبي، كحلي)"
+                          placeholder="اسم اللون (مثال: أبيض لؤلؤي، أسود ملكي، ذهبي، كحلي)"
                           value={newColorName}
                           onChange={(e) => setNewColorName(e.target.value)}
-                          className="flex-1 min-w-[200px]"
                         />
-                        <div className="flex items-center gap-2">
-                          <label className="text-xs text-[var(--text-secondary)] font-medium">كود اللون:</label>
-                          <input
-                            type="color"
-                            value={newColorHex}
-                            onChange={(e) => setNewColorHex(e.target.value)}
-                            className="w-10 h-10 rounded-sm border border-[var(--border-color)] cursor-pointer"
-                          />
-                        </div>
-                        <Button type="button" onClick={addColorItem} size="md">
-                          + إضافة لون
-                        </Button>
+                        <Input
+                          type="number"
+                          placeholder="السعر الخاص باللون (اختياري - افتراضياً سعر المنتج الأساسي)"
+                          value={newColorPrice}
+                          onChange={(e) => setNewColorPrice(e.target.value)}
+                        />
                       </div>
 
-                      {colors.length > 0 && (
-                        <div className="flex flex-wrap gap-2 pt-2">
-                          {colors.map((c, idx) => (
-                            <span
-                              key={idx}
-                              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-xs font-bold"
+                      {/* Image selector for Color */}
+                      <div className="p-3 bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-[var(--text-main)] flex items-center gap-1.5">
+                            <ImageIcon className="h-3.5 w-3.5" />
+                            <span>صورة هذا اللون (تتحدث الصورة الرئيسية تلقائياً عند اختيار العميل للون):</span>
+                          </span>
+                          {newColorImage && (
+                            <button
+                              type="button"
+                              onClick={() => setNewColorImage('')}
+                              className="text-[11px] text-red-500 hover:underline cursor-pointer"
                             >
-                              <span
-                                className="w-3.5 h-3.5 rounded-full border border-neutral-300"
-                                style={{ backgroundColor: c.hex || '#000' }}
+                              إزالة الصورة
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          {newColorImage ? (
+                            <div className="relative w-12 h-12 rounded-sm overflow-hidden border border-[var(--border-color)] flex-shrink-0">
+                              <Image src={newColorImage} alt="" fill className="object-cover" />
+                            </div>
+                          ) : (
+                            <div className="w-12 h-12 rounded-sm border border-dashed border-[var(--border-color)] flex items-center justify-center flex-shrink-0 text-neutral-400">
+                              <Palette className="h-5 w-5" />
+                            </div>
+                          )}
+
+                          <div className="flex-1 flex flex-wrap items-center gap-2">
+                            <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xs border border-[var(--border-color)] bg-white dark:bg-neutral-800 text-xs font-bold hover:border-black dark:hover:border-white transition-colors">
+                              <Upload className="h-3.5 w-3.5" />
+                              <span>{isUploadingColorImg ? 'جاري الرفع...' : 'رفع صورة من الجهاز'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                disabled={isUploadingColorImg}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) handleDirectVariationUpload(file, setNewColorImage, setIsUploadingColorImg);
+                                }}
                               />
-                              <span>{c.name}</span>
+                            </label>
+
+                            {uploadedMedia.length > 0 && (
+                              <div className="flex items-center gap-1.5 overflow-x-auto max-w-[280px] py-1">
+                                {uploadedMedia.map((m, mIdx) => (
+                                  <button
+                                    key={mIdx}
+                                    type="button"
+                                    onClick={() => setNewColorImage(m.url)}
+                                    className={cn(
+                                      'relative w-8 h-8 rounded-xs overflow-hidden border transition-all flex-shrink-0 cursor-pointer',
+                                      newColorImage === m.url
+                                        ? 'border-black dark:border-white ring-1 ring-black dark:ring-white'
+                                        : 'border-neutral-200 dark:border-neutral-700 opacity-60 hover:opacity-100'
+                                    )}
+                                  >
+                                    <Image src={m.url} alt="" fill className="object-cover" />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <Button type="button" onClick={addColorItem} size="md">
+                        + إضافة اللون
+                      </Button>
+
+                      {colors.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 pt-2">
+                          {colors.map((c, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-center justify-between p-2.5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-xs font-bold shadow-2xs"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                {c.imageUrl ? (
+                                  <div className="relative w-9 h-9 rounded-xs overflow-hidden border border-[var(--border-color)] flex-shrink-0">
+                                    <Image src={c.imageUrl} alt="" fill className="object-cover" />
+                                  </div>
+                                ) : (
+                                  <div className="w-9 h-9 rounded-xs bg-[var(--bg-main)] flex items-center justify-center flex-shrink-0 text-neutral-400">
+                                    <Palette className="h-4 w-4" />
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <p className="truncate font-black">{c.name}</p>
+                                  <p className="text-[11px] text-neutral-500 font-normal">
+                                    {c.price ? formatPrice(c.price, 'EGP', 'ar') : 'سعر المنتج الأساسي'}
+                                  </p>
+                                </div>
+                              </div>
                               <button
                                 type="button"
                                 onClick={() => setColors(colors.filter((_, i) => i !== idx))}
-                                className="text-red-500 hover:text-red-700"
+                                className="p-1 text-red-500 hover:text-red-700 flex-shrink-0"
                               >
-                                <X className="h-3.5 w-3.5" />
+                                <X className="h-4 w-4" />
                               </button>
-                            </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Option 2: Sizes / Dimensions */}
+                <div className="p-4 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] space-y-4">
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hasSizes}
+                      onChange={(e) => setHasSizes(e.target.checked)}
+                      className="h-4 w-4 accent-black"
+                    />
+                    <div className="flex items-center gap-2">
+                      <Ruler className="h-4 w-4 text-[var(--text-main)]" />
+                      <div>
+                        <p className="text-xs font-bold text-[var(--text-main)]">هل للمنتج أحجام أو مقاسات متعددة؟</p>
+                        <p className="text-[11px] text-[var(--text-secondary)]">تفعيل خيارات الحجم والمقاس (صغير، متوسط، كبير، أو أبعاد بالسنتيمتر) مع تحديد سعر خاص لكل مقاس</p>
+                      </div>
+                    </div>
+                  </label>
+
+                  {hasSizes && (
+                    <div className="pt-3 border-t border-[var(--border-color)] space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <Input
+                          placeholder="اسم الحجم أو المقاس (مثال: صغير 20 سم، وسط، كبير، 20x30 سم، S، M، L)"
+                          value={newSizeName}
+                          onChange={(e) => setNewSizeName(e.target.value)}
+                        />
+                        <Input
+                          type="number"
+                          placeholder="السعر الخاص بالمقاس (اختياري - افتراضياً سعر المنتج الأساسي)"
+                          value={newSizePrice}
+                          onChange={(e) => setNewSizePrice(e.target.value)}
+                        />
+                      </div>
+
+                      {/* Image selector for Size (optional) */}
+                      <div className="p-3 bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-[var(--text-main)] flex items-center gap-1.5">
+                            <ImageIcon className="h-3.5 w-3.5" />
+                            <span>صورة توضيحية لهذا المقاس (اختياري):</span>
+                          </span>
+                          {newSizeImage && (
+                            <button
+                              type="button"
+                              onClick={() => setNewSizeImage('')}
+                              className="text-[11px] text-red-500 hover:underline cursor-pointer"
+                            >
+                              إزالة الصورة
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          {newSizeImage ? (
+                            <div className="relative w-12 h-12 rounded-sm overflow-hidden border border-[var(--border-color)] flex-shrink-0">
+                              <Image src={newSizeImage} alt="" fill className="object-cover" />
+                            </div>
+                          ) : (
+                            <div className="w-12 h-12 rounded-sm border border-dashed border-[var(--border-color)] flex items-center justify-center flex-shrink-0 text-neutral-400">
+                              <Ruler className="h-5 w-5" />
+                            </div>
+                          )}
+
+                          <div className="flex-1 flex flex-wrap items-center gap-2">
+                            <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xs border border-[var(--border-color)] bg-white dark:bg-neutral-800 text-xs font-bold hover:border-black dark:hover:border-white transition-colors">
+                              <Upload className="h-3.5 w-3.5" />
+                              <span>{isUploadingSizeImg ? 'جاري الرفع...' : 'رفع صورة من الجهاز'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                disabled={isUploadingSizeImg}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) handleDirectVariationUpload(file, setNewSizeImage, setIsUploadingSizeImg);
+                                }}
+                              />
+                            </label>
+
+                            {uploadedMedia.length > 0 && (
+                              <div className="flex items-center gap-1.5 overflow-x-auto max-w-[280px] py-1">
+                                {uploadedMedia.map((m, mIdx) => (
+                                  <button
+                                    key={mIdx}
+                                    type="button"
+                                    onClick={() => setNewSizeImage(m.url)}
+                                    className={cn(
+                                      'relative w-8 h-8 rounded-xs overflow-hidden border transition-all flex-shrink-0 cursor-pointer',
+                                      newSizeImage === m.url
+                                        ? 'border-black dark:border-white ring-1 ring-black dark:ring-white'
+                                        : 'border-neutral-200 dark:border-neutral-700 opacity-60 hover:opacity-100'
+                                    )}
+                                  >
+                                    <Image src={m.url} alt="" fill className="object-cover" />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <Button type="button" onClick={addSizeItem} size="md">
+                        + إضافة الحجم / المقاس
+                      </Button>
+
+                      {sizes.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 pt-2">
+                          {sizes.map((s, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-center justify-between p-2.5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-xs font-bold shadow-2xs"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                {s.imageUrl ? (
+                                  <div className="relative w-9 h-9 rounded-xs overflow-hidden border border-[var(--border-color)] flex-shrink-0">
+                                    <Image src={s.imageUrl} alt="" fill className="object-cover" />
+                                  </div>
+                                ) : (
+                                  <div className="w-9 h-9 rounded-xs bg-[var(--bg-main)] flex items-center justify-center flex-shrink-0 text-neutral-400">
+                                    <Ruler className="h-4 w-4" />
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <p className="truncate font-black">{s.name}</p>
+                                  <p className="text-[11px] text-neutral-500 font-normal">
+                                    {s.price ? formatPrice(s.price, 'EGP', 'ar') : 'سعر المنتج الأساسي'}
+                                  </p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setSizes(sizes.filter((_, i) => i !== idx))}
+                                className="p-1 text-red-500 hover:text-red-700 flex-shrink-0"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            </div>
                           ))}
                         </div>
                       )}

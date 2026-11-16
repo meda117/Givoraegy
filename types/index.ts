@@ -234,9 +234,11 @@ export interface Product {
   variantCombinations?: ProductVariantCombination[];
   variants?: ProductVariant[]; // legacy support
 
-  // Standard Product Options (Colors, Shapes, Materials, Additions)
+  // Standard Product Options (Colors, Sizes, Shapes, Materials, Additions)
   hasColors?: boolean;
-  colors?: { name: string; hex?: string }[];
+  colors?: (ProductVariationItem & { hex?: string })[];
+  hasSizes?: boolean;
+  sizes?: ProductVariationItem[];
   hasShapes?: boolean;
   shapes?: ProductVariationItem[];
   hasMaterials?: boolean;
@@ -567,6 +569,7 @@ export interface OrderCustomizationSnapshot {
   isEngravable?: boolean;
   // Selected variants:
   selectedColor?: string;
+  selectedSize?: string;
   selectedShape?: string;
   selectedMaterial?: string;
   // Customer text / engraving:
