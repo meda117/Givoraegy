@@ -1,49 +1,49 @@
 'use client';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Gift, Sparkles } from 'lucide-react';
-import { useTranslations } from 'next-intl';
-import type { Locale } from '@/types';
+import { ArrowRight, Gift, Sparkles, Package } from 'lucide-react';
+import { listenMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
+import type { MainCategoryConfig, Locale } from '@/types';
 
 export function CategoryCards({ locale }: { locale: Locale }) {
-  const t = useTranslations('home');
+  const isAr = locale === 'ar';
+  const [categories, setCategories] = useState<MainCategoryConfig[]>(DEFAULT_MAIN_CATEGORIES);
 
-  const categories = [
-    {
-      id: 'gift-boxes',
-      icon: Gift,
-      title: t('categoryGiftBoxes'),
-      desc: t('categoryGiftBoxesDesc'),
-      href: `/${locale}/gift-boxes`,
-      badge: locale === 'ar' ? 'الأكثر طلباً' : 'Curated',
-    },
-    {
-      id: 'trending-gifts',
-      icon: Sparkles,
-      title: t('categoryTrending'),
-      desc: t('categoryTrendingDesc'),
-      href: `/${locale}/trending-gifts`,
-      badge: locale === 'ar' ? 'تخصيص بالاسم' : 'Personalized',
-    },
-  ];
+  useEffect(() => {
+    const unsub = listenMainCategories((cats) => {
+      const visible = cats.filter((c) => c.isVisible !== false);
+      if (visible.length > 0) {
+        setCategories(visible);
+      }
+    });
+    return () => unsub();
+  }, []);
 
   return (
     <div>
       <div className="text-center max-w-xl mx-auto mb-10">
         <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-neutral-950 dark:text-white mb-2">
-          {locale === 'ar' ? 'أقسام الهدايا' : 'Gift Collections'}
+          {isAr ? 'أقسام الهدايا' : 'Gift Collections'}
         </h2>
         <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400">
-          {locale === 'ar' ? 'اختار الفئة المناسبة لهديتك وخلي الباقي علينا' : 'Explore our signature physical gift collections'}
+          {isAr ? 'اختار الفئة المناسبة لهديتك وخلي الباقي علينا' : 'Explore our signature physical gift collections'}
         </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {categories.map((cat) => {
-          const Icon = cat.icon;
+      <div className={`grid grid-cols-1 ${categories.length === 1 ? 'max-w-xl mx-auto' : categories.length === 2 ? 'md:grid-cols-2' : 'md:grid-cols-3'} gap-6`}>
+        {categories.map((cat, idx) => {
+          const title = cat.name?.[locale] || cat.name?.ar;
+          const desc = cat.description?.[locale] || cat.description?.ar || (isAr ? 'تشكيلة مميزة من الهدايا الراقية لكل مناسبة' : 'Curated premium gifts');
+          const badge = cat.badge?.[locale] || cat.badge?.ar || (isAr ? 'تشكيلة حصرية' : 'Exclusive');
+          const targetHref = `/${locale}/${cat.slug || cat.id}`;
+
+          // Choose appropriate monochrome icon
+          const Icon = idx === 0 ? Gift : idx === 1 ? Sparkles : Package;
+
           return (
             <Link
               key={cat.id}
-              href={cat.href}
+              href={targetHref}
               className="group relative overflow-hidden rounded-sm p-7 sm:p-9 border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#151515] hover:border-black dark:hover:border-white transition-all duration-200 flex flex-col justify-between min-h-[240px]"
             >
               <div className="flex items-start justify-between">
@@ -51,19 +51,19 @@ export function CategoryCards({ locale }: { locale: Locale }) {
                   <Icon className="h-6 w-6" />
                 </div>
                 <span className="text-xs font-bold tracking-wider uppercase text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-800 px-3 py-1 rounded-xs bg-white dark:bg-[#1A1A1A]">
-                  {cat.badge}
+                  {badge}
                 </span>
               </div>
 
               <div className="mt-6 space-y-2">
                 <h3 className="text-xl sm:text-2xl font-bold text-neutral-950 dark:text-white group-hover:translate-x-0.5 transition-transform">
-                  {cat.title}
+                  {title}
                 </h3>
-                <p className="text-sm text-neutral-600 dark:text-neutral-300 max-w-md leading-relaxed">
-                  {cat.desc}
+                <p className="text-sm text-neutral-600 dark:text-neutral-300 max-w-md leading-relaxed line-clamp-2">
+                  {desc}
                 </p>
                 <div className="pt-3 inline-flex items-center gap-2 text-sm font-bold text-neutral-950 dark:text-white">
-                  <span>{locale === 'ar' ? 'اتسوق دلوقتي' : 'Shop Now'}</span>
+                  <span>{isAr ? 'اتسوق دلوقتي' : 'Shop Now'}</span>
                   <ArrowRight className="h-4 w-4 group-hover:translate-x-1 rtl:rotate-180 transition-transform" />
                 </div>
               </div>

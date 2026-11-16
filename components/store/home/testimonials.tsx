@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Star, CheckCircle, MapPin, Package, ArrowUpRight } from 'lucide-react';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, onSnapshot, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { formatAbbreviatedName, formatAbbreviatedLocation } from '@/lib/utils';
 import type { Locale } from '@/types';
@@ -25,9 +25,41 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
   const isAr = locale === 'ar';
   const [reviews, setReviews] = useState<HomepageReviewItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [productSlugMap, setProductSlugMap] = useState<Record<string, string>>({});
 
+  // 1. Fetch available products once to build a lookup map (by id and name)
   useEffect(() => {
-    // Real-time listener: ONLY reviews explicitly permitted to show on the Homepage
+    async function loadProductsLookup() {
+      try {
+        const snap = await getDocs(collection(db, 'products'));
+        const map: Record<string, string> = {};
+        snap.forEach((d) => {
+          const data = d.data();
+          const slugCandidate =
+            typeof data.slug === 'object'
+              ? data.slug?.[locale] || data.slug?.ar || data.slug?.en || d.id
+              : data.slug || d.id;
+
+          const finalSlug = String(slugCandidate).trim();
+          // Map by product document ID
+          map[d.id] = finalSlug;
+          // Map by Arabic name
+          const nameAr = typeof data.name === 'object' ? data.name?.ar : data.name;
+          if (nameAr) map[String(nameAr).trim().toLowerCase()] = finalSlug;
+          // Map by English name
+          const nameEn = typeof data.name === 'object' ? data.name?.en : data.name;
+          if (nameEn) map[String(nameEn).trim().toLowerCase()] = finalSlug;
+        });
+        setProductSlugMap(map);
+      } catch (err) {
+        console.warn('Failed to load products lookup for reviews:', err);
+      }
+    }
+    loadProductsLookup();
+  }, [locale]);
+
+  // 2. Real-time listener: ONLY reviews explicitly permitted to show on the Homepage
+  useEffect(() => {
     const unsubscribe = onSnapshot(
       collection(db, 'reviews'),
       (snap) => {
@@ -39,6 +71,15 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
             (data.status === 'approved' && data.isFeatured === true);
 
           if (isAllowedOnHomepage && data.status !== 'rejected') {
+            // Resolve slug cleanly whether it was stored as string or object
+            let cleanSlug = '';
+            const rawSlug = data.productSlug;
+            if (typeof rawSlug === 'string' && rawSlug.trim()) {
+              cleanSlug = rawSlug.trim();
+            } else if (typeof rawSlug === 'object' && rawSlug !== null) {
+              cleanSlug = rawSlug[locale] || rawSlug.ar || rawSlug.en || '';
+            }
+
             homepageApprovedList.push({
               id: d.id,
               customerName: data.customerName || (isAr ? 'عميل جيفورا' : 'Givora Customer'),
@@ -46,10 +87,10 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
               rating: Number(data.rating) || 5,
               comment: data.comment || data.body || '',
               date: data.date || '',
-              productId: data.productId,
-              productName: data.productName,
-              productSlug: data.productSlug,
-              productImage: data.productImage,
+              productId: data.productId ? String(data.productId).trim() : '',
+              productName: data.productName || '',
+              productSlug: cleanSlug,
+              productImage: data.productImage || '',
             });
           }
         });
@@ -66,9 +107,9 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
     );
 
     return () => unsubscribe();
-  }, [isAr]);
+  }, [isAr, locale]);
 
-  // If loading or no approved reviews for homepage exist, don't show an empty ugly section
+  // If loading or no approved reviews for homepage exist, don't show an empty section
   if (isLoading || reviews.length === 0) {
     return null;
   }
@@ -104,6 +145,16 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
           {reviews.map((rev) => {
             const abbreviatedName = formatAbbreviatedName(rev.customerName);
             const abbreviatedLocation = formatAbbreviatedLocation(rev.customerCity);
+
+            // Determine final clickable product slug or ID
+            const targetSlug =
+              rev.productSlug ||
+              (rev.productId ? productSlugMap[rev.productId] || rev.productId : '') ||
+              (rev.productName ? productSlugMap[rev.productName.trim().toLowerCase()] : '');
+
+            const productHref = targetSlug
+              ? `/${locale}/products/${encodeURIComponent(targetSlug)}`
+              : `/${locale}/trending-gifts`;
 
             return (
               <div
@@ -149,19 +200,25 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
                     )}
                   </div>
 
-                  {/* Product Snippet Preview (Shown on homepage as requested!) */}
+                  {/* Product Snippet Link (Directly opens product page!) */}
                   {rev.productName && (
                     <Link
-                      href={rev.productSlug ? `/${locale}/products/${rev.productSlug}` : `/${locale}`}
-                      className="group flex items-center justify-between p-2 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)] hover:border-black dark:hover:border-white transition-colors"
+                      href={productHref}
+                      className="group flex items-center justify-between p-2.5 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)] hover:border-black dark:hover:border-white transition-colors cursor-pointer"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         {rev.productImage ? (
-                          <div className="w-8 h-8 rounded-xs overflow-hidden relative flex-shrink-0 border border-[var(--border-color)] bg-white">
-                            <Image src={rev.productImage} alt={rev.productName} fill className="object-cover" />
+                          <div className="w-9 h-9 rounded-xs overflow-hidden relative flex-shrink-0 border border-[var(--border-color)] bg-white">
+                            <Image
+                              src={rev.productImage}
+                              alt={rev.productName}
+                              fill
+                              unoptimized
+                              className="object-cover"
+                            />
                           </div>
                         ) : (
-                          <div className="w-8 h-8 rounded-xs flex items-center justify-center bg-[var(--card-bg)] text-[var(--text-secondary)] flex-shrink-0">
+                          <div className="w-9 h-9 rounded-xs flex items-center justify-center bg-[var(--card-bg)] text-[var(--text-secondary)] flex-shrink-0 border border-[var(--border-color)]">
                             <Package className="h-4 w-4" />
                           </div>
                         )}
@@ -174,7 +231,7 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
                           </span>
                         </div>
                       </div>
-                      <ArrowUpRight className="h-3.5 w-3.5 text-[var(--text-secondary)] group-hover:text-[var(--text-main)] flex-shrink-0 rtl:rotate-90" />
+                      <ArrowUpRight className="h-4 w-4 text-[var(--text-secondary)] group-hover:text-[var(--text-main)] flex-shrink-0 rtl:rotate-90 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                     </Link>
                   )}
                 </div>

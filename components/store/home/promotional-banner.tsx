@@ -33,9 +33,9 @@ export function PromotionalBanner({
     ? 'مش مجرد هدية.. دي لحظة هتفضل فاكرها'
     : 'More than a gift — an unforgettable memory';
   const defaultDesc = isAr
-    ? 'صمم بوكس هديتك على ذوقك باختيار المحتويات وكارت الإهداء المخصص وخلي المفاجأة علينا.'
-    : 'Curate your custom gift box with personalized contents and let us deliver the moment.';
-  const defaultCta = isAr ? 'صمم البوكس دلوقتي' : 'Design Your Box';
+    ? 'بوكسات هدايا متكاملة منسقة بعناية بأعلى معايير الأناقة مع كارت إهداء بكلماتك لكل مناسبة.'
+    : 'Curated luxury gift boxes crafted with high-end packaging and personalized message cards.';
+  const defaultCta = isAr ? 'استكشف بوكسات الهدايا' : 'Explore Gift Boxes';
 
   const finalBadge = badge || defaultBadge;
   const finalTitle = title || defaultTitle;

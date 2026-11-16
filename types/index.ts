@@ -117,7 +117,30 @@ export interface GiftRecipient {
 // ----------------------------------------------------------------
 // CATEGORIES
 // ----------------------------------------------------------------
-export type MainCategory = 'gift-boxes' | 'trending-gifts';
+export type MainCategory = 'gift-boxes' | 'trending-gifts' | (string & {});
+
+export interface SubCategoryConfig {
+  id: string;
+  slug: string;
+  name: { ar: string; en: string };
+  order: number;
+  isVisible: boolean;
+  productCount?: number;
+}
+
+export interface MainCategoryConfig {
+  id: string;
+  slug: string;
+  name: { ar: string; en: string };
+  description?: { ar: string; en: string };
+  badge?: { ar: string; en: string };
+  order: number;
+  isVisible: boolean;
+  subcategories: SubCategoryConfig[];
+  imageUrl?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
 
 export interface Category {
   id: string;

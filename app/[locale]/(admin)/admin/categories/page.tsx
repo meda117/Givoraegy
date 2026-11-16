@@ -1,317 +1,964 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { Plus, Trash2, Sparkles, RefreshCw, Tags, Eye, EyeOff } from 'lucide-react';
-import { collection, getDocs, setDoc, deleteDoc, doc, updateDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
-import { COLLECTIONS } from '@/lib/firebase/collections';
+import {
+  Plus,
+  Trash2,
+  Sparkles,
+  RefreshCw,
+  Tags,
+  Eye,
+  EyeOff,
+  ChevronUp,
+  ChevronDown,
+  Edit2,
+  Check,
+  X,
+  Layers,
+  FolderPlus,
+  ArrowUpDown,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
-import type { Locale, MainCategory } from '@/types';
-
-interface CategoryItem {
-  id: string;
-  name: { ar: string; en: string };
-  mainCategory: MainCategory;
-  productCount: number;
-  order: number;
-  isVisible: boolean;
-}
-
-const CACHE_KEY = 'admin_categories_list';
+import {
+  getMainCategories,
+  saveMainCategories,
+  DEFAULT_MAIN_CATEGORIES,
+} from '@/lib/firebase/categories';
+import type { MainCategoryConfig, SubCategoryConfig, Locale } from '@/types';
 
 export default function AdminCategoriesPage() {
   const isAr = true;
   const locale: Locale = 'ar';
-  const cached = getCachedData<CategoryItem[]>(CACHE_KEY);
-  const [categories, setCategories] = useState<CategoryItem[]>(cached || []);
-  const [isLoading, setIsLoading] = useState(!cached);
-  const [isSaving, setIsSaving] = useState(false);
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [newNameAr, setNewNameAr] = useState('');
-  const [newNameEn, setNewNameEn] = useState('');
-  const [mainCat, setMainCat] = useState<MainCategory>('gift-boxes');
-  const [isTranslating, setIsTranslating] = useState(false);
 
-  const fetchCategories = async (isBackground = false) => {
-    if (!isBackground && !cached) setIsLoading(true);
+  const [mainCategories, setMainCategories] = useState<MainCategoryConfig[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+
+  // Expanded Main Category ID for subcategories accordion
+  const [expandedCatId, setExpandedCatId] = useState<string | null>(null);
+
+  // Modal: Add / Edit Main Category
+  const [showMainCatModal, setShowMainCatModal] = useState(false);
+  const [editingMainCat, setEditingMainCat] = useState<MainCategoryConfig | null>(null);
+  const [mainNameAr, setMainNameAr] = useState('');
+  const [mainNameEn, setMainNameEn] = useState('');
+  const [mainSlug, setMainSlug] = useState('');
+  const [mainDescAr, setMainDescAr] = useState('');
+  const [mainBadgeAr, setMainBadgeAr] = useState('');
+  const [isTranslatingMain, setIsTranslatingMain] = useState(false);
+
+  // Modal: Add / Edit Subcategory
+  const [showSubModal, setShowSubModal] = useState(false);
+  const [targetParentId, setTargetParentId] = useState<string | null>(null);
+  const [editingSub, setEditingSub] = useState<SubCategoryConfig | null>(null);
+  const [subNameAr, setSubNameAr] = useState('');
+  const [subNameEn, setSubNameEn] = useState('');
+  const [subSlug, setSubSlug] = useState('');
+  const [isTranslatingSub, setIsTranslatingSub] = useState(false);
+
+  // Load Main Categories on Mount
+  const loadCategories = async (force = false) => {
+    setIsLoading(true);
     try {
-      const snap = await getDocs(collection(db, COLLECTIONS.CATEGORIES));
-      const list: CategoryItem[] = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          name: typeof data.name === 'object' ? data.name : { ar: data.name || '', en: data.name || '' },
-          mainCategory: data.mainCategory || 'gift-boxes',
-          productCount: data.productCount || 0,
-          order: data.order || 1,
-          isVisible: data.isVisible !== false,
-        };
-      });
-      const sorted = list.sort((a, b) => (a.order || 0) - (b.order || 0));
-      setCategories(sorted);
-      setCachedData(CACHE_KEY, sorted);
+      const items = await getMainCategories(force);
+      setMainCategories(items);
+      if (items.length > 0 && !expandedCatId) {
+        setExpandedCatId(items[0].id);
+      }
     } catch (err) {
-      console.error('Failed to fetch categories:', err);
-      if (!cached) setCategories([]);
+      console.error('Failed to load categories:', err);
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchCategories(!!cached);
+    loadCategories();
   }, []);
 
-  const handleAutoTranslate = async () => {
-    if (!newNameAr) return;
-    setIsTranslating(true);
-    try {
-      const res = await fetch('/api/translate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: newNameAr, from: 'ar', to: 'en' }),
-      });
-      const data = await res.json();
-      if (data.translatedText) setNewNameEn(data.translatedText);
-    } catch {
-      setNewNameEn(newNameAr);
-    } finally {
-      setIsTranslating(false);
-    }
-  };
-
-  const handleAddCategory = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newNameAr.trim()) return;
-
+  // Helper to persist to Firestore
+  const persistCategories = async (updated: MainCategoryConfig[]) => {
     setIsSaving(true);
     try {
-      let finalEn = newNameEn.trim();
-      if (!finalEn && newNameAr.trim()) {
-        try {
-          const res = await fetch('/api/translate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: newNameAr.trim(), from: 'ar', to: 'en' }),
-          });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.translatedText) finalEn = data.translatedText;
-          }
-        } catch (_) {}
-      }
-      if (!finalEn) finalEn = newNameAr.trim();
-
-      const newId = `cat_${Date.now()}`;
-      const newCat: CategoryItem = {
-        id: newId,
-        name: { ar: newNameAr.trim(), en: finalEn },
-        mainCategory: mainCat,
-        productCount: 0,
-        order: categories.length + 1,
-        isVisible: true,
-      };
-
-      await setDoc(doc(db, COLLECTIONS.CATEGORIES, newId), {
-        ...newCat,
-        createdAt: new Date().toISOString(),
-      });
-
-      setCategories((prev) => [...prev, newCat]);
-      invalidateCache(CACHE_KEY);
-      setNewNameAr('');
-      setNewNameEn('');
-      setShowAddModal(false);
+      await saveMainCategories(updated);
+      setMainCategories(updated);
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 2000);
     } catch (err) {
-      console.error('Failed to add category:', err);
+      console.error('Failed to persist categories:', err);
+      alert(isAr ? 'حدث خطأ أثناء حفظ التغييرات' : 'Failed to save changes');
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleDeleteCategory = async (id: string) => {
+  // Reorder Main Categories
+  const moveMainCat = (index: number, direction: 'up' | 'down') => {
+    const target = direction === 'up' ? index - 1 : index + 1;
+    if (target < 0 || target >= mainCategories.length) return;
+
+    const copy = [...mainCategories];
+    const temp = copy[index];
+    copy[index] = copy[target];
+    copy[target] = temp;
+
+    // Normalize order numbers 1..N
+    const reordered = copy.map((item, idx) => ({ ...item, order: idx + 1 }));
+    persistCategories(reordered);
+  };
+
+  // Toggle Main Category Visibility
+  const toggleMainCatVisibility = (id: string) => {
+    const updated = mainCategories.map((c) =>
+      c.id === id ? { ...c, isVisible: !c.isVisible } : c
+    );
+    persistCategories(updated);
+  };
+
+  // Delete Main Category
+  const deleteMainCat = (id: string) => {
+    if (
+      !confirm(
+        isAr
+          ? 'هل أنت متأكد من حذف هذا القسم الرئيسي وجميع أقسامه الفرعية؟'
+          : 'Are you sure you want to delete this main category and its subcategories?'
+      )
+    )
+      return;
+
+    const filtered = mainCategories.filter((c) => c.id !== id);
+    const reordered = filtered.map((c, idx) => ({ ...c, order: idx + 1 }));
+    persistCategories(reordered);
+    if (expandedCatId === id) setExpandedCatId(reordered[0]?.id || null);
+  };
+
+  // Open Main Category Modal (Add or Edit)
+  const openAddMainCatModal = () => {
+    setEditingMainCat(null);
+    setMainNameAr('');
+    setMainNameEn('');
+    setMainSlug('');
+    setMainDescAr('');
+    setMainBadgeAr('');
+    setShowMainCatModal(true);
+  };
+
+  const openEditMainCatModal = (cat: MainCategoryConfig) => {
+    setEditingMainCat(cat);
+    setMainNameAr(cat.name?.ar || '');
+    setMainNameEn(cat.name?.en || '');
+    setMainSlug(cat.slug || cat.id);
+    setMainDescAr(cat.description?.ar || '');
+    setMainBadgeAr(cat.badge?.ar || '');
+    setShowMainCatModal(true);
+  };
+
+  // Auto-translate Main Category name
+  const handleAutoTranslateMain = async () => {
+    if (!mainNameAr.trim()) return;
+    setIsTranslatingMain(true);
     try {
-      await deleteDoc(doc(db, COLLECTIONS.CATEGORIES, id));
-      invalidateCache(CACHE_KEY);
-      setCategories((prev) => prev.filter((c) => c.id !== id));
-    } catch (err) {
-      console.error('Failed to delete category:', err);
+      const res = await fetch('/api/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: mainNameAr.trim(), from: 'ar', to: 'en' }),
+      });
+      const data = await res.json();
+      if (data.translatedText) {
+        setMainNameEn(data.translatedText);
+        if (!mainSlug) {
+          setMainSlug(
+            data.translatedText
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-|-$/g, '')
+          );
+        }
+      }
+    } catch (_) {
+      setMainNameEn(mainNameAr);
+    } finally {
+      setIsTranslatingMain(false);
     }
   };
 
-  const handleToggleVisibility = async (cat: CategoryItem) => {
-    const nextVal = !cat.isVisible;
-    try {
-      await updateDoc(doc(db, COLLECTIONS.CATEGORIES, cat.id), { isVisible: nextVal });
-      invalidateCache(CACHE_KEY);
-      setCategories((prev) =>
-        prev.map((c) => (c.id === cat.id ? { ...c, isVisible: nextVal } : c))
-      );
-    } catch (err) {
-      console.error('Failed to update category visibility:', err);
+  // Save Main Category Form (Create or Update)
+  const handleSaveMainCat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mainNameAr.trim()) return;
+
+    let finalEn = mainNameEn.trim();
+    if (!finalEn) {
+      try {
+        const res = await fetch('/api/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: mainNameAr.trim(), from: 'ar', to: 'en' }),
+        });
+        const data = await res.json();
+        if (data.translatedText) finalEn = data.translatedText;
+      } catch (_) {}
     }
+    if (!finalEn) finalEn = mainNameAr.trim();
+
+    const finalSlug = (
+      mainSlug.trim() ||
+      finalEn
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') ||
+      `category-${Date.now()}`
+    ).toLowerCase();
+
+    if (editingMainCat) {
+      // Edit existing
+      const updated = mainCategories.map((c) => {
+        if (c.id === editingMainCat.id) {
+          return {
+            ...c,
+            slug: finalSlug,
+            name: { ar: mainNameAr.trim(), en: finalEn },
+            description: { ar: mainDescAr.trim(), en: c.description?.en || '' },
+            badge: { ar: mainBadgeAr.trim(), en: c.badge?.en || '' },
+            updatedAt: new Date().toISOString(),
+          };
+        }
+        return c;
+      });
+      await persistCategories(updated);
+    } else {
+      // Create new
+      const newId = `cat_${Date.now()}`;
+      const newCat: MainCategoryConfig = {
+        id: newId,
+        slug: finalSlug,
+        name: { ar: mainNameAr.trim(), en: finalEn },
+        description: { ar: mainDescAr.trim(), en: '' },
+        badge: { ar: mainBadgeAr.trim(), en: '' },
+        order: mainCategories.length + 1,
+        isVisible: true,
+        subcategories: [],
+        createdAt: new Date().toISOString(),
+      };
+      await persistCategories([...mainCategories, newCat]);
+      setExpandedCatId(newId);
+    }
+
+    setShowMainCatModal(false);
+  };
+
+  // --- SUBCATEGORIES MANAGEMENT ---
+
+  // Reorder Subcategories inside a main category
+  const moveSubCat = (mainCatId: string, subIndex: number, direction: 'up' | 'down') => {
+    const parent = mainCategories.find((c) => c.id === mainCatId);
+    if (!parent || !parent.subcategories) return;
+
+    const target = direction === 'up' ? subIndex - 1 : subIndex + 1;
+    if (target < 0 || target >= parent.subcategories.length) return;
+
+    const copy = [...parent.subcategories];
+    const temp = copy[subIndex];
+    copy[subIndex] = copy[target];
+    copy[target] = temp;
+
+    const reorderedSubs = copy.map((s, idx) => ({ ...s, order: idx + 1 }));
+
+    const updated = mainCategories.map((c) =>
+      c.id === mainCatId ? { ...c, subcategories: reorderedSubs } : c
+    );
+    persistCategories(updated);
+  };
+
+  // Toggle Subcategory Visibility
+  const toggleSubVisibility = (mainCatId: string, subId: string) => {
+    const updated = mainCategories.map((c) => {
+      if (c.id === mainCatId && c.subcategories) {
+        return {
+          ...c,
+          subcategories: c.subcategories.map((s) =>
+            s.id === subId ? { ...s, isVisible: !s.isVisible } : s
+          ),
+        };
+      }
+      return c;
+    });
+    persistCategories(updated);
+  };
+
+  // Delete Subcategory
+  const deleteSubCat = (mainCatId: string, subId: string) => {
+    if (!confirm(isAr ? 'هل أنت متأكد من حذف هذا القسم الفرعي؟' : 'Delete subcategory?')) return;
+
+    const updated = mainCategories.map((c) => {
+      if (c.id === mainCatId && c.subcategories) {
+        const filtered = c.subcategories.filter((s) => s.id !== subId);
+        return {
+          ...c,
+          subcategories: filtered.map((s, idx) => ({ ...s, order: idx + 1 })),
+        };
+      }
+      return c;
+    });
+    persistCategories(updated);
+  };
+
+  // Open Subcategory Modal
+  const openAddSubModal = (mainCatId: string) => {
+    setTargetParentId(mainCatId);
+    setEditingSub(null);
+    setSubNameAr('');
+    setSubNameEn('');
+    setSubSlug('');
+    setShowSubModal(true);
+  };
+
+  const openEditSubModal = (mainCatId: string, sub: SubCategoryConfig) => {
+    setTargetParentId(mainCatId);
+    setEditingSub(sub);
+    setSubNameAr(sub.name?.ar || '');
+    setSubNameEn(sub.name?.en || '');
+    setSubSlug(sub.slug || sub.id);
+    setShowSubModal(true);
+  };
+
+  // Auto-translate Subcategory name
+  const handleAutoTranslateSub = async () => {
+    if (!subNameAr.trim()) return;
+    setIsTranslatingSub(true);
+    try {
+      const res = await fetch('/api/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: subNameAr.trim(), from: 'ar', to: 'en' }),
+      });
+      const data = await res.json();
+      if (data.translatedText) {
+        setSubNameEn(data.translatedText);
+        if (!subSlug) {
+          setSubSlug(
+            data.translatedText
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-|-$/g, '')
+          );
+        }
+      }
+    } catch (_) {
+      setSubNameEn(subNameAr);
+    } finally {
+      setIsTranslatingSub(false);
+    }
+  };
+
+  // Save Subcategory
+  const handleSaveSubCat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!targetParentId || !subNameAr.trim()) return;
+
+    let finalEn = subNameEn.trim();
+    if (!finalEn) {
+      try {
+        const res = await fetch('/api/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: subNameAr.trim(), from: 'ar', to: 'en' }),
+        });
+        const data = await res.json();
+        if (data.translatedText) finalEn = data.translatedText;
+      } catch (_) {}
+    }
+    if (!finalEn) finalEn = subNameAr.trim();
+
+    const finalSlug = (
+      subSlug.trim() ||
+      finalEn
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') ||
+      `sub-${Date.now()}`
+    ).toLowerCase();
+
+    const updated = mainCategories.map((c) => {
+      if (c.id === targetParentId) {
+        const currentSubs = c.subcategories || [];
+        if (editingSub) {
+          // Edit existing
+          return {
+            ...c,
+            subcategories: currentSubs.map((s) =>
+              s.id === editingSub.id
+                ? {
+                    ...s,
+                    slug: finalSlug,
+                    name: { ar: subNameAr.trim(), en: finalEn },
+                  }
+                : s
+            ),
+          };
+        } else {
+          // Add new subcategory
+          const newSubItem: SubCategoryConfig = {
+            id: `sub_${Date.now()}`,
+            slug: finalSlug,
+            name: { ar: subNameAr.trim(), en: finalEn },
+            order: currentSubs.length + 1,
+            isVisible: true,
+          };
+          return {
+            ...c,
+            subcategories: [...currentSubs, newSubItem],
+          };
+        }
+      }
+      return c;
+    });
+
+    await persistCategories(updated);
+    setShowSubModal(false);
   };
 
   return (
     <div className="space-y-6">
+      {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-200 dark:border-neutral-800">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
-            {isAr ? 'إدارة الفئات والأقسام' : 'Category Management'}
+            {isAr ? 'التحكم في الأقسام الرئيسية والأقسام الفرعية' : 'Main & Subcategory Management'}
           </h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             {isAr
-              ? `أقسام وفئات المتجر المخزنة في قاعدة البيانات • ${categories.length} فئات مسجلة`
-              : `Store taxonomy in central database • ${categories.length} categories`}
+              ? `تحكم كامل في أسماء الأقسام الرئيسية، ترتيب ظهورها في المتجر، وإضافة وتعديل الأقسام الفرعية بداخل كل قسم.`
+              : `Configure main store categories, sorting order, and nested subcategories.`}
           </p>
         </div>
+
         <div className="flex items-center gap-2">
+          {saveSuccess && (
+            <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 animate-in fade-in">
+              <Check className="h-4 w-4 stroke-[3]" />
+              <span>{isAr ? 'تم حفظ التعديلات' : 'Saved'}</span>
+            </span>
+          )}
+
           <Button
             variant="outline"
             size="sm"
-            onClick={() => fetchCategories()}
+            onClick={() => loadCategories(true)}
             isLoading={isLoading}
             leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
           >
             {isAr ? 'تحديث' : 'Refresh'}
           </Button>
-          <Button onClick={() => setShowAddModal(true)} leftIcon={<Plus className="h-4 w-4" />}>
-            {isAr ? 'إضافة فئة جديدة' : 'Add Category'}
+
+          <Button onClick={openAddMainCatModal} leftIcon={<Plus className="h-4 w-4" />}>
+            {isAr ? 'إضافة قسم رئيسي جديد' : 'New Main Category'}
           </Button>
         </div>
       </div>
 
-      {showAddModal && (
-        <div className="bg-white dark:bg-[#1A1A1A] p-6 border border-neutral-200 dark:border-neutral-800 rounded-sm space-y-4 max-w-xl shadow-sm">
-          <div className="border-b border-neutral-100 dark:border-neutral-800 pb-3 flex items-center justify-between">
-            <h2 className="text-sm font-bold text-neutral-900 dark:text-white">
-              {isAr ? 'إضافة فئة فرعية جديدة' : 'Add New Category'}
-            </h2>
-            <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-              الترجمة للإنجليزية تتم تلقائياً
-            </span>
-          </div>
-          <form onSubmit={handleAddCategory} className="space-y-4">
-            <Input
-              label={isAr ? 'اسم الفئة بالعربية *' : 'Category Name *'}
-              value={newNameAr}
-              onChange={(e) => setNewNameAr(e.target.value)}
-              placeholder={isAr ? 'مثال: بوكسات هدايا نسائية' : 'Category name'}
-              required
-            />
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                {isAr ? 'القسم الرئيسي التابع له' : 'Parent Main Category'}
-              </label>
-              <select
-                value={mainCat}
-                onChange={(e) => setMainCat(e.target.value as MainCategory)}
-                className="w-full h-11 rounded-sm border border-neutral-200 dark:border-neutral-700 px-3.5 text-xs font-semibold bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white"
-              >
-                <option value="gift-boxes">{isAr ? 'بوكسات الهدايا' : 'Gift Boxes'}</option>
-                <option value="trending-gifts">{isAr ? 'هدايا تريندي ومخصصة' : 'Trending & Custom Gifts'}</option>
-              </select>
-            </div>
-            <div className="flex gap-2 pt-2">
-              <Button type="submit" isLoading={isSaving}>{isAr ? 'حفظ الفئة' : 'Add'}</Button>
-              <Button type="button" variant="outline" onClick={() => setShowAddModal(false)}>
-                {isAr ? 'إلغاء' : 'Cancel'}
-              </Button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Loading */}
+      {/* Loading state */}
       {isLoading && (
         <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-8 text-center text-neutral-500">
           <RefreshCw className="h-5 w-5 animate-spin mx-auto mb-2 text-neutral-900 dark:text-white" />
-          <p className="text-xs">{isAr ? 'جاري تحميل الفئات...' : 'Loading categories...'}</p>
+          <p className="text-xs">{isAr ? 'جاري تحميل الأقسام...' : 'Loading categories...'}</p>
         </div>
       )}
 
-      {/* Empty State */}
-      {!isLoading && categories.length === 0 && (
-        <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-12 text-center">
-          <div className="w-16 h-16 rounded-sm bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 flex items-center justify-center mx-auto mb-4 text-neutral-900 dark:text-white">
-            <Tags className="h-8 w-8 stroke-[1.2]" />
-          </div>
-          <h3 className="text-base font-bold text-neutral-900 dark:text-white mb-1">
-            {isAr ? 'لا توجد فئات مسجلة حالياً' : 'No Categories Found'}
-          </h3>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400 max-w-md mx-auto mb-6 leading-relaxed">
-            {isAr
-              ? 'لم يتم إنشاء أي فئات فرعية بعد في قاعدة البيانات. أضف الفئات لتنظيم معروضات المتجر وسهولة تصفح العملاء.'
-              : 'No categories have been registered in the database yet. Create categories to organize your gift catalog.'}
-          </p>
-          <Button onClick={() => setShowAddModal(true)} leftIcon={<Plus className="h-4 w-4" />}>
-            {isAr ? 'إضافة أول فئة' : 'Add First Category'}
-          </Button>
-        </div>
-      )}
+      {/* Main Categories Accordion Cards */}
+      {!isLoading && (
+        <div className="space-y-4">
+          {mainCategories.map((mainCat, index) => {
+            const isExpanded = expandedCatId === mainCat.id;
+            const subCount = mainCat.subcategories?.length || 0;
 
-      {/* Categories Table */}
-      {!isLoading && categories.length > 0 && (
-        <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 overflow-hidden shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>{isAr ? 'اسم الفئة' : 'Category'}</th>
-                  <th>{isAr ? 'القسم الرئيسي' : 'Main Category'}</th>
-                  <th>{isAr ? 'عدد المنتجات' : 'Products'}</th>
-                  <th>{isAr ? 'الترتيب' : 'Order'}</th>
-                  <th>{isAr ? 'الحالة' : 'Status'}</th>
-                  <th className="text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {categories.map((cat) => (
-                  <tr key={cat.id}>
-                    <td>
-                      <div>
-                        <p className="font-semibold text-xs text-neutral-900 dark:text-white">{cat.name[locale] || cat.name.ar}</p>
-                        <p className="text-[11px] text-neutral-400 dark:text-neutral-500">{cat.name.en}</p>
+            return (
+              <div
+                key={mainCat.id}
+                className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 shadow-xs overflow-hidden transition-all"
+              >
+                {/* Main Category Header Row */}
+                <div className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-neutral-50/50 dark:bg-neutral-900/30">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {/* Order indicator */}
+                    <div className="w-8 h-8 rounded-sm bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 font-bold text-xs flex items-center justify-center shrink-0">
+                      #{mainCat.order || index + 1}
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 className="text-base font-bold text-neutral-900 dark:text-white truncate">
+                          {mainCat.name?.[locale] || mainCat.name?.ar}
+                        </h2>
+                        <span className="text-xs text-neutral-400 font-mono">
+                          ({mainCat.name?.en})
+                        </span>
+                        {mainCat.badge?.ar && (
+                          <span className="px-2 py-0.5 rounded-xs bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[10px] font-bold border border-amber-500/30">
+                            {mainCat.badge.ar}
+                          </span>
+                        )}
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-xs ${
+                            mainCat.isVisible
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+                              : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500'
+                          }`}
+                        >
+                          {mainCat.isVisible
+                            ? isAr
+                              ? 'ظاهر بالمتجر'
+                              : 'Visible'
+                            : isAr
+                            ? 'مخفي'
+                            : 'Hidden'}
+                        </span>
                       </div>
-                    </td>
-                    <td>
-                      <span className="text-[11px] font-mono px-2 py-0.5 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200">
-                        {cat.mainCategory === 'gift-boxes'
-                          ? isAr ? 'بوكسات الهدايا' : 'Gift Boxes'
-                          : isAr ? 'هدايا تريندي ومخصصة' : 'Trending Gifts'}
+                      {mainCat.description?.ar && (
+                        <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 line-clamp-1">
+                          {mainCat.description.ar}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Actions for Main Category */}
+                  <div className="flex items-center gap-2 self-end md:self-center shrink-0">
+                    {/* Reorder Buttons: Move Up & Move Down */}
+                    <div className="flex items-center border border-neutral-200 dark:border-neutral-700 rounded-sm overflow-hidden bg-white dark:bg-neutral-800">
+                      <button
+                        type="button"
+                        onClick={() => moveMainCat(index, 'up')}
+                        disabled={index === 0 || isSaving}
+                        className="p-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-700 disabled:opacity-30 disabled:hover:bg-transparent transition-colors cursor-pointer"
+                        title={isAr ? 'تقديم الترتيب' : 'Move Up'}
+                      >
+                        <ChevronUp className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveMainCat(index, 'down')}
+                        disabled={index === mainCategories.length - 1 || isSaving}
+                        className="p-1.5 border-s border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-700 disabled:opacity-30 disabled:hover:bg-transparent transition-colors cursor-pointer"
+                        title={isAr ? 'تأخير الترتيب' : 'Move Down'}
+                      >
+                        <ChevronDown className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    {/* Visibility Toggle */}
+                    <button
+                      type="button"
+                      onClick={() => toggleMainCatVisibility(mainCat.id)}
+                      className={`p-2 rounded-sm border transition-colors cursor-pointer ${
+                        mainCat.isVisible
+                          ? 'border-neutral-300 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                          : 'border-red-200 bg-red-50 text-red-600 dark:border-red-900/40 dark:bg-red-950/20'
+                      }`}
+                      title={mainCat.isVisible ? (isAr ? 'إخفاء القسم' : 'Hide') : (isAr ? 'إظهار القسم' : 'Show')}
+                    >
+                      {mainCat.isVisible ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                    </button>
+
+                    {/* Edit Main Cat */}
+                    <button
+                      type="button"
+                      onClick={() => openEditMainCatModal(mainCat)}
+                      className="p-2 rounded-sm border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-300 transition-colors cursor-pointer"
+                      title={isAr ? 'تعديل بيانات القسم' : 'Edit Main Category'}
+                    >
+                      <Edit2 className="h-4 w-4" />
+                    </button>
+
+                    {/* Delete Main Cat */}
+                    <button
+                      type="button"
+                      onClick={() => deleteMainCat(mainCat.id)}
+                      className="p-2 rounded-sm border border-neutral-200 dark:border-neutral-700 hover:bg-red-50 dark:hover:bg-red-950/30 text-neutral-400 hover:text-red-600 transition-colors cursor-pointer"
+                      title={isAr ? 'حذف القسم' : 'Delete Main Category'}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+
+                    {/* Accordion Expand/Collapse */}
+                    <button
+                      type="button"
+                      onClick={() => setExpandedCatId(isExpanded ? null : mainCat.id)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-bold hover:bg-neutral-800 dark:hover:bg-neutral-100 transition-all cursor-pointer"
+                    >
+                      <Layers className="h-3.5 w-3.5" />
+                      <span>
+                        {subCount} {isAr ? 'أقسام فرعية' : 'Subcategories'}
                       </span>
-                    </td>
-                    <td className="font-semibold text-xs text-neutral-900 dark:text-white">{cat.productCount}</td>
-                    <td className="text-xs text-neutral-500 font-mono">{cat.order}</td>
-                    <td>
-                      <button
-                        onClick={() => handleToggleVisibility(cat)}
-                        className={`text-[11px] px-2 py-0.5 rounded-xs font-semibold border flex items-center gap-1 transition-colors ${
-                          cat.isVisible
-                            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                            : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 border-neutral-200 dark:border-neutral-700'
-                        }`}
-                        title={isAr ? 'انقر لتغيير الظهور' : 'Toggle visibility'}
+                      {isExpanded ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Subcategories Container (Nested Under Main Category) */}
+                {isExpanded && (
+                  <div className="p-4 sm:p-6 border-t border-neutral-200 dark:border-neutral-800 space-y-4 animate-in fade-in duration-150">
+                    <div className="flex items-center justify-between pb-3 border-b border-neutral-100 dark:border-neutral-800">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-neutral-800 dark:text-neutral-200">
+                          {isAr ? 'الأقسام الفرعية التابعة لقسم:' : 'Subcategories of:'}{' '}
+                          <strong className="text-black dark:text-white">
+                            {mainCat.name?.ar}
+                          </strong>
+                        </span>
+                        <span className="text-[11px] text-neutral-400">
+                          (تظهر في القائمة المنسدلة في الهيدر والفلترة)
+                        </span>
+                      </div>
+
+                      <Button
+                        size="sm"
+                        onClick={() => openAddSubModal(mainCat.id)}
+                        leftIcon={<Plus className="h-3.5 w-3.5" />}
+                        className="text-xs"
                       >
-                        {cat.isVisible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-                        <span>{cat.isVisible ? (isAr ? 'معروض' : 'Visible') : (isAr ? 'مخفي' : 'Hidden')}</span>
-                      </button>
-                    </td>
-                    <td className="text-end">
-                      <button
-                        onClick={() => handleDeleteCategory(cat.id)}
-                        className="p-1.5 text-neutral-400 hover:text-red-500 rounded-xs transition-colors"
-                        aria-label="Delete"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                        {isAr ? 'إضافة قسم فرعي' : 'Add Subcategory'}
+                      </Button>
+                    </div>
+
+                    {/* Subcategories List */}
+                    {subCount > 0 ? (
+                      <div className="divide-y divide-neutral-100 dark:divide-neutral-800 border border-neutral-200 dark:border-neutral-800 rounded-sm">
+                        {mainCat.subcategories!.map((sub, sIdx) => (
+                          <div
+                            key={sub.id}
+                            className="p-3 sm:px-4 flex items-center justify-between gap-3 hover:bg-neutral-50 dark:hover:bg-neutral-900/50 transition-colors"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span className="text-xs font-bold text-neutral-400 font-mono w-5">
+                                {sIdx + 1}.
+                              </span>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs font-bold text-neutral-900 dark:text-white">
+                                    {sub.name?.ar}
+                                  </span>
+                                  <span className="text-[11px] text-neutral-400 font-mono">
+                                    ({sub.name?.en})
+                                  </span>
+                                </div>
+                                <span className="text-[10px] text-neutral-400 font-mono block">
+                                  slug: {sub.slug}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Subcategory actions */}
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {/* Reorder subcategory */}
+                              <div className="flex items-center border border-neutral-200 dark:border-neutral-700 rounded-xs overflow-hidden">
+                                <button
+                                  type="button"
+                                  onClick={() => moveSubCat(mainCat.id, sIdx, 'up')}
+                                  disabled={sIdx === 0 || isSaving}
+                                  className="p-1 hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-20 cursor-pointer"
+                                  title={isAr ? 'تقديم' : 'Move Up'}
+                                >
+                                  <ChevronUp className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => moveSubCat(mainCat.id, sIdx, 'down')}
+                                  disabled={sIdx === subCount - 1 || isSaving}
+                                  className="p-1 border-s border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-20 cursor-pointer"
+                                  title={isAr ? 'تأخير' : 'Move Down'}
+                                >
+                                  <ChevronDown className="h-3 w-3" />
+                                </button>
+                              </div>
+
+                              {/* Toggle visibility */}
+                              <button
+                                type="button"
+                                onClick={() => toggleSubVisibility(mainCat.id, sub.id)}
+                                className={`p-1.5 rounded-xs border text-xs cursor-pointer ${
+                                  sub.isVisible
+                                    ? 'border-neutral-200 text-neutral-600 dark:border-neutral-700 dark:text-neutral-300'
+                                    : 'border-red-200 text-red-600 bg-red-50 dark:bg-red-950/20'
+                                }`}
+                                title={sub.isVisible ? 'إخفاء' : 'إظهار'}
+                              >
+                                {sub.isVisible ? (
+                                  <Eye className="h-3.5 w-3.5" />
+                                ) : (
+                                  <EyeOff className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+
+                              {/* Edit */}
+                              <button
+                                type="button"
+                                onClick={() => openEditSubModal(mainCat.id, sub)}
+                                className="p-1.5 rounded-xs border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 cursor-pointer"
+                                title={isAr ? 'تعديل' : 'Edit'}
+                              >
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </button>
+
+                              {/* Delete */}
+                              <button
+                                type="button"
+                                onClick={() => deleteSubCat(mainCat.id, sub.id)}
+                                className="p-1.5 rounded-xs border border-neutral-200 dark:border-neutral-700 hover:bg-red-50 text-neutral-400 hover:text-red-600 cursor-pointer"
+                                title={isAr ? 'حذف' : 'Delete'}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="p-6 rounded-sm border border-dashed border-neutral-200 dark:border-neutral-800 text-center">
+                        <FolderPlus className="h-6 w-6 text-neutral-400 mx-auto mb-2" />
+                        <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                          {isAr
+                            ? 'لا توجد أقسام فرعية داخل هذا القسم بعد.'
+                            : 'No subcategories registered inside this section yet.'}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => openAddSubModal(mainCat.id)}
+                          className="mt-2 text-xs font-bold text-neutral-900 dark:text-white underline cursor-pointer"
+                        >
+                          {isAr ? 'أضف أول قسم فرعي الآن' : 'Add First Subcategory'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* MODAL 1: ADD / EDIT MAIN CATEGORY */}
+      {showMainCatModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-[#1A1A1A] w-full max-w-lg rounded-sm border border-neutral-200 dark:border-neutral-800 p-6 space-y-4 shadow-2xl animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between pb-3 border-b border-neutral-100 dark:border-neutral-800">
+              <h2 className="text-base font-bold text-neutral-900 dark:text-white">
+                {editingMainCat
+                  ? isAr
+                    ? 'تعديل القسم الرئيسي'
+                    : 'Edit Main Category'
+                  : isAr
+                  ? 'إضافة قسم رئيسي جديد'
+                  : 'New Main Category'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowMainCatModal(false)}
+                className="p-1 rounded text-neutral-400 hover:text-black dark:hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveMainCat} className="space-y-4">
+              {/* Arabic Name */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-neutral-900 dark:text-white">
+                    {isAr ? 'اسم القسم بالعربية *' : 'Category Name (AR) *'}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleAutoTranslateMain}
+                    disabled={isTranslatingMain || !mainNameAr.trim()}
+                    className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>{isTranslatingMain ? 'جاري الترجمة...' : 'ترجمة تلقائية'}</span>
+                  </button>
+                </div>
+                <Input
+                  value={mainNameAr}
+                  onChange={(e) => setMainNameAr(e.target.value)}
+                  placeholder={isAr ? 'مثال: هدايا المناسبات الخاصة' : 'e.g. Special Occasion Gifts'}
+                  required
+                />
+              </div>
+
+              {/* English Name (Auto Translated) */}
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-neutral-900 dark:text-white">
+                  {isAr ? 'اسم القسم بالإنجليزية (تلقائي)' : 'English Name'}
+                </label>
+                <Input
+                  value={mainNameEn}
+                  onChange={(e) => setMainNameEn(e.target.value)}
+                  placeholder="e.g. Special Occasion Gifts"
+                />
+              </div>
+
+              {/* Slug */}
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-neutral-900 dark:text-white">
+                  {isAr ? 'الرابط المختصر (Slug بالإنجليزية)' : 'URL Slug'}
+                </label>
+                <Input
+                  value={mainSlug}
+                  onChange={(e) => setMainSlug(e.target.value)}
+                  placeholder="e.g. special-occasion-gifts"
+                />
+                <p className="text-[10px] text-neutral-400">
+                  {isAr ? 'يحدد مسار صفحة القسم في المتجر مثل /special-gifts' : 'Defines URL slug'}
+                </p>
+              </div>
+
+              {/* Description */}
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-neutral-900 dark:text-white">
+                  {isAr ? 'وصف مختصر للقسم (اختياري)' : 'Description (Optional)'}
+                </label>
+                <Textarea
+                  value={mainDescAr}
+                  onChange={(e) => setMainDescAr(e.target.value)}
+                  placeholder={isAr ? 'وصف تسويقي يظهر في بطاقات الأقسام بالصفحة الرئيسية' : 'Short description'}
+                  rows={2}
+                />
+              </div>
+
+              {/* Badge */}
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-neutral-900 dark:text-white">
+                  {isAr ? 'شارة ترويجية مميزة (اختياري)' : 'Promo Badge (Optional)'}
+                </label>
+                <Input
+                  value={mainBadgeAr}
+                  onChange={(e) => setMainBadgeAr(e.target.value)}
+                  placeholder={isAr ? 'مثال: الأكثر طلباً أو حفر فوري' : 'e.g. Best Seller'}
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-neutral-100 dark:border-neutral-800">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowMainCatModal(false)}
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </Button>
+                <Button type="submit" isLoading={isSaving}>
+                  {editingMainCat
+                    ? isAr
+                      ? 'حفظ التعديلات'
+                      : 'Update'
+                    : isAr
+                    ? 'إضافة القسم'
+                    : 'Create'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 2: ADD / EDIT SUBCATEGORY */}
+      {showSubModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-[#1A1A1A] w-full max-w-md rounded-sm border border-neutral-200 dark:border-neutral-800 p-6 space-y-4 shadow-2xl animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between pb-3 border-b border-neutral-100 dark:border-neutral-800">
+              <h2 className="text-base font-bold text-neutral-900 dark:text-white">
+                {editingSub
+                  ? isAr
+                    ? 'تعديل القسم الفرعي'
+                    : 'Edit Subcategory'
+                  : isAr
+                  ? 'إضافة قسم فرعي جديد'
+                  : 'Add Subcategory'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowSubModal(false)}
+                className="p-1 rounded text-neutral-400 hover:text-black dark:hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveSubCat} className="space-y-4">
+              {/* Arabic Name */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-neutral-900 dark:text-white">
+                    {isAr ? 'اسم القسم الفرعي بالعربية *' : 'Subcategory Name (AR) *'}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleAutoTranslateSub}
+                    disabled={isTranslatingSub || !subNameAr.trim()}
+                    className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>{isTranslatingSub ? 'جاري الترجمة...' : 'ترجمة تلقائية'}</span>
+                  </button>
+                </div>
+                <Input
+                  value={subNameAr}
+                  onChange={(e) => setSubNameAr(e.target.value)}
+                  placeholder={isAr ? 'مثال: سلاسل بالاسم' : 'e.g. Custom Necklaces'}
+                  required
+                />
+              </div>
+
+              {/* English Name */}
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-neutral-900 dark:text-white">
+                  {isAr ? 'اسم القسم الفرعي بالإنجليزية (تلقائي)' : 'English Name'}
+                </label>
+                <Input
+                  value={subNameEn}
+                  onChange={(e) => setSubNameEn(e.target.value)}
+                  placeholder="e.g. Custom Necklaces"
+                />
+              </div>
+
+              {/* Slug */}
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-neutral-900 dark:text-white">
+                  {isAr ? 'الرابط المختصر (Slug بالإنجليزية)' : 'URL Slug'}
+                </label>
+                <Input
+                  value={subSlug}
+                  onChange={(e) => setSubSlug(e.target.value)}
+                  placeholder="e.g. custom-necklaces"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-neutral-100 dark:border-neutral-800">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowSubModal(false)}
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </Button>
+                <Button type="submit" isLoading={isSaving}>
+                  {editingSub
+                    ? isAr
+                      ? 'حفظ التعديلات'
+                      : 'Update'
+                    : isAr
+                    ? 'إضافة القسم الفرعي'
+                    : 'Add'}
+                </Button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -127,15 +127,15 @@ export function CategoryShowcases({ locale }: CategoryShowcasesProps) {
 
             <div className="relative z-10 space-y-4">
               <span className="text-[10px] font-bold tracking-widest uppercase px-2.5 py-1 rounded-xs bg-white/10 text-white border border-white/20 inline-block">
-                {isAr ? 'تصميم حصري من جيفورا' : 'Givora Exclusive'}
+                {isAr ? 'تشكيلة حصرية من جيفورا' : 'Givora Signature Collection'}
               </span>
               <h3 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
-                {isAr ? 'صمم بوكس هديتك بكل تفاصيله وبلمستك الخاصة' : 'Design Your Custom Gift Box to Perfection'}
+                {isAr ? 'بوكسات هدايا متكاملة لكل مناسبة خاصة' : 'Curated Luxury Gift Boxes for Every Occasion'}
               </h3>
               <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
                 {isAr
-                  ? 'اختر نوع البوكس، الهدايا الداخلية، ونوع الحفر أو الطباعة بالاسم، مع إمكانية إرفاق كارت إهداء مطبوع بأعلى دقة.'
-                  : 'Select box dimensions, inner gift pieces, and custom laser engraving with custom packaging.'}
+                  ? 'مجموعات هدايا منسقة بعناية فائقة، بتغليف ملكي وكارت إهداء بكلماتك يوصل لباب البيت بأعلى معايير الأناقة.'
+                  : 'Curated gift sets packaged with elegance and a custom gift card delivered to their doorstep.'}
               </p>
             </div>
 
@@ -147,7 +147,7 @@ export function CategoryShowcases({ locale }: CategoryShowcasesProps) {
 
               <Link href={`/${locale}/gift-boxes`} className="block">
                 <Button fullWidth size="lg" className="bg-white text-black hover:bg-neutral-200 font-bold text-xs uppercase tracking-wider">
-                  {isAr ? 'صمم بوكسك الآن' : 'Design Your Box'}
+                  {isAr ? 'استكشف بوكسات الهدايا' : 'Explore Gift Boxes'}
                 </Button>
               </Link>
             </div>

@@ -33,6 +33,8 @@ import {
 import { collection, doc, setDoc, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { getMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
+import type { MainCategoryConfig } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -82,7 +84,8 @@ export default function NewProductWorkflowPage() {
   const [lowStockAlert, setLowStockAlert] = useState('5');
 
   // 4. التصنيف والشارات التسويقية
-  const [mainCategory, setMainCategory] = useState<'gift-boxes' | 'trending-gifts'>('gift-boxes');
+  const [availableMainCats, setAvailableMainCats] = useState<MainCategoryConfig[]>(DEFAULT_MAIN_CATEGORIES);
+  const [mainCategory, setMainCategory] = useState<string>('gift-boxes');
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [categoriesList, setCategoriesList] = useState<CategoryOption[]>([]);
   const [isBestSeller, setIsBestSeller] = useState(false);
@@ -134,6 +137,11 @@ export default function NewProductWorkflowPage() {
   useEffect(() => {
     async function loadInitialData() {
       try {
+        const mainCats = await getMainCategories();
+        if (mainCats && mainCats.length > 0) {
+          setAvailableMainCats(mainCats);
+        }
+
         const catSnap = await getDocs(collection(db, COLLECTIONS.CATEGORIES));
         const cats: CategoryOption[] = catSnap.docs.map((d) => {
           const data = d.data();
@@ -615,33 +623,52 @@ export default function NewProductWorkflowPage() {
                 </label>
                 <select
                   value={mainCategory}
-                  onChange={(e) => setMainCategory(e.target.value as any)}
+                  onChange={(e) => {
+                    setMainCategory(e.target.value);
+                    setSelectedCategoryId('');
+                  }}
                   className="w-full h-11 rounded-sm border border-[var(--border-color)] bg-[var(--bg-main)] px-3 text-xs font-bold"
                 >
-                  <option value="gift-boxes">بوكسات الهدايا (Gift Boxes)</option>
-                  <option value="trending-gifts">هدايا تريندي ومخصصة (Trending Gifts)</option>
+                  {availableMainCats.map((mc) => (
+                    <option key={mc.id} value={mc.slug || mc.id}>
+                      {mc.name?.ar} ({mc.name?.en})
+                    </option>
+                  ))}
                 </select>
               </div>
 
-              {categoriesList.length > 0 && (
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-bold text-[var(--text-main)]">
-                    الفئة الفرعية
-                  </label>
-                  <select
-                    value={selectedCategoryId}
-                    onChange={(e) => setSelectedCategoryId(e.target.value)}
-                    className="w-full h-11 rounded-sm border border-[var(--border-color)] bg-[var(--bg-main)] px-3 text-xs font-bold"
-                  >
-                    <option value="">بدون فئة فرعية محددة</option>
-                    {categoriesList.map((cat) => (
-                      <option key={cat.id} value={cat.id}>
-                        {cat.nameAr}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+              {(() => {
+                const activeMain = availableMainCats.find(
+                  (mc) => mc.slug === mainCategory || mc.id === mainCategory
+                );
+                const activeSubs = (activeMain?.subcategories || []).filter(
+                  (s) => s.isVisible !== false
+                );
+                const displaySubs =
+                  activeSubs.length > 0
+                    ? activeSubs.map((s) => ({ id: s.slug || s.id, nameAr: s.name?.ar || s.name?.en }))
+                    : categoriesList;
+
+                return (
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-bold text-[var(--text-main)]">
+                      القسم الفرعي
+                    </label>
+                    <select
+                      value={selectedCategoryId}
+                      onChange={(e) => setSelectedCategoryId(e.target.value)}
+                      className="w-full h-11 rounded-sm border border-[var(--border-color)] bg-[var(--bg-main)] px-3 text-xs font-bold"
+                    >
+                      <option value="">بدون قسم فرعي محدد</option>
+                      {displaySubs.map((sub) => (
+                        <option key={sub.id} value={sub.id}>
+                          {sub.nameAr}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
