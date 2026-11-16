@@ -2,14 +2,13 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { X, Truck, Gift, ShieldCheck, Flame, Clock, Sparkles, ArrowRight } from 'lucide-react';
+import { Truck, Gift, ShieldCheck, Flame, Clock, Sparkles, ArrowRight } from 'lucide-react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import type { Locale } from '@/types';
 
 export interface AnnouncementBarConfig {
   isVisible: boolean;
-  allowDismiss?: boolean;
   mode: 'fixed' | 'ticker' | 'slider' | 'countdown';
   boldText: { ar: string; en: string };
   subText: { ar: string; en: string };
@@ -21,7 +20,6 @@ export interface AnnouncementBarConfig {
 
 const DEFAULT_CONFIG: AnnouncementBarConfig = {
   isVisible: true,
-  allowDismiss: true,
   mode: 'countdown',
   boldText: {
     ar: 'عروض الموسم الحصرية',
@@ -59,14 +57,6 @@ export function AnnouncementBar() {
   const isAr = locale === 'ar';
 
   const [config, setConfig] = useState<AnnouncementBarConfig>(DEFAULT_CONFIG);
-  const [isDismissed, setIsDismissed] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return sessionStorage.getItem('givora_announcement_bar_closed') === 'true';
-    } catch {
-      return false;
-    }
-  });
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [timeLeft, setTimeLeft] = useState<{ hours: string; minutes: string; seconds: string }>({
     hours: '24',
@@ -136,8 +126,8 @@ export function AnnouncementBar() {
     return () => clearInterval(timerInterval);
   }, [config.mode, config.countdownEndDate]);
 
-  // Don't render if dismissed or explicitly hidden from admin
-  if (isDismissed || !config.isVisible) return null;
+  // Don't render if explicitly hidden from admin
+  if (!config.isVisible) return null;
 
   const messages = config.messages && config.messages.length > 0 ? config.messages : DEFAULT_CONFIG.messages!;
 
@@ -146,9 +136,7 @@ export function AnnouncementBar() {
       aria-label="Announcement"
       className="bg-neutral-950 text-white dark:bg-black dark:text-neutral-100 py-2 sm:py-2.5 px-4 relative border-b border-neutral-800 z-50 text-xs select-none shadow-xs"
     >
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-        {/* Spacer for centering */}
-        <div className="w-6 hidden sm:block" />
+      <div className="max-w-7xl mx-auto flex items-center justify-center gap-4">
 
         {/* MODE 1: COUNTDOWN TIMER BAR */}
         {config.mode === 'countdown' && (
@@ -239,23 +227,6 @@ export function AnnouncementBar() {
               </span>
             </div>
           </div>
-        )}
-
-        {/* Dismiss Button */}
-        {config.allowDismiss !== false && (
-          <button
-            onClick={() => {
-              setIsDismissed(true);
-              try {
-                sessionStorage.setItem('givora_announcement_bar_closed', 'true');
-              } catch (_) {}
-            }}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-neutral-400 hover:text-white hover:bg-neutral-800 active:scale-95 transition-all flex-shrink-0 cursor-pointer"
-            aria-label={isAr ? 'إغلاق الشريط الإعلاني' : 'Close announcement bar'}
-            title={isAr ? 'إغلاق الشريط الإعلاني' : 'Close announcement bar'}
-          >
-            <X className="h-4 w-4 stroke-[2.5]" />
-          </button>
         )}
       </div>
     </aside>

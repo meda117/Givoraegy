@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 export function StoreHeader() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const [avatarError, setAvatarError] = useState(false);
   const [mounted, setMounted] = useState(false);
   const pathname = usePathname();
   const t = useTranslations('nav');
@@ -113,12 +114,14 @@ export function StoreHeader() {
                   className="flex items-center gap-1.5 p-1 rounded-full hover:ring-2 hover:ring-neutral-300 dark:hover:ring-neutral-700 transition-all cursor-pointer"
                   aria-label="User profile menu"
                 >
-                  {customer.photoURL ? (
+                  {customer.photoURL && !avatarError ? (
                     <div className="relative h-8 w-8 rounded-full overflow-hidden border border-neutral-300 dark:border-neutral-700">
                       <Image
                         src={customer.photoURL}
                         alt={customer.displayName}
                         fill
+                        unoptimized
+                        onError={() => setAvatarError(true)}
                         className="object-cover"
                       />
                     </div>
