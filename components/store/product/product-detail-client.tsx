@@ -110,7 +110,25 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
     );
   }
 
-  const product = liveProduct;
+  return (
+    <ProductDetailView
+      product={liveProduct}
+      locale={locale}
+      relatedProducts={relatedProducts}
+    />
+  );
+}
+
+function ProductDetailView({
+  product,
+  locale,
+  relatedProducts = [],
+}: {
+  product: Product;
+  locale: Locale;
+  relatedProducts?: Product[];
+}) {
+  const isAr = locale === 'ar';
   const isWishlisted = useWishlistStore((state) => state.isInWishlist(product.id));
   const toggleWishlist = useWishlistStore((state) => state.toggleWishlist);
   const [quantity, setQuantity] = useState(1);
