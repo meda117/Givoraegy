@@ -20,11 +20,20 @@ export async function POST(request: NextRequest) {
 
     const orderNumber = generateOrderNumber();
     const orderId = `order_${Date.now()}`;
+    const effectiveEmail = body.customerEmail || body.email || body.shippingAddress?.email || '';
+    const customerPhone = body.phone || body.shippingAddress?.phone || '';
+    const customerName = body.customerName || body.shippingAddress?.fullName || '';
 
     const order = {
       id: orderId,
       orderNumber,
       ...body,
+      customerName,
+      customerEmail: effectiveEmail,
+      email: effectiveEmail,
+      phone: customerPhone,
+      giftMessage: body.giftMessage || '',
+      orderNotes: body.orderNotes || '',
       status: 'new',
       paymentStatus: body.paymentStatus || 'pending',
       paymentVerificationStatus: body.paymentReceipt?.url ? 'receipt_submitted' : (body.advanceShippingRequired ? 'awaiting_receipt' : 'pending'),
@@ -48,8 +57,38 @@ export async function POST(request: NextRequest) {
       updatedAt: new Date().toISOString(),
     };
 
-    // Save directly to Firestore orders collection
+    // 1. Save directly to Firestore orders collection
     await setDoc(doc(db, COLLECTIONS.ORDERS, orderId), order);
+
+    // 2. Synchronize customer profile in customers collection
+    const customerKey = body.customerId || customerPhone || (effectiveEmail ? effectiveEmail.replace(/[@.]/g, '_') : null);
+    if (customerKey) {
+      try {
+        const custRef = doc(db, COLLECTIONS.CUSTOMERS, customerKey);
+        await setDoc(
+          custRef,
+          {
+            uid: body.customerId || customerKey,
+            displayName: customerName,
+            name: customerName,
+            email: effectiveEmail,
+            phone: customerPhone,
+            whatsappNumber: body.whatsappNumber || body.shippingAddress?.whatsappNumber || customerPhone,
+            governorate: body.shippingAddress?.governorateName || '',
+            city: body.shippingAddress?.cityName || '',
+            address: `${body.shippingAddress?.street || ''} ${body.shippingAddress?.buildingNumber ? 'عمارة ' + body.shippingAddress.buildingNumber : ''}`.trim(),
+            lastOrderDate: new Date().toISOString(),
+            lastActiveAt: new Date().toISOString(),
+            ...(Array.isArray(body.viewedProducts) && body.viewedProducts.length > 0
+              ? { viewedProducts: body.viewedProducts }
+              : {}),
+          },
+          { merge: true }
+        );
+      } catch (custErr) {
+        console.warn('Failed to sync customer profile from order:', custErr);
+      }
+    }
 
     return NextResponse.json({
       success: true,

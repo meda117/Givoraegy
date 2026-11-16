@@ -74,8 +74,8 @@ const NAV_GROUPS: NavGroup[] = [
         href: '/admin/orders',
         children: [
           { label: { ar: 'كل الطلبات', en: 'All Orders' }, href: '/admin/orders' },
-          { label: { ar: 'طلبات جديدة', en: 'New Orders' }, href: '/admin/orders?status=pending' },
-          { label: { ar: 'مراجعة إيصالات الدفع', en: 'Verify Receipts' }, href: '/admin/orders/receipts' },
+          { label: { ar: 'طلبات اليوم', en: "Today's Orders" }, href: '/admin/orders?tab=today' },
+          { label: { ar: 'سجل الطلبات', en: 'Orders Archive' }, href: '/admin/orders?tab=history' },
         ],
       },
     ],

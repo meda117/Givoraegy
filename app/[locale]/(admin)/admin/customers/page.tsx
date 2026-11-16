@@ -1,85 +1,302 @@
 'use client';
-import { useState, useEffect } from 'react';
-import { Search, Users, Phone, MessageCircle, RefreshCw, ShoppingBag } from 'lucide-react';
-import { collection, getDocs } from 'firebase/firestore';
+import { useState, useEffect, useMemo } from 'react';
+import Image from 'next/image';
+import {
+  Search,
+  Users,
+  Phone,
+  MessageCircle,
+  Mail,
+  RefreshCw,
+  ShoppingBag,
+  Eye,
+  Tag,
+  Calendar,
+  Clock,
+  MapPin,
+  Sparkles,
+  CheckCircle,
+  Copy,
+  Check,
+  Plus,
+  Trash2,
+  Package,
+  TrendingUp,
+  UserCheck,
+  AlertCircle,
+  ExternalLink,
+} from 'lucide-react';
+import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { Modal } from '@/components/ui/modal';
 import { formatPrice } from '@/lib/utils';
-import { getCachedData, setCachedData } from '@/lib/cache/admin-cache';
-import type { Locale } from '@/types';
+import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
+import type { Locale, DiscountType, OrderStatus } from '@/types';
 
-interface RealCustomerItem {
+export interface CustomerOrderSummary {
   id: string;
+  orderNumber: string;
+  createdAt: string;
+  total: number;
+  status: OrderStatus;
+  itemsCount: number;
+  items: Array<{
+    name: string;
+    quantity: number;
+    price: number;
+    image?: string;
+  }>;
+  shippingAddressText?: string;
+}
+
+export interface CustomerViewedProduct {
+  productId: string;
+  productName: string;
+  productImage?: string;
+  price?: number;
+  viewedAt: string;
+}
+
+export interface CustomerCustomDiscount {
+  id: string;
+  code: string;
+  discountType: DiscountType;
+  discountValue: number;
+  minOrder?: number;
+  isActive: boolean;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface CompleteCustomerProfile {
+  id: string;
+  uid?: string;
   name: string;
   email?: string;
   phone: string;
   whatsappNumber?: string;
+  governorate: string;
+  city: string;
+  address?: string;
+  isGoogleAccount?: boolean;
+  registeredAt?: string;
+  lastOrderDate?: string;
+  lastActiveAt?: string;
   ordersCount: number;
   totalSpent: number;
-  governorate: string;
-  lastOrderDate: string;
+  orders: CustomerOrderSummary[];
+  viewedProducts: CustomerViewedProduct[];
+  customDiscounts: CustomerCustomDiscount[];
 }
 
-const CACHE_KEY = 'admin_customers_list';
+const CACHE_KEY = 'admin_customers_directory_v2';
 
 export default function AdminCustomersPage() {
   const isAr = true;
   const locale: Locale = 'ar';
-  const cached = getCachedData<RealCustomerItem[]>(CACHE_KEY);
-  const [customers, setCustomers] = useState<RealCustomerItem[]>(cached || []);
+  const cached = getCachedData<CompleteCustomerProfile[]>(CACHE_KEY);
+
+  const [customers, setCustomers] = useState<CompleteCustomerProfile[]>(cached || []);
   const [isLoading, setIsLoading] = useState(!cached);
   const [search, setSearch] = useState('');
+  const [selectedCustomer, setSelectedCustomer] = useState<CompleteCustomerProfile | null>(null);
+  const [activeModalTab, setActiveModalTab] = useState<'orders' | 'views' | 'discounts' | 'info'>('orders');
+
+  // Copy state
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // New Custom Discount Form State
+  const [discountValue, setDiscountValue] = useState('15');
+  const [discountType, setDiscountType] = useState<DiscountType>('percentage');
+  const [customCouponCode, setCustomCouponCode] = useState('');
+  const [discountNotes, setDiscountNotes] = useState('خصم حصري خاص بالعميل');
+  const [minOrderValue, setMinOrderValue] = useState('200');
+  const [isSavingDiscount, setIsSavingDiscount] = useState(false);
+
+  const copyToClipboard = (text: string, key: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 2500);
+  };
 
   const fetchCustomers = async (isBackground = false) => {
     if (!isBackground && !cached) setIsLoading(true);
     try {
-      const snap = await getDocs(collection(db, COLLECTIONS.ORDERS));
-      const customerMap = new Map<string, RealCustomerItem>();
+      // 1. Fetch Orders to aggregate full buying history
+      const ordersSnap = await getDocs(collection(db, COLLECTIONS.ORDERS));
+      // 2. Fetch Customers collection to get registered accounts and viewed products
+      const customersSnap = await getDocs(collection(db, COLLECTIONS.CUSTOMERS));
+      // 3. Fetch Coupons to correlate assigned custom discounts
+      const couponsSnap = await getDocs(collection(db, COLLECTIONS.COUPONS));
 
-      snap.docs.forEach((d) => {
+      const customerMap = new Map<string, CompleteCustomerProfile>();
+
+      // A) Process Registered Accounts first
+      customersSnap.docs.forEach((d) => {
+        const data = d.data();
+        const id = d.id;
+        const phone = data.phone || '';
+        const email = data.email || '';
+        const name = data.name || data.displayName || 'عميل مسجل';
+        const key = phone || email || id;
+
+        const profile: CompleteCustomerProfile = {
+          id: key,
+          uid: id,
+          name,
+          email: email || undefined,
+          phone,
+          whatsappNumber: data.whatsappNumber || phone,
+          governorate: data.governorate || 'القاهرة',
+          city: data.city || '',
+          address: data.address || '',
+          isGoogleAccount: Boolean(data.photoURL || data.lastLoginAt || data.uid),
+          registeredAt: data.createdAt || data.lastLoginAt || new Date().toISOString(),
+          lastOrderDate: data.lastOrderDate,
+          lastActiveAt: data.lastActiveAt || data.lastLoginAt,
+          ordersCount: 0,
+          totalSpent: 0,
+          orders: [],
+          viewedProducts: Array.isArray(data.viewedProducts) ? data.viewedProducts : [],
+          customDiscounts: Array.isArray(data.customDiscounts) ? data.customDiscounts : [],
+        };
+
+        customerMap.set(key, profile);
+      });
+
+      // B) Aggregate Orders into profiles
+      ordersSnap.docs.forEach((d) => {
         const data = d.data();
         const shipping = data.shippingAddress || {};
         const customer = data.customer || {};
 
         const phone = customer.phone || data.phone || shipping.phone || '';
-        const name = customer.name || data.customerName || shipping.fullName || (isAr ? 'عميل جيفورا' : 'Givora Customer');
-        const email = customer.email || data.email || shipping.email;
-        const governorate = shipping.governorateName || data.governorateName || shipping.governorateId || (isAr ? 'القاهرة' : 'Cairo');
+        const email = customer.email || data.email || data.customerEmail || shipping.email || '';
+        const name = customer.name || data.customerName || shipping.fullName || (phone ? `عميل ${phone}` : 'عميل جيفورا');
+        const governorate = shipping.governorateName || data.governorateName || shipping.governorateId || 'القاهرة';
+        const city = shipping.cityName || data.cityName || shipping.cityId || '';
+        const address = `${shipping.street || ''} ${shipping.buildingNumber ? 'عمارة ' + shipping.buildingNumber : ''}`.trim();
         const orderTotal = Number(data.total) || 0;
         const orderDate = data.createdAt || new Date().toISOString();
 
         const key = phone || email || d.id;
 
+        const orderSummary: CustomerOrderSummary = {
+          id: d.id,
+          orderNumber: data.orderNumber || `GIV-${d.id.slice(0, 8)}`,
+          createdAt: orderDate,
+          total: orderTotal,
+          status: (data.status as OrderStatus) || 'new',
+          itemsCount: Array.isArray(data.items) ? data.items.length : 1,
+          items: Array.isArray(data.items)
+            ? data.items.map((i: any) => ({
+                name: typeof i.name === 'object' ? i.name.ar || i.name.en : i.productName?.ar || i.name || 'منتج',
+                quantity: Number(i.quantity) || 1,
+                price: Number(i.unitPrice) || Number(i.price) || 0,
+                image: i.productImage || i.image || '',
+              }))
+            : [],
+          shippingAddressText: `${governorate} - ${city} ${address ? '• ' + address : ''}`,
+        };
+
         if (customerMap.has(key)) {
           const existing = customerMap.get(key)!;
           existing.ordersCount += 1;
           existing.totalSpent += orderTotal;
-          if (new Date(orderDate) > new Date(existing.lastOrderDate)) {
+          existing.orders.push(orderSummary);
+
+          // Update latest address/location if more complete
+          if (governorate && existing.governorate === 'القاهرة') existing.governorate = governorate;
+          if (city && !existing.city) existing.city = city;
+          if (address && !existing.address) existing.address = address;
+          if (email && !existing.email) existing.email = email;
+          if (name && existing.name === 'عميل مسجل') existing.name = name;
+
+          if (!existing.lastOrderDate || new Date(orderDate) > new Date(existing.lastOrderDate)) {
             existing.lastOrderDate = orderDate;
+          }
+
+          // If order had viewedProducts attached, merge them
+          if (Array.isArray(data.viewedProducts) && data.viewedProducts.length > 0) {
+            const existingIds = new Set(existing.viewedProducts.map((v) => v.productId));
+            data.viewedProducts.forEach((vp: any) => {
+              if (!existingIds.has(vp.productId)) {
+                existing.viewedProducts.push(vp);
+                existingIds.add(vp.productId);
+              }
+            });
           }
         } else {
           customerMap.set(key, {
             id: key,
+            uid: data.customerId || undefined,
             name,
-            email,
+            email: email || undefined,
             phone,
             whatsappNumber: customer.whatsappNumber || data.whatsappNumber || shipping.whatsappNumber || phone,
+            governorate,
+            city,
+            address,
+            isGoogleAccount: false,
+            registeredAt: orderDate,
+            lastOrderDate: orderDate,
+            lastActiveAt: orderDate,
             ordersCount: 1,
             totalSpent: orderTotal,
-            governorate,
-            lastOrderDate: orderDate,
+            orders: [orderSummary],
+            viewedProducts: Array.isArray(data.viewedProducts) ? data.viewedProducts : [],
+            customDiscounts: [],
           });
         }
       });
 
-      const list = Array.from(customerMap.values());
+      // C) Correlate custom coupons assigned to customer phones/emails
+      couponsSnap.docs.forEach((cd) => {
+        const cdata = cd.data();
+        const targetPhone = cdata.customerPhone || '';
+        const targetEmail = cdata.customerEmail || '';
+        const targetId = cdata.customerId || '';
+
+        const matchedCustomer = customerMap.get(targetPhone) ||
+          customerMap.get(targetEmail) ||
+          customerMap.get(targetId);
+
+        if (matchedCustomer) {
+          const discountItem: CustomerCustomDiscount = {
+            id: cd.id,
+            code: cdata.code,
+            discountType: cdata.discountType || 'percentage',
+            discountValue: Number(cdata.discountValue) || 0,
+            minOrder: Number(cdata.minOrder) || 0,
+            isActive: cdata.isActive !== false,
+            notes: cdata.notes || '',
+            createdAt: cdata.createdAt || new Date().toISOString(),
+          };
+
+          if (!matchedCustomer.customDiscounts.some((d) => d.code === cdata.code)) {
+            matchedCustomer.customDiscounts.push(discountItem);
+          }
+        }
+      });
+
+      // Sort orders descending per customer
+      customerMap.forEach((cust) => {
+        cust.orders.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        // Sort viewed products descending
+        cust.viewedProducts.sort((a, b) => new Date(b.viewedAt).getTime() - new Date(a.viewedAt).getTime());
+      });
+
+      const list = Array.from(customerMap.values()).sort(
+        (a, b) => (b.totalSpent || 0) - (a.totalSpent || 0)
+      );
+
       setCustomers(list);
       setCachedData(CACHE_KEY, list);
     } catch (err) {
-      console.error('Failed to aggregate real customers from Firestore:', err);
-      if (!cached) setCustomers([]);
+      console.error('Failed to aggregate comprehensive customer profiles:', err);
     } finally {
       setIsLoading(false);
     }
@@ -89,135 +306,283 @@ export default function AdminCustomersPage() {
     fetchCustomers(!!cached);
   }, []);
 
-  const filtered = customers.filter(
-    (c) =>
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      (c.email && c.email.toLowerCase().includes(search.toLowerCase())) ||
-      c.phone.includes(search) ||
-      c.governorate.toLowerCase().includes(search.toLowerCase())
-  );
+  const filtered = useMemo(() => {
+    if (!search.trim()) return customers;
+    const s = search.toLowerCase();
+    return customers.filter(
+      (c) =>
+        c.name.toLowerCase().includes(s) ||
+        (c.email && c.email.toLowerCase().includes(s)) ||
+        c.phone.includes(s) ||
+        c.governorate.toLowerCase().includes(s) ||
+        c.city.toLowerCase().includes(s)
+    );
+  }, [customers, search]);
 
-  const getWhatsAppLink = (c: RealCustomerItem) => {
+  const getWhatsAppLink = (c: CompleteCustomerProfile, customMsg?: string) => {
     const raw = (c.whatsappNumber || c.phone || '').replace(/\D/g, '');
     const formatted = raw.startsWith('0') ? '2' + raw : raw.startsWith('2') ? raw : '20' + raw;
-    const msg = encodeURIComponent(
-      isAr
-        ? `أهلاً يا ${c.name}، معاك فريق خدمة عملاء جيفورا. يسعدنا تواصلك معنا دائماً!`
-        : `Hello ${c.name}, this is Givora customer care.`
-    );
+    const defaultMsg = `أهلاً يا ${c.name}، معاك فريق خدمة عملاء متجر جيفورا. نتمنى لك يوماً سعيداً ويسعدنا تواصلك دائماً!`;
+    const msg = encodeURIComponent(customMsg || defaultMsg);
     return `https://wa.me/${formatted}?text=${msg}`;
+  };
+
+  // Helper to generate a unique personalized coupon code
+  const handleGenerateCouponCode = (customer: CompleteCustomerProfile) => {
+    const cleanName = customer.name.split(' ')[0].replace(/[^\u0621-\u064A\w]/g, '').slice(0, 6) || 'VIP';
+    const cleanPhone = customer.phone.slice(-4) || '2026';
+    setCustomCouponCode(`VIP-${cleanPhone}-${discountValue}`);
+  };
+
+  // Action: Create and activate a custom discount for the selected customer
+  const handleActivateDiscount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCustomer) return;
+    const codeToUse = (customCouponCode.trim() || `VIP-${selectedCustomer.phone.slice(-4) || 'GIFT'}-${discountValue}`).toUpperCase();
+
+    setIsSavingDiscount(true);
+    try {
+      const couponId = `cpn_${Date.now()}`;
+      const newCoupon = {
+        id: couponId,
+        code: codeToUse,
+        discountType,
+        discountValue: parseFloat(discountValue) || 10,
+        usageCount: 0,
+        usageLimit: 5,
+        minOrder: parseFloat(minOrderValue) || 0,
+        isActive: true,
+        expiresAt: '2026-12-31',
+        customerPhone: selectedCustomer.phone,
+        customerEmail: selectedCustomer.email || '',
+        customerId: selectedCustomer.uid || selectedCustomer.id,
+        notes: discountNotes,
+        createdAt: new Date().toISOString(),
+      };
+
+      // 1. Save to COUPONS collection so it works during checkout
+      await setDoc(doc(db, COLLECTIONS.COUPONS, couponId), newCoupon);
+
+      // 2. Save into customer record
+      const discountItem: CustomerCustomDiscount = {
+        id: couponId,
+        code: codeToUse,
+        discountType,
+        discountValue: parseFloat(discountValue) || 10,
+        minOrder: parseFloat(minOrderValue) || 0,
+        isActive: true,
+        notes: discountNotes,
+        createdAt: new Date().toISOString(),
+      };
+
+      if (selectedCustomer.uid) {
+        try {
+          const custDocRef = doc(db, COLLECTIONS.CUSTOMERS, selectedCustomer.uid);
+          await updateDoc(custDocRef, {
+            customDiscounts: [...(selectedCustomer.customDiscounts || []), discountItem],
+          });
+        } catch (_) {}
+      }
+
+      // 3. Update local state
+      const updatedCustomer = {
+        ...selectedCustomer,
+        customDiscounts: [discountItem, ...selectedCustomer.customDiscounts],
+      };
+      setSelectedCustomer(updatedCustomer);
+      setCustomers((prev) => prev.map((c) => (c.id === selectedCustomer.id ? updatedCustomer : c)));
+      invalidateCache(CACHE_KEY);
+
+      alert(`تم تفعيل الكوبون (${codeToUse}) بنجاح لهذا العميل بقيمة ${discountValue}${discountType === 'percentage' ? '%' : ' ج.م'}`);
+      setCustomCouponCode('');
+    } catch (err) {
+      console.error('Failed to activate discount for customer:', err);
+      alert('حدث خطأ أثناء تفعيل الخصم');
+    } finally {
+      setIsSavingDiscount(false);
+    }
+  };
+
+  // Action: Toggle Coupon status
+  const handleToggleCoupon = async (discount: CustomerCustomDiscount) => {
+    try {
+      await updateDoc(doc(db, COLLECTIONS.COUPONS, discount.id), {
+        isActive: !discount.isActive,
+      });
+
+      if (selectedCustomer) {
+        const updatedDiscounts = selectedCustomer.customDiscounts.map((d) =>
+          d.id === discount.id ? { ...d, isActive: !d.isActive } : d
+        );
+        const updatedCustomer = { ...selectedCustomer, customDiscounts: updatedDiscounts };
+        setSelectedCustomer(updatedCustomer);
+        setCustomers((prev) => prev.map((c) => (c.id === selectedCustomer.id ? updatedCustomer : c)));
+      }
+    } catch (err) {
+      console.error('Failed to toggle coupon:', err);
+    }
   };
 
   return (
     <div className="space-y-6">
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-200 dark:border-neutral-800">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
-            {isAr ? 'سجل عملاء جيفورا' : 'Customer Directory'}
+            قاعدة بيانات وملفات العملاء
           </h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-            {isAr
-              ? `بيانات حية مستخرجة من سجلات الطلبات في قاعدة البيانات • ${customers.length} عميل فريد`
-              : `Aggregated live customer profiles from database • ${customers.length} unique customers`}
+            ملفات متكاملة تشمل سجل الطلبات، تصفح المنتجات بتواريخها، وخصومات العملاء المخصصة • {customers.length} عميل مسجل
           </p>
         </div>
         <Button
           variant="outline"
           size="sm"
-          onClick={() => fetchCustomers()}
+          onClick={() => fetchCustomers(false)}
           isLoading={isLoading}
           leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
         >
-          {isAr ? 'تحديث' : 'Refresh'}
+          تحديث البيانات
         </Button>
       </div>
 
-      <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-4 max-w-md">
+      {/* Search */}
+      <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-4 max-w-lg">
         <Input
-          placeholder={isAr ? 'بحث بالاسم، رقم الموبايل أو المحافظة...' : 'Search customers...'}
+          placeholder="بحث باسم العميل، الموبايل، البريد الإلكتروني أو المحافظة..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           leftElement={<Search className="h-4 w-4" />}
         />
       </div>
 
+      {/* Loading state */}
       {isLoading && (
         <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-12 text-center text-neutral-500">
           <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2 text-neutral-900 dark:text-white" />
-          <p className="text-xs font-medium">
-            {isAr ? 'جاري تجميع سجلات العملاء...' : 'Loading customers...'}
-          </p>
+          <p className="text-xs font-medium">جاري تجهيز وتجميع ملفات العملاء...</p>
         </div>
       )}
 
+      {/* Empty State */}
       {!isLoading && customers.length === 0 && (
         <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-12 text-center">
           <div className="w-16 h-16 rounded-sm bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 flex items-center justify-center mx-auto mb-4 text-neutral-900 dark:text-white">
             <Users className="h-8 w-8 stroke-[1.2]" />
           </div>
           <h3 className="text-base font-bold text-neutral-900 dark:text-white mb-1">
-            {isAr ? 'لا يوجد عملاء مسجلين بعد' : 'No Customers Found'}
+            لا توجد سجلات عملاء حتى الآن
           </h3>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 max-w-md mx-auto leading-relaxed">
-            {isAr
-              ? 'يتم تكوين ملفات العملاء تلقائياً وبشكل حي بمجرد قيام أي مشترٍ بإتمام طلبه عبر متجر جيفورا.'
-              : 'Customer profiles are automatically compiled in real-time as users place orders.'}
+            يتم تجميع وتحديث ملفات العملاء تلقائياً عند قيام أي زائر بالتسجيل بحساب جوجل أو إتمام طلب من المتجر.
           </p>
         </div>
       )}
 
+      {/* Customers Table */}
       {!isLoading && customers.length > 0 && (
         <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="admin-table">
               <thead>
                 <tr>
-                  <th>{isAr ? 'العميل' : 'Customer'}</th>
-                  <th>{isAr ? 'المحافظة' : 'Governorate'}</th>
-                  <th>{isAr ? 'عدد الطلبات' : 'Orders'}</th>
-                  <th>{isAr ? 'إجمالي الإنفاق' : 'Total Spent'}</th>
-                  <th>{isAr ? 'آخر طلب' : 'Last Order'}</th>
-                  <th className="text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
+                  <th>العميل</th>
+                  <th>رقم الموبايل والواتساب</th>
+                  <th>المحافظة والمدينة</th>
+                  <th>عدد الطلبات</th>
+                  <th>إجمالي المشتريات</th>
+                  <th>سجل التصفح</th>
+                  <th>آخر نشاط</th>
+                  <th className="text-end">الإجراءات</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((customer) => (
-                  <tr key={customer.id}>
+                  <tr
+                    key={customer.id}
+                    className="hover:bg-neutral-50 dark:hover:bg-neutral-900/60 transition-colors cursor-pointer"
+                    onClick={() => {
+                      setSelectedCustomer(customer);
+                      handleGenerateCouponCode(customer);
+                    }}
+                  >
                     <td>
                       <div>
-                        <p className="font-semibold text-xs text-neutral-900 dark:text-white">{customer.name}</p>
-                        <div className="flex items-center gap-2 text-[11px] text-neutral-500 font-mono mt-0.5">
-                          {customer.phone && <span>{customer.phone}</span>}
-                          {customer.email && <span>• {customer.email}</span>}
+                        <div className="flex items-center gap-1.5">
+                          <p className="font-bold text-xs text-neutral-900 dark:text-white">{customer.name}</p>
+                          {customer.isGoogleAccount && (
+                            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-bold border border-blue-200 dark:border-blue-800">
+                              جوجل
+                            </span>
+                          )}
                         </div>
+                        {customer.email && (
+                          <div className="text-[11px] text-neutral-400 font-mono mt-0.5 truncate max-w-[180px]">
+                            {customer.email}
+                          </div>
+                        )}
                       </div>
                     </td>
+
+                    <td>
+                      <div className="font-mono text-xs font-semibold text-neutral-800 dark:text-neutral-200">
+                        {customer.phone || '—'}
+                      </div>
+                    </td>
+
                     <td>
                       <span className="text-xs font-semibold px-2 py-0.5 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200">
-                        {customer.governorate}
+                        {customer.governorate} {customer.city ? `• ${customer.city}` : ''}
                       </span>
                     </td>
-                    <td className="font-semibold text-xs text-neutral-900 dark:text-white font-mono">
-                      {customer.ordersCount} {isAr ? 'طلبات' : 'orders'}
+
+                    <td className="font-mono font-bold text-xs text-neutral-900 dark:text-white">
+                      {customer.ordersCount} طلب
                     </td>
-                    <td className="font-semibold text-xs text-neutral-900 dark:text-white">
+
+                    <td className="font-bold text-xs text-neutral-900 dark:text-white font-mono">
                       {formatPrice(customer.totalSpent, 'EGP', locale)}
                     </td>
-                    <td className="text-xs text-neutral-500 font-mono">
-                      {customer.lastOrderDate ? new Date(customer.lastOrderDate).toLocaleDateString('ar-EG') : '—'}
+
+                    <td>
+                      <span className="text-[11px] text-neutral-600 dark:text-neutral-400 font-mono">
+                        {customer.viewedProducts.length} منتج متصفح
+                      </span>
                     </td>
-                    <td className="text-end">
-                      {customer.phone && (
-                        <a
-                          href={getWhatsAppLink(customer)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex p-1.5 rounded-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors"
-                          title={isAr ? 'تواصل على واتساب' : 'Chat on WhatsApp'}
+
+                    <td className="text-xs text-neutral-500 font-mono">
+                      {customer.lastOrderDate
+                        ? new Date(customer.lastOrderDate).toLocaleDateString('ar-EG')
+                        : customer.lastActiveAt
+                        ? new Date(customer.lastActiveAt).toLocaleDateString('ar-EG')
+                        : '—'}
+                    </td>
+
+                    <td className="text-end" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center justify-end gap-1.5">
+                        {customer.phone && (
+                          <a
+                            href={getWhatsAppLink(customer)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="p-1.5 rounded-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors"
+                            title="مراسلة على واتساب"
+                          >
+                            <MessageCircle className="h-4 w-4" />
+                          </a>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedCustomer(customer);
+                            handleGenerateCouponCode(customer);
+                          }}
+                          className="px-2.5 py-1 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-white font-bold text-xs hover:bg-neutral-50 dark:hover:bg-neutral-700 transition-colors"
                         >
-                          <MessageCircle className="h-4 w-4" />
-                        </a>
-                      )}
+                          عرض الملف
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -225,6 +590,461 @@ export default function AdminCustomersPage() {
             </table>
           </div>
         </div>
+      )}
+
+      {/* COMPREHENSIVE CUSTOMER PROFILE MODAL */}
+      {selectedCustomer && (
+        <Modal
+          isOpen={!!selectedCustomer}
+          onClose={() => setSelectedCustomer(null)}
+          title={`ملف العميل: ${selectedCustomer.name}`}
+          size="xl"
+        >
+          <div className="space-y-6 text-xs text-neutral-900 dark:text-white">
+            {/* Customer Summary & Quick Contact Header */}
+            <div className="p-4 rounded-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-neutral-200 dark:border-neutral-800">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-bold text-neutral-900 dark:text-white">{selectedCustomer.name}</h3>
+                    {selectedCustomer.isGoogleAccount && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 font-bold">
+                        مسجل بحساب جوجل
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-neutral-500 text-[11px] mt-0.5">
+                    تاريخ التسجيل: {new Date(selectedCustomer.registeredAt || new Date()).toLocaleDateString('ar-EG')}
+                  </p>
+                </div>
+
+                {/* Direct Contact Buttons */}
+                <div className="flex items-center gap-2">
+                  {selectedCustomer.phone && (
+                    <a
+                      href={getWhatsAppLink(selectedCustomer)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-colors"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span>واتساب</span>
+                    </a>
+                  )}
+
+                  {selectedCustomer.phone && (
+                    <a
+                      href={`tel:${selectedCustomer.phone}`}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-white font-bold text-xs hover:bg-neutral-100 dark:hover:bg-neutral-700 transition-colors"
+                    >
+                      <Phone className="h-3.5 w-3.5" />
+                      <span>اتصال</span>
+                    </a>
+                  )}
+
+                  {selectedCustomer.email && (
+                    <a
+                      href={`mailto:${selectedCustomer.email}`}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-white font-bold text-xs hover:bg-neutral-100 dark:hover:bg-neutral-700 transition-colors"
+                    >
+                      <Mail className="h-3.5 w-3.5" />
+                      <span>إيميل</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              {/* KPI Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                <div className="p-2.5 rounded-xs bg-white dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800">
+                  <span className="text-[11px] text-neutral-500 block">إجمالي المشتريات</span>
+                  <strong className="text-sm font-bold font-mono">{formatPrice(selectedCustomer.totalSpent, 'EGP', locale)}</strong>
+                </div>
+
+                <div className="p-2.5 rounded-xs bg-white dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800">
+                  <span className="text-[11px] text-neutral-500 block">عدد الطلبات</span>
+                  <strong className="text-sm font-bold font-mono">{selectedCustomer.ordersCount} طلب</strong>
+                </div>
+
+                <div className="p-2.5 rounded-xs bg-white dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800">
+                  <span className="text-[11px] text-neutral-500 block">منتجات تصفحها</span>
+                  <strong className="text-sm font-bold font-mono">{selectedCustomer.viewedProducts.length} منتج</strong>
+                </div>
+
+                <div className="p-2.5 rounded-xs bg-white dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800">
+                  <span className="text-[11px] text-neutral-500 block">خصومات مفعلة له</span>
+                  <strong className="text-sm font-bold font-mono">{selectedCustomer.customDiscounts.length} خصم</strong>
+                </div>
+              </div>
+            </div>
+
+            {/* Profile Navigation Tabs */}
+            <div className="flex items-center gap-2 border-b border-neutral-200 dark:border-neutral-800 pb-2">
+              <button
+                type="button"
+                onClick={() => setActiveModalTab('orders')}
+                className={`px-3 py-1.5 rounded-xs text-xs font-bold transition-all cursor-pointer ${
+                  activeModalTab === 'orders'
+                    ? 'bg-black text-white dark:bg-white dark:text-black'
+                    : 'text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white'
+                }`}
+              >
+                سجل الطلبات ({selectedCustomer.orders.length})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveModalTab('views')}
+                className={`px-3 py-1.5 rounded-xs text-xs font-bold transition-all cursor-pointer ${
+                  activeModalTab === 'views'
+                    ? 'bg-black text-white dark:bg-white dark:text-black'
+                    : 'text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white'
+                }`}
+              >
+                المنتجات المتصفحة ومواعيدها ({selectedCustomer.viewedProducts.length})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveModalTab('discounts')}
+                className={`px-3 py-1.5 rounded-xs text-xs font-bold transition-all cursor-pointer ${
+                  activeModalTab === 'discounts'
+                    ? 'bg-black text-white dark:bg-white dark:text-black'
+                    : 'text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white'
+                }`}
+              >
+                تفعيل عروض وخصومات ({selectedCustomer.customDiscounts.length})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveModalTab('info')}
+                className={`px-3 py-1.5 rounded-xs text-xs font-bold transition-all cursor-pointer ${
+                  activeModalTab === 'info'
+                    ? 'bg-black text-white dark:bg-white dark:text-black'
+                    : 'text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white'
+                }`}
+              >
+                البيانات والعناوين
+              </button>
+            </div>
+
+            {/* TAB 1: ORDERS HISTORY */}
+            {activeModalTab === 'orders' && (
+              <div className="space-y-3">
+                {selectedCustomer.orders.length === 0 ? (
+                  <div className="p-8 text-center bg-neutral-50 dark:bg-neutral-900 rounded-sm border border-neutral-200 dark:border-neutral-800">
+                    <ShoppingBag className="h-6 w-6 mx-auto mb-2 text-neutral-400" />
+                    <p className="text-xs font-bold text-neutral-700 dark:text-neutral-300">
+                      لم يقم هذا العميل بطلب منتجات بعد (عميل تصفح مسجل).
+                    </p>
+                  </div>
+                ) : (
+                  selectedCustomer.orders.map((order) => (
+                    <div
+                      key={order.id}
+                      className="p-3.5 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between pb-2 border-b border-neutral-100 dark:border-neutral-800">
+                        <div>
+                          <span className="font-mono font-bold text-sm text-neutral-900 dark:text-white block">
+                            #{order.orderNumber}
+                          </span>
+                          <span className="text-[11px] text-neutral-400 font-mono">
+                            {new Date(order.createdAt).toLocaleString('ar-EG')}
+                          </span>
+                        </div>
+                        <div className="text-end">
+                          <span className="font-bold text-sm text-neutral-900 dark:text-white font-mono block">
+                            {formatPrice(order.total, 'EGP', locale)}
+                          </span>
+                          <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                            {order.status === 'delivered' ? 'تم التسليم' : order.status}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Items */}
+                      <div className="space-y-1.5">
+                        {order.items.map((it, idx) => (
+                          <div key={idx} className="flex items-center justify-between text-xs text-neutral-700 dark:text-neutral-300">
+                            <span>{it.name} (×{it.quantity})</span>
+                            <span className="font-mono">{formatPrice(it.price * it.quantity, 'EGP', locale)}</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      {order.shippingAddressText && (
+                        <p className="text-[11px] text-neutral-500 pt-1.5 border-t border-neutral-100 dark:border-neutral-800">
+                          عنوان التوصيل: {order.shippingAddressText}
+                        </p>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {/* TAB 2: VIEWED PRODUCTS WITH TIMESTAMPS */}
+            {activeModalTab === 'views' && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-xs text-neutral-500 pb-1">
+                  <span>سجل المنتجات التي زارها العميل أثناء تصفحه للموقع:</span>
+                  <span className="font-mono font-bold">{selectedCustomer.viewedProducts.length} زيارة مسجلة</span>
+                </div>
+
+                {selectedCustomer.viewedProducts.length === 0 ? (
+                  <div className="p-8 text-center bg-neutral-50 dark:bg-neutral-900 rounded-sm border border-neutral-200 dark:border-neutral-800">
+                    <Eye className="h-6 w-6 mx-auto mb-2 text-neutral-400" />
+                    <p className="text-xs font-bold text-neutral-700 dark:text-neutral-300">
+                      لا يوجد سجل تصفح مسجل لهذا العميل حالياً.
+                    </p>
+                    <p className="text-[11px] text-neutral-500 mt-1">
+                      يتم تسجيل الزيارات تلقائياً بمجرد فتح العميل لأي صفحة منتج.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {selectedCustomer.viewedProducts.map((vp, idx) => (
+                      <div
+                        key={idx}
+                        className="p-3 rounded-xs border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] flex items-center gap-3"
+                      >
+                        {vp.productImage ? (
+                          <div className="relative w-12 h-12 rounded-xs overflow-hidden border border-neutral-200 dark:border-neutral-800 flex-shrink-0 bg-neutral-100">
+                            <Image src={vp.productImage} alt="" fill className="object-cover" />
+                          </div>
+                        ) : (
+                          <div className="w-12 h-12 rounded-xs bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center flex-shrink-0">
+                            <Package className="h-5 w-5 text-neutral-400" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold text-xs text-neutral-900 dark:text-white truncate">
+                            {vp.productName}
+                          </p>
+                          {vp.price && (
+                            <p className="text-xs text-neutral-500 font-mono mt-0.5">
+                              {formatPrice(vp.price, 'EGP', locale)}
+                            </p>
+                          )}
+                          <p className="text-[10px] text-neutral-400 mt-0.5 flex items-center gap-1">
+                            <Clock className="h-3 w-3" />
+                            <span>
+                              {new Date(vp.viewedAt).toLocaleString('ar-EG', {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 3: CUSTOM OFFERS & DISCOUNTS */}
+            {activeModalTab === 'discounts' && (
+              <div className="space-y-6">
+                {/* Create Custom Coupon Form */}
+                <form
+                  onSubmit={handleActivateDiscount}
+                  className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900 space-y-4"
+                >
+                  <div className="flex items-center justify-between pb-2 border-b border-neutral-200 dark:border-neutral-800">
+                    <div className="flex items-center gap-2">
+                      <Tag className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                      <h4 className="font-bold text-xs text-neutral-900 dark:text-white">
+                        تفعيل كوبون خصم حصري لـ {selectedCustomer.name}
+                      </h4>
+                    </div>
+                    <span className="text-[11px] text-neutral-500">
+                      يتم تفعيل الكود فوراً في السيستم ليعمل مع هذا العميل عند الدفع
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                    {/* Discount Value */}
+                    <div className="sm:col-span-3">
+                      <Input
+                        label="قيمة الخصم"
+                        type="number"
+                        min="1"
+                        value={discountValue}
+                        onChange={(e) => setDiscountValue(e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    {/* Discount Type */}
+                    <div className="sm:col-span-3">
+                      <label className="text-sm font-medium text-charcoal mb-1.5 block">
+                        نوع الخصم
+                      </label>
+                      <select
+                        value={discountType}
+                        onChange={(e) => setDiscountType(e.target.value as DiscountType)}
+                        className="w-full h-11 rounded-sm border bg-white dark:bg-neutral-900 text-charcoal dark:text-white text-sm px-3 border-gray-200"
+                      >
+                        <option value="percentage">نسبة مئوية (%)</option>
+                        <option value="fixed">مبلغ ثابت (ج.م)</option>
+                      </select>
+                    </div>
+
+                    {/* Coupon Code */}
+                    <div className="sm:col-span-6">
+                      <div className="flex items-end gap-2">
+                        <div className="flex-1">
+                          <Input
+                            label="كود الكوبون"
+                            placeholder="VIP-2026-15"
+                            value={customCouponCode}
+                            onChange={(e) => setCustomCouponCode(e.target.value.toUpperCase())}
+                            required
+                          />
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="md"
+                          onClick={() => handleGenerateCouponCode(selectedCustomer)}
+                          className="whitespace-nowrap"
+                        >
+                          توليد كود
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* Min Order */}
+                    <div className="sm:col-span-4">
+                      <Input
+                        label="الحد الأدنى للطلب (ج.م)"
+                        type="number"
+                        value={minOrderValue}
+                        onChange={(e) => setMinOrderValue(e.target.value)}
+                      />
+                    </div>
+
+                    {/* Reason / Notes */}
+                    <div className="sm:col-span-8">
+                      <Input
+                        label="ملاحظات العرض / المناسبة"
+                        value={discountNotes}
+                        onChange={(e) => setDiscountNotes(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end pt-2">
+                    <Button
+                      type="submit"
+                      isLoading={isSavingDiscount}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                    >
+                      تفعيل الكوبون للعميل الآن
+                    </Button>
+                  </div>
+                </form>
+
+                {/* Assigned Coupons List */}
+                <div className="space-y-3">
+                  <h4 className="font-bold text-xs uppercase tracking-wider text-neutral-500">
+                    الكوبونات والخصومات المفعلة لهذا العميل ({selectedCustomer.customDiscounts.length})
+                  </h4>
+
+                  {selectedCustomer.customDiscounts.length === 0 ? (
+                    <p className="text-xs text-neutral-500 py-3 text-center bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800">
+                      لا توجد عروض أو خصومات مفعلة لهذا العميل حالياً.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {selectedCustomer.customDiscounts.map((disc) => (
+                        <div
+                          key={disc.id || disc.code}
+                          className="p-3 rounded-xs border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] flex items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-3">
+                            <div className="p-2 rounded-xs bg-emerald-500/10 text-emerald-600">
+                              <Tag className="h-4 w-4" />
+                            </div>
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono font-bold text-sm text-neutral-900 dark:text-white">
+                                  {disc.code}
+                                </span>
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                  disc.isActive
+                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                    : 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400'
+                                }`}>
+                                  {disc.isActive ? 'مفعل وشغال' : 'معطل'}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-neutral-500 mt-0.5">
+                                خصم: <strong>{disc.discountValue}{disc.discountType === 'percentage' ? '%' : ' ج.م'}</strong>
+                                {disc.minOrder ? ` • حد أدنى ${disc.minOrder} ج.م` : ''}
+                                {disc.notes ? ` • ${disc.notes}` : ''}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(disc.code, `cpn_${disc.code}`)}
+                              className="px-2.5 py-1 rounded-xs border border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 text-xs font-bold flex items-center gap-1"
+                            >
+                              {copiedKey === `cpn_${disc.code}` ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                              <span>{copiedKey === `cpn_${disc.code}` ? 'تم النسخ' : 'نسخ الكود'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleToggleCoupon(disc)}
+                              className="px-2.5 py-1 rounded-xs border border-neutral-200 dark:border-neutral-700 text-xs font-medium hover:bg-neutral-50 dark:hover:bg-neutral-800"
+                            >
+                              {disc.isActive ? 'تعطيل' : 'تفعيل'}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 4: COMPLETE INFO & ADDRESSES */}
+            {activeModalTab === 'info' && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] space-y-2">
+                    <h4 className="font-bold text-xs uppercase tracking-wider text-neutral-500 pb-1 border-b border-neutral-100 dark:border-neutral-800">
+                      بيانات التواصل
+                    </h4>
+                    <p><span className="text-neutral-500">الاسم الكامل:</span> <strong>{selectedCustomer.name}</strong></p>
+                    <p><span className="text-neutral-500">رقم الموبايل:</span> <span className="font-mono">{selectedCustomer.phone || 'غير مسجل'}</span></p>
+                    <p><span className="text-neutral-500">رقم الواتساب:</span> <span className="font-mono">{selectedCustomer.whatsappNumber || selectedCustomer.phone || 'غير مسجل'}</span></p>
+                    <p><span className="text-neutral-500">البريد الإلكتروني:</span> <span className="font-mono">{selectedCustomer.email || 'غير مسجل'}</span></p>
+                  </div>
+
+                  <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] space-y-2">
+                    <h4 className="font-bold text-xs uppercase tracking-wider text-neutral-500 pb-1 border-b border-neutral-100 dark:border-neutral-800">
+                      العناوين والموقع الجغرافي
+                    </h4>
+                    <p><span className="text-neutral-500">المحافظة:</span> <strong>{selectedCustomer.governorate}</strong></p>
+                    <p><span className="text-neutral-500">المدينة / المركز:</span> <strong>{selectedCustomer.city || '—'}</strong></p>
+                    <p><span className="text-neutral-500">العنوان التفصيلي:</span> <span>{selectedCustomer.address || '—'}</span></p>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </Modal>
       )}
     </div>
   );

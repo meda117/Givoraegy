@@ -225,6 +225,45 @@ function ProductDetailView({
     }
   };
 
+  // Track product view for customer profile
+  useEffect(() => {
+    if (!product?.id) return;
+    try {
+      const prodName = typeof product.name === 'object' ? product.name.ar || product.name.en : String(product.name);
+      const viewedItem = {
+        productId: product.id,
+        productName: prodName,
+        productImage: activeImageSrc || '',
+        price: unitPrice || product.basePrice,
+        viewedAt: new Date().toISOString(),
+      };
+
+      // 1. Local storage for fast client aggregation
+      const stored = localStorage.getItem('givora_viewed_products');
+      let list = stored ? JSON.parse(stored) : [];
+      list = [viewedItem, ...list.filter((x: any) => x.productId !== product.id)].slice(0, 30);
+      localStorage.setItem('givora_viewed_products', JSON.stringify(list));
+
+      // 2. Sync to Firebase customer doc if authenticated
+      import('@/lib/firebase/client').then(({ auth, db }) => {
+        const user = auth.currentUser;
+        if (user?.uid) {
+          import('firebase/firestore').then(({ doc, setDoc, arrayUnion }) => {
+            const custRef = doc(db, 'customers', user.uid);
+            setDoc(
+              custRef,
+              {
+                viewedProducts: arrayUnion(viewedItem),
+                lastActiveAt: new Date().toISOString(),
+              },
+              { merge: true }
+            ).catch(() => {});
+          });
+        }
+      });
+    } catch (_) {}
+  }, [product.id, activeImageSrc, unitPrice, product.basePrice, product.name]);
+
   const handleAddToCart = () => {
     const selectedAttributes: Record<string, string> = {};
     if (selectedColor) selectedAttributes[isAr ? 'اللون' : 'Color'] = selectedColor;

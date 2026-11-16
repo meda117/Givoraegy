@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
@@ -7,6 +7,7 @@ import {
   Printer,
   MessageCircle,
   Phone,
+  Mail,
   MapPin,
   Eye,
   Type,
@@ -21,6 +22,15 @@ import {
   ShieldCheck,
   Download,
   Check,
+  Copy,
+  Calendar,
+  Package,
+  TrendingUp,
+  UserCheck,
+  FileText,
+  SlidersHorizontal,
+  Gift,
+  X,
 } from 'lucide-react';
 import { collection, getDocs, updateDoc, doc, query, orderBy } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
@@ -113,7 +123,7 @@ const VERIFICATION_CONFIG: Record<PaymentVerificationStatus, { labelAr: string; 
 
 interface AdminOrdersClientProps {
   locale: Locale;
-  defaultTab?: 'all' | 'receipts' | 'new';
+  defaultTab?: 'all' | 'today' | 'history' | 'new';
 }
 
 export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersClientProps) {
@@ -123,18 +133,30 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
 
   const [orders, setOrders] = useState<RealAdminOrder[]>(cached || []);
   const [isLoading, setIsLoading] = useState(!cached);
-  const [activeTab, setActiveTab] = useState<'all' | 'receipts' | 'new'>(defaultTab);
+  const [activeTab, setActiveTab] = useState<'all' | 'today' | 'history' | 'new'>(defaultTab);
   const [search, setSearch] = useState('');
+  const [productSearch, setProductSearch] = useState('');
+  const [selectedDate, setSelectedDate] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<RealAdminOrder | null>(null);
+
+  // Copy to clipboard state
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Rejection modal state
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('المبلغ المحول لا يطابق المطلوب');
   const [isUpdatingPayment, setIsUpdatingPayment] = useState(false);
 
-  // Full-size image modal
+  // Full-size image modal (receipts or print photos)
   const [viewingReceiptUrl, setViewingReceiptUrl] = useState<string | null>(null);
+  const [viewingImageTitle, setViewingImageTitle] = useState<string>('معاينة الصورة');
+
+  const copyToClipboard = (text: string, key: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 2500);
+  };
 
   const fetchOrders = async (isBackground = false) => {
     if (!isBackground) setIsLoading(true);
@@ -152,7 +174,7 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
           customerName: customer.name || data.customerName || shippingAddr.fullName || (isAr ? 'عميل جيفورا' : 'Givora Customer'),
           phone: customer.phone || data.phone || shippingAddr.phone || '',
           whatsappNumber: customer.whatsappNumber || data.whatsappNumber || shippingAddr.whatsappNumber || customer.phone || shippingAddr.phone || '',
-          email: customer.email || data.email || shippingAddr.email || '',
+          email: customer.email || data.email || data.customerEmail || shippingAddr.email || '',
           governorateName: shippingAddr.governorateName || data.governorateName || shippingAddr.governorateId || (isAr ? 'القاهرة' : 'Cairo'),
           cityName: shippingAddr.cityName || data.cityName || shippingAddr.cityId || '',
           districtName: shippingAddr.districtName || data.districtName || '',
@@ -162,8 +184,8 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
           floor: shippingAddr.floor || data.floor || '',
           landmark: shippingAddr.landmark || data.landmark || '',
           recipientName: data.recipientName || shippingAddr.recipientName || '',
-          giftMessage: data.giftMessage || '',
-          orderNotes: data.orderNotes || data.notes || '',
+          giftMessage: data.giftMessage || data.giftCard?.message || '',
+          orderNotes: data.orderNotes || data.notes || data.specialInstructions || '',
           subtotal: Number(data.subtotal) || Number(data.total) || 0,
           shippingAmount: Number(data.shippingAmount) || Number(data.shippingFee) || 0,
           discountAmount: Number(data.discountAmount) || 0,
@@ -186,7 +208,7 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
                 customizationPrice: Number(i.customizationPrice) || 0,
                 quantity: Number(i.quantity) || 1,
                 productImage: i.image || i.productImage || (Array.isArray(i.images) ? i.images[0]?.url || i.images[0] : ''),
-                customizationSnapshot: i.customizationSnapshot || i.customizationData,
+                customizationSnapshot: i.customizationSnapshot || i.customizationData || (i as any).customization,
               }))
             : [],
         };
@@ -204,27 +226,119 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
     fetchOrders(!!cached);
   }, []);
 
-  const pendingReceiptsCount = orders.filter(
-    (o) => o.paymentVerificationStatus === 'receipt_submitted' || (o.paymentReceipt?.url && o.paymentVerificationStatus !== 'verified' && o.paymentVerificationStatus !== 'rejected')
-  ).length;
+  // Today helper
+  const isCreatedToday = (dateStr?: string) => {
+    if (!dateStr) return false;
+    const d = new Date(dateStr);
+    const today = new Date();
+    return (
+      d.getFullYear() === today.getFullYear() &&
+      d.getMonth() === today.getMonth() &&
+      d.getDate() === today.getDate()
+    );
+  };
 
-  const filteredOrders = orders.filter((o) => {
-    // Tab filter
-    if (activeTab === 'receipts') {
-      const hasReceipt = Boolean(o.paymentReceipt?.url || o.paymentVerificationStatus === 'receipt_submitted');
-      if (!hasReceipt) return false;
-    } else if (activeTab === 'new') {
-      if (o.status !== 'new') return false;
-    }
+  // Today stats
+  const todayOrders = useMemo(() => orders.filter((o) => isCreatedToday(o.createdAt)), [orders]);
+  const todaySales = useMemo(() => todayOrders.reduce((sum, o) => sum + o.total, 0), [todayOrders]);
 
-    const matchSearch =
-      o.orderNumber.toLowerCase().includes(search.toLowerCase()) ||
-      o.customerName.toLowerCase().includes(search.toLowerCase()) ||
-      o.phone.includes(search) ||
-      o.governorateName.toLowerCase().includes(search.toLowerCase());
-    const matchStatus = !statusFilter || o.status === statusFilter;
-    return matchSearch && matchStatus;
-  });
+  // Specific Date stats if selectedDate is set
+  const dateOrders = useMemo(() => {
+    if (!selectedDate) return [];
+    return orders.filter((o) => o.createdAt && o.createdAt.startsWith(selectedDate));
+  }, [orders, selectedDate]);
+  const dateSales = useMemo(() => dateOrders.reduce((sum, o) => sum + o.total, 0), [dateOrders]);
+
+  // Product Search: Find all customers who bought this searched product
+  const productSearchQueryTrimmed = productSearch.trim().toLowerCase();
+  const productBuyers = useMemo(() => {
+    if (!productSearchQueryTrimmed) return [];
+    const buyersMap = new Map<string, {
+      customerName: string;
+      phone: string;
+      whatsappNumber: string;
+      governorate: string;
+      orderNumber: string;
+      orderDate: string;
+      total: number;
+      productName: string;
+      orderId: string;
+      rawOrder: RealAdminOrder;
+    }>();
+
+    orders.forEach((o) => {
+      o.items.forEach((item) => {
+        const arName = (item.productName.ar || '').toLowerCase();
+        const enName = (item.productName.en || '').toLowerCase();
+        if (arName.includes(productSearchQueryTrimmed) || enName.includes(productSearchQueryTrimmed)) {
+          const key = o.phone || o.customerName + o.id;
+          if (!buyersMap.has(key)) {
+            buyersMap.set(key, {
+              customerName: o.customerName,
+              phone: o.phone,
+              whatsappNumber: o.whatsappNumber || o.phone,
+              governorate: o.governorateName,
+              orderNumber: o.orderNumber,
+              orderDate: o.createdAt,
+              total: o.total,
+              productName: item.productName.ar || item.productName.en,
+              orderId: o.id,
+              rawOrder: o,
+            });
+          }
+        }
+      });
+    });
+
+    return Array.from(buyersMap.values());
+  }, [orders, productSearchQueryTrimmed]);
+
+  // Master Filter
+  const filteredOrders = useMemo(() => {
+    return orders.filter((o) => {
+      // 1. Tab filter
+      if (activeTab === 'today') {
+        if (!isCreatedToday(o.createdAt)) return false;
+      } else if (activeTab === 'new') {
+        if (o.status !== 'new') return false;
+      }
+
+      // 2. Specific Date Filter (if selected in history tab or globally)
+      if (selectedDate && !o.createdAt.startsWith(selectedDate)) {
+        return false;
+      }
+
+      // 3. Product Search filter
+      if (productSearchQueryTrimmed) {
+        const matchesProduct = o.items.some((item) => {
+          const ar = (item.productName.ar || '').toLowerCase();
+          const en = (item.productName.en || '').toLowerCase();
+          return ar.includes(productSearchQueryTrimmed) || en.includes(productSearchQueryTrimmed);
+        });
+        if (!matchesProduct) return false;
+      }
+
+      // 4. Text Search (Order Number, Customer Name, Phone, Location)
+      if (search.trim()) {
+        const s = search.toLowerCase();
+        const matchSearch =
+          o.orderNumber.toLowerCase().includes(s) ||
+          o.customerName.toLowerCase().includes(s) ||
+          o.phone.includes(s) ||
+          (o.email && o.email.toLowerCase().includes(s)) ||
+          o.governorateName.toLowerCase().includes(s) ||
+          o.cityName.toLowerCase().includes(s);
+        if (!matchSearch) return false;
+      }
+
+      // 5. Status filter
+      if (statusFilter && o.status !== statusFilter) {
+        return false;
+      }
+
+      return true;
+    });
+  }, [orders, activeTab, selectedDate, productSearchQueryTrimmed, search, statusFilter]);
 
   const handleUpdateStatus = async (orderId: string, newStatus: OrderStatus) => {
     try {
@@ -305,7 +419,7 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
     const formatted = clean.startsWith('0') ? '2' + clean : clean.startsWith('2') ? clean : '20' + clean;
 
     let defaultMsg = isAr
-      ? `أهلاً يا ${order.customerName}، معاك فريق جيفورا بخصوص طلبك رقم #${order.orderNumber}.`
+      ? `أهلاً يا ${order.customerName}، معاك فريق متجر جيفورا بخصوص طلبك رقم #${order.orderNumber}.`
       : `Hello ${order.customerName}, this is Givora regarding your order #${order.orderNumber}.`;
 
     if (order.paymentVerificationStatus === 'verified') {
@@ -322,18 +436,23 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
     return `https://wa.me/${formatted}?text=${msg}`;
   };
 
+  const openImageViewer = (url: string, title: string) => {
+    setViewingReceiptUrl(url);
+    setViewingImageTitle(title);
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-200 dark:border-neutral-800">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
-            {isAr ? 'إدارة الطلبات والتحصيل' : 'Orders & Payment Verification'}
+            {isAr ? 'إدارة الطلبات والمبيعات' : 'Orders & Sales Management'}
           </h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             {isAr
-              ? `إجمالي ${orders.length} طلب • ${pendingReceiptsCount} إيصالات بانتظار المراجعة والتحقق`
-              : `Total ${orders.length} orders • ${pendingReceiptsCount} receipts awaiting verification`}
+              ? `إجمالي ${orders.length} طلب • مبيعات اليوم ${todayOrders.length} طلب (${formatPrice(todaySales, 'EGP', locale)})`
+              : `Total ${orders.length} orders • Today: ${todayOrders.length} orders (${formatPrice(todaySales, 'EGP', locale)})`}
           </p>
         </div>
 
@@ -355,43 +474,54 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-neutral-200 dark:border-neutral-800 pb-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-neutral-200 dark:border-neutral-800 pb-2">
         <button
           type="button"
-          onClick={() => setActiveTab('all')}
+          onClick={() => { setActiveTab('all'); setSelectedDate(''); setProductSearch(''); }}
           className={`px-4 py-2 rounded-xs text-xs font-bold transition-all cursor-pointer ${
-            activeTab === 'all'
-              ? 'bg-black text-white dark:bg-white dark:text-black'
+            activeTab === 'all' && !selectedDate && !productSearch
+              ? 'bg-black text-white dark:bg-white dark:text-black shadow-xs'
               : 'text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white'
           }`}
         >
-          {isAr ? 'جميع الطلبات' : 'All Orders'} ({orders.length})
+          {isAr ? 'كل الطلبات' : 'All Orders'} ({orders.length})
         </button>
 
         <button
           type="button"
-          onClick={() => setActiveTab('receipts')}
+          onClick={() => { setActiveTab('today'); setSelectedDate(''); setProductSearch(''); }}
           className={`px-4 py-2 rounded-xs text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-            activeTab === 'receipts'
-              ? 'bg-black text-white dark:bg-white dark:text-black'
+            activeTab === 'today'
+              ? 'bg-black text-white dark:bg-white dark:text-black shadow-xs'
               : 'text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white'
           }`}
         >
-          <FileImage className="h-3.5 w-3.5" />
-          <span>{isAr ? 'مراجعة إيصالات الدفع' : 'Verify Receipts'}</span>
-          {pendingReceiptsCount > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[10px] font-black">
-              {pendingReceiptsCount}
-            </span>
-          )}
+          <Calendar className="h-3.5 w-3.5" />
+          <span>{isAr ? 'طلبات اليوم' : "Today's Orders"}</span>
+          <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-black">
+            {todayOrders.length}
+          </span>
         </button>
 
         <button
           type="button"
-          onClick={() => setActiveTab('new')}
+          onClick={() => setActiveTab('history')}
+          className={`px-4 py-2 rounded-xs text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+            activeTab === 'history' || selectedDate || productSearch
+              ? 'bg-black text-white dark:bg-white dark:text-black shadow-xs'
+              : 'text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white'
+          }`}
+        >
+          <FileText className="h-3.5 w-3.5" />
+          <span>{isAr ? 'سجل الطلبات والأرشيف' : 'Orders History'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => { setActiveTab('new'); setSelectedDate(''); setProductSearch(''); }}
           className={`px-4 py-2 rounded-xs text-xs font-bold transition-all cursor-pointer ${
             activeTab === 'new'
-              ? 'bg-black text-white dark:bg-white dark:text-black'
+              ? 'bg-black text-white dark:bg-white dark:text-black shadow-xs'
               : 'text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white'
           }`}
         >
@@ -399,33 +529,210 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
         </button>
       </div>
 
-      {/* Search & Status Filter */}
-      <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-4 flex flex-wrap gap-3">
-        <div className="flex-1 min-w-[240px]">
-          <Input
-            placeholder={isAr ? 'بحث برقم الطلب، اسم العميل، رقم الموبايل أو المحافظة...' : 'Search orders...'}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            leftElement={<Search className="h-4 w-4" />}
-          />
+      {/* TODAY ORDERS KPI BANNER */}
+      {activeTab === 'today' && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-emerald-500/5 border border-emerald-500/20 rounded-sm p-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xs bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold">
+              <Calendar className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-[11px] text-neutral-500 font-medium">{isAr ? 'عدد طلبات اليوم' : "Today's Orders"}</p>
+              <p className="text-xl font-bold text-neutral-900 dark:text-white font-mono">{todayOrders.length} {isAr ? 'طلب' : 'orders'}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xs bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold">
+              <TrendingUp className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-[11px] text-neutral-500 font-medium">{isAr ? 'إجمالي مبيعات اليوم' : "Today's Total Sales"}</p>
+              <p className="text-xl font-bold text-neutral-900 dark:text-white font-mono">{formatPrice(todaySales, 'EGP', locale)}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xs bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold">
+              <Package className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-[11px] text-neutral-500 font-medium">{isAr ? 'متوسط قيمة الطلب اليوم' : 'Avg Order Value'}</p>
+              <p className="text-xl font-bold text-neutral-900 dark:text-white font-mono">
+                {formatPrice(todayOrders.length > 0 ? Math.round(todaySales / todayOrders.length) : 0, 'EGP', locale)}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SPECIFIC DATE FILTER BANNER */}
+      {selectedDate && (
+        <div className="flex items-center justify-between gap-4 p-4 rounded-sm bg-neutral-900 text-white border border-neutral-800">
+          <div className="flex items-center gap-3">
+            <Calendar className="h-5 w-5 text-emerald-400" />
+            <div>
+              <p className="text-xs font-semibold text-neutral-300">
+                {isAr ? `تقرير مبيعات يوم: ${selectedDate}` : `Sales report for: ${selectedDate}`}
+              </p>
+              <p className="text-base font-bold font-mono">
+                {isAr
+                  ? `إجمالي المبيعات: ${formatPrice(dateSales, 'EGP', locale)} • عدد الطلبات: ${dateOrders.length} طلب`
+                  : `Sales: ${formatPrice(dateSales, 'EGP', locale)} • Orders: ${dateOrders.length}`}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSelectedDate('')}
+            className="px-3 py-1.5 rounded-xs bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs font-bold transition-colors flex items-center gap-1.5"
+          >
+            <X className="h-3.5 w-3.5" />
+            <span>{isAr ? 'إلغاء فلتر التاريخ' : 'Clear Date'}</span>
+          </button>
+        </div>
+      )}
+
+      {/* SEARCH & FILTERS BAR */}
+      <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-4 space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+          {/* General Search */}
+          <div className="md:col-span-4">
+            <Input
+              placeholder={isAr ? 'بحث برقم الطلب، اسم العميل، الهاتف أو المحافظة...' : 'Search by order #, name, phone...'}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              leftElement={<Search className="h-4 w-4" />}
+            />
+          </div>
+
+          {/* Search by Product Name */}
+          <div className="md:col-span-4">
+            <Input
+              placeholder={isAr ? 'البحث باسم المنتج (لمعرفة من اشترى المنتج)...' : 'Search by product name...'}
+              value={productSearch}
+              onChange={(e) => setProductSearch(e.target.value)}
+              leftElement={<Package className="h-4 w-4 text-emerald-600" />}
+            />
+          </div>
+
+          {/* Date Picker Filter */}
+          <div className="md:col-span-2">
+            <div className="relative">
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="w-full h-11 px-3 text-xs rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white"
+                title={isAr ? 'اختر يوماً محدداً لمراجعة مبيعاته' : 'Select a date'}
+              />
+            </div>
+          </div>
+
+          {/* Status Filter */}
+          <div className="md:col-span-2">
+            <Select
+              options={[
+                { value: '', label: isAr ? 'جميع الحالات' : 'All Statuses' },
+                ...Object.entries(STATUS_CONFIG).map(([val, conf]) => ({
+                  value: val,
+                  label: isAr ? conf.labelAr : conf.labelEn,
+                })),
+              ]}
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            />
+          </div>
         </div>
 
-        <div className="w-48">
-          <Select
-            options={[
-              { value: '', label: isAr ? 'جميع الحالات' : 'All Statuses' },
-              ...Object.entries(STATUS_CONFIG).map(([val, conf]) => ({
-                value: val,
-                label: isAr ? conf.labelAr : conf.labelEn,
-              })),
-            ]}
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-          />
-        </div>
+        {/* Clear Filters helper row */}
+        {(search || productSearch || selectedDate || statusFilter) && (
+          <div className="flex items-center justify-between text-xs text-neutral-500 pt-2 border-t border-neutral-100 dark:border-neutral-800">
+            <span>
+              {isAr ? `تم العثور على ${filteredOrders.length} طلب مطابق للفلتر المحدد` : `Found ${filteredOrders.length} matching orders`}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setProductSearch('');
+                setSelectedDate('');
+                setStatusFilter('');
+              }}
+              className="text-neutral-900 dark:text-white font-bold hover:underline"
+            >
+              {isAr ? 'إعادة تعيين كل الفلاتر' : 'Reset all filters'}
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Table */}
+      {/* DEDICATED PANEL: CUSTOMERS WHO BOUGHT THE SEARCHED PRODUCT */}
+      {productSearchQueryTrimmed && (
+        <div className="p-4 rounded-sm border-2 border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-950/20 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <UserCheck className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+              <h3 className="font-bold text-sm text-neutral-900 dark:text-white">
+                {isAr
+                  ? `العملاء الذين اشتروا منتج "${productSearch}" (${productBuyers.length} عميل):`
+                  : `Customers who purchased "${productSearch}" (${productBuyers.length} customers):`}
+              </h3>
+            </div>
+            <span className="text-xs text-neutral-500">
+              {isAr ? 'يمكنك التواصل المباشر معهم عبر واتساب' : 'Direct WhatsApp contact available'}
+            </span>
+          </div>
+
+          {productBuyers.length === 0 ? (
+            <p className="text-xs text-neutral-500 py-2">
+              {isAr ? 'لم يقم أي عميل بشراء هذا المنتج حتى الآن.' : 'No customers have purchased this product yet.'}
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
+              {productBuyers.map((buyer, idx) => (
+                <div
+                  key={idx}
+                  className="p-3 rounded-xs border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] flex items-center justify-between gap-2 shadow-2xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-bold text-xs text-neutral-900 dark:text-white truncate">
+                      {buyer.customerName}
+                    </p>
+                    <p className="text-[11px] text-neutral-500 font-mono mt-0.5">
+                      {buyer.phone} • {buyer.governorate}
+                    </p>
+                    <p className="text-[10px] text-neutral-400 mt-0.5">
+                      طلب #{buyer.orderNumber} ({new Date(buyer.orderDate).toLocaleDateString('ar-EG')})
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <a
+                      href={getWhatsAppLink(buyer.rawOrder, `أهلاً يا ${buyer.customerName}، معاك فريق جيفورا بخصوص طلبك السابق لـ (${buyer.productName})...`)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-1.5 rounded-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors"
+                      title={isAr ? 'مراسلة عبر واتساب' : 'Chat on WhatsApp'}
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedOrder(buyer.rawOrder)}
+                      className="p-1.5 rounded-xs border border-neutral-200 dark:border-neutral-800 text-neutral-500 hover:text-black dark:hover:text-white transition-colors"
+                      title={isAr ? 'عرض تفاصيل الطلب' : 'View order'}
+                    >
+                      <Eye className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Orders Table */}
       {isLoading ? (
         <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-12 text-center text-neutral-500">
           <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2 text-neutral-900 dark:text-white" />
@@ -435,7 +742,7 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
         <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-12 text-center">
           <ShoppingBag className="h-8 w-8 mx-auto mb-3 text-neutral-400" />
           <p className="text-sm font-bold text-neutral-900 dark:text-white">
-            {isAr ? 'لا توجد طلبات في هذا القسم حالياً' : 'No orders found in this view'}
+            {isAr ? 'لا توجد طلبات مطابقة للفلتر المحدد' : 'No orders found matching this filter'}
           </p>
         </div>
       ) : (
@@ -447,9 +754,10 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
                   <th>{isAr ? 'رقم الطلب' : 'Order #'}</th>
                   <th>{isAr ? 'العميل' : 'Customer'}</th>
                   <th>{isAr ? 'المحافظة' : 'Location'}</th>
+                  <th>{isAr ? 'التاريخ' : 'Date'}</th>
                   <th>{isAr ? 'إجمالي الطلب' : 'Total'}</th>
                   <th>{isAr ? 'طريقة الدفع' : 'Payment Method'}</th>
-                  <th>{isAr ? 'حالة الإيصال' : 'Receipt Status'}</th>
+                  <th>{isAr ? 'إيصال التحويل' : 'Transfer Proof'}</th>
                   <th>{isAr ? 'حالة الطلب' : 'Order Status'}</th>
                   <th className="text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
                 </tr>
@@ -476,6 +784,9 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
                           {order.customerName}
                         </div>
                         <div className="text-xs text-neutral-500 font-mono mt-0.5">{order.phone}</div>
+                        {order.email && (
+                          <div className="text-[11px] text-neutral-400 truncate max-w-[160px]">{order.email}</div>
+                        )}
                       </td>
 
                       <td className="text-neutral-600 dark:text-neutral-400 text-xs">
@@ -483,11 +794,20 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
                         <span>{order.cityName}</span>
                       </td>
 
+                      <td className="text-xs text-neutral-500 font-mono">
+                        {order.createdAt ? new Date(order.createdAt).toLocaleDateString('ar-EG', {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        }) : '—'}
+                      </td>
+
                       <td className="font-bold text-sm text-neutral-900 dark:text-white">
                         {formatPrice(order.total, 'EGP', locale)}
                         {order.advanceShippingRequired && (
                           <span className="block text-[11px] font-normal text-amber-700 dark:text-amber-400 mt-0.5">
-                            مقدم شحن: {formatPrice(order.shippingAmount, 'EGP', locale)}
+                            مقدم: {formatPrice(order.shippingAmount, 'EGP', locale)}
                           </span>
                         )}
                       </td>
@@ -509,7 +829,7 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setViewingReceiptUrl(order.paymentReceipt!.url);
+                                openImageViewer(order.paymentReceipt!.url, `إيصال طلب #${order.orderNumber}`);
                               }}
                               className="w-8 h-8 rounded-xs border border-neutral-200 dark:border-neutral-700 overflow-hidden relative flex-shrink-0 hover:scale-105 transition-transform"
                             >
@@ -582,12 +902,12 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
         </div>
       )}
 
-      {/* Comprehensive Order & Receipt Verification Modal */}
+      {/* COMPREHENSIVE ORDER DETAILS MODAL */}
       {selectedOrder && (
         <Modal
           isOpen={!!selectedOrder}
           onClose={() => setSelectedOrder(null)}
-          title={isAr ? `طلب #${selectedOrder.orderNumber}` : `Order #${selectedOrder.orderNumber}`}
+          title={isAr ? `تفاصيل طلب #${selectedOrder.orderNumber}` : `Order #${selectedOrder.orderNumber}`}
           size="xl"
         >
           <div className="space-y-6 text-xs text-neutral-900 dark:text-white">
@@ -606,6 +926,9 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
                     ? STATUS_CONFIG[selectedOrder.status]?.labelAr
                     : STATUS_CONFIG[selectedOrder.status]?.labelEn}
                 </span>
+                <span className="text-[11px] text-neutral-400 ms-3 font-mono">
+                  {new Date(selectedOrder.createdAt).toLocaleString('ar-EG')}
+                </span>
               </div>
 
               <div className="flex items-center gap-2">
@@ -616,7 +939,7 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
                   className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors"
                 >
                   <MessageCircle className="h-4 w-4" />
-                  <span>{isAr ? 'تواصل مع العميل عبر واتساب' : 'WhatsApp Contact'}</span>
+                  <span>{isAr ? 'تواصل عبر واتساب' : 'WhatsApp'}</span>
                 </a>
 
                 <select
@@ -664,7 +987,7 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
                     <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setViewingReceiptUrl(selectedOrder.paymentReceipt!.url)}
+                        onClick={() => openImageViewer(selectedOrder.paymentReceipt!.url, 'إيصال التحويل')}
                         className="px-3 py-1.5 rounded-xs bg-white text-black font-bold text-xs flex items-center gap-1 shadow-md"
                       >
                         <Eye className="h-3.5 w-3.5" />
@@ -734,48 +1057,282 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
               </div>
             ) : null}
 
-            {/* Customer & Address Details */}
+            {/* CUSTOMER DETAILS & DELIVERY ADDRESS */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] space-y-1.5">
-                <h4 className="font-bold text-sm pb-1.5 border-b border-neutral-100 dark:border-neutral-800 flex items-center gap-1.5">
-                  <Phone className="h-3.5 w-3.5" />
-                  <span>بيانات العميل</span>
+              {/* Customer Box */}
+              <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] space-y-2">
+                <h4 className="font-bold text-sm pb-1.5 border-b border-neutral-100 dark:border-neutral-800 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Phone className="h-3.5 w-3.5" />
+                    <span>بيانات العميل</span>
+                  </span>
+                  <a
+                    href={`tel:${selectedOrder.phone}`}
+                    className="text-xs text-neutral-500 hover:text-black dark:hover:text-white flex items-center gap-1"
+                  >
+                    <Phone className="h-3 w-3" />
+                    <span>اتصال</span>
+                  </a>
                 </h4>
                 <p><span className="text-neutral-500">الاسم:</span> <strong>{selectedOrder.customerName}</strong></p>
                 <p><span className="text-neutral-500">الموبايل:</span> <span className="font-mono">{selectedOrder.phone}</span></p>
                 <p><span className="text-neutral-500">الواتساب:</span> <span className="font-mono">{selectedOrder.whatsappNumber || selectedOrder.phone}</span></p>
+                
+                {/* Customer Email */}
+                <div className="pt-1 border-t border-neutral-100 dark:border-neutral-800">
+                  <span className="text-neutral-500 block mb-1">البريد الإلكتروني للعميل:</span>
+                  {selectedOrder.email ? (
+                    <div className="flex items-center justify-between gap-2 p-1.5 rounded-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700">
+                      <a
+                        href={`mailto:${selectedOrder.email}`}
+                        className="text-xs font-mono font-medium text-emerald-600 dark:text-emerald-400 hover:underline truncate"
+                      >
+                        {selectedOrder.email}
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(selectedOrder.email!, 'cust_email')}
+                        className="px-2 py-0.5 rounded-xs bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 text-[10px] font-bold flex items-center gap-1"
+                        title="نسخ الإيميل"
+                      >
+                        {copiedKey === 'cust_email' ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                        <span>{copiedKey === 'cust_email' ? 'تم النسخ' : 'نسخ'}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-neutral-400 text-xs italic">غير مسجل بالطلب</span>
+                  )}
+                </div>
+
+                {selectedOrder.recipientName && (
+                  <p className="pt-1 border-t border-neutral-100 dark:border-neutral-800">
+                    <span className="text-neutral-500">اسم المستلم:</span> <strong>{selectedOrder.recipientName}</strong>
+                  </p>
+                )}
               </div>
 
+              {/* Delivery Address Box */}
               <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] space-y-1.5">
                 <h4 className="font-bold text-sm pb-1.5 border-b border-neutral-100 dark:border-neutral-800 flex items-center gap-1.5">
                   <MapPin className="h-3.5 w-3.5" />
                   <span>عنوان التوصيل</span>
                 </h4>
                 <p><span className="text-neutral-500">المحافظة:</span> <strong>{selectedOrder.governorateName}</strong> - {selectedOrder.cityName}</p>
+                {selectedOrder.districtName && <p><span className="text-neutral-500">المنطقة / الحي:</span> {selectedOrder.districtName}</p>}
                 <p><span className="text-neutral-500">الشارع والعمارة:</span> {selectedOrder.street} - {selectedOrder.buildingNumber}</p>
+                {(selectedOrder.floor || selectedOrder.apartmentNumber) && (
+                  <p><span className="text-neutral-500">الدور / الشقة:</span> دور {selectedOrder.floor || '—'} - شقة {selectedOrder.apartmentNumber || '—'}</p>
+                )}
                 {selectedOrder.landmark && <p><span className="text-neutral-500">علامة مميزة:</span> {selectedOrder.landmark}</p>}
               </div>
             </div>
 
-            {/* Items */}
-            <div className="space-y-2">
-              <h4 className="font-bold text-xs uppercase tracking-wider text-neutral-500">
-                المنتجات المطلوبة ({selectedOrder.items.length})
-              </h4>
-              <div className="divide-y divide-neutral-200 dark:divide-neutral-800 border border-neutral-200 dark:border-neutral-800 rounded-sm bg-white dark:bg-[#1A1A1A]">
-                {selectedOrder.items.map((item, idx) => (
-                  <div key={item.id || idx} className="p-3 flex items-center justify-between text-xs">
-                    <div>
-                      <span className="font-bold text-neutral-900 dark:text-white block">
-                        {item.productName[locale] || item.productName.ar}
-                      </span>
-                      <span className="text-neutral-500 font-mono">الكمية: {item.quantity}</span>
+            {/* GIFT MESSAGE & ORDER NOTES CARDS */}
+            {(selectedOrder.giftMessage || selectedOrder.orderNotes) && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Gift Message */}
+                {selectedOrder.giftMessage && (
+                  <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-bold text-xs flex items-center gap-1.5 text-neutral-900 dark:text-white">
+                        <Gift className="h-4 w-4 text-neutral-700 dark:text-neutral-300" />
+                        <span>رسالة الهدية المرفقة مع الطلب:</span>
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(selectedOrder.giftMessage!, 'gift_msg')}
+                        className="px-2 py-0.5 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-[10px] font-bold flex items-center gap-1"
+                      >
+                        {copiedKey === 'gift_msg' ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                        <span>{copiedKey === 'gift_msg' ? 'تم النسخ' : 'نسخ'}</span>
+                      </button>
                     </div>
-                    <span className="font-bold">
-                      {formatPrice((item.unitPrice + (item.customizationPrice || 0)) * item.quantity, 'EGP', locale)}
-                    </span>
+                    <p className="text-xs text-neutral-800 dark:text-neutral-200 leading-relaxed font-arabic bg-white/70 dark:bg-neutral-900/70 p-2.5 rounded-xs border border-neutral-200 dark:border-neutral-800">
+                      {selectedOrder.giftMessage}
+                    </p>
                   </div>
-                ))}
+                )}
+
+                {/* Order Notes */}
+                {selectedOrder.orderNotes && (
+                  <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-bold text-xs flex items-center gap-1.5 text-neutral-900 dark:text-white">
+                        <FileText className="h-4 w-4 text-neutral-600 dark:text-neutral-400" />
+                        <span>ملاحظات العميل على الطلب:</span>
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(selectedOrder.orderNotes!, 'order_notes')}
+                        className="px-2 py-0.5 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-[10px] font-bold flex items-center gap-1"
+                      >
+                        {copiedKey === 'order_notes' ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                        <span>{copiedKey === 'order_notes' ? 'تم النسخ' : 'نسخ'}</span>
+                      </button>
+                    </div>
+                    <p className="text-xs text-neutral-800 dark:text-neutral-200 leading-relaxed bg-white dark:bg-black/50 p-2.5 rounded-xs border border-neutral-200 dark:border-neutral-700">
+                      {selectedOrder.orderNotes}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ORDER ITEMS & CUSTOMIZATION DETAILS (PRINTING / ENGRAVING / VARIANTS) */}
+            <div className="space-y-3">
+              <h4 className="font-bold text-xs uppercase tracking-wider text-neutral-500">
+                المنتجات المطلوبة في هذا الطلب ({selectedOrder.items.length})
+              </h4>
+              <div className="space-y-3">
+                {selectedOrder.items.map((item, idx) => {
+                  const snap = item.customizationSnapshot || {};
+                  const engravingText = snap.nameToEngrave || snap.customerText || '';
+                  const engravingDate = snap.engravingDate || '';
+                  const uploadedImages = snap.uploadedImages || [];
+
+                  return (
+                    <div
+                      key={item.id || idx}
+                      className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] space-y-3"
+                    >
+                      {/* Item Main Info */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          {item.productImage ? (
+                            <div className="relative w-14 h-14 rounded-xs overflow-hidden border border-neutral-200 dark:border-neutral-800 flex-shrink-0 bg-neutral-100">
+                              <Image src={item.productImage} alt="" fill className="object-cover" />
+                            </div>
+                          ) : (
+                            <div className="w-14 h-14 rounded-xs bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center flex-shrink-0">
+                              <Package className="h-6 w-6 text-neutral-400" />
+                            </div>
+                          )}
+                          <div>
+                            <span className="font-bold text-sm text-neutral-900 dark:text-white block">
+                              {item.productName[locale] || item.productName.ar}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-neutral-500 font-mono">
+                              <span>الكمية: <strong>{item.quantity}</strong></span>
+                              <span>•</span>
+                              <span>سعر القطعة: {formatPrice(item.unitPrice, 'EGP', locale)}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <span className="font-bold text-sm text-neutral-900 dark:text-white font-mono">
+                          {formatPrice((item.unitPrice + (item.customizationPrice || 0)) * item.quantity, 'EGP', locale)}
+                        </span>
+                      </div>
+
+                      {/* Selected Variations (Color, Size, Shape, Material, Options) */}
+                      {(snap.selectedColor || snap.selectedSize || snap.selectedShape || snap.selectedMaterial || snap.selectedAttributes) && (
+                        <div className="p-2.5 rounded-xs bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 flex flex-wrap gap-3 text-xs">
+                          {snap.selectedColor && (
+                            <div>
+                              <span className="text-neutral-500">اللون:</span> <strong>{snap.selectedColor}</strong>
+                            </div>
+                          )}
+                          {snap.selectedSize && (
+                            <div>
+                              <span className="text-neutral-500">المقاس / الحجم:</span> <strong>{snap.selectedSize}</strong>
+                            </div>
+                          )}
+                          {snap.selectedShape && (
+                            <div>
+                              <span className="text-neutral-500">الشكل:</span> <strong>{snap.selectedShape}</strong>
+                            </div>
+                          )}
+                          {snap.selectedMaterial && (
+                            <div>
+                              <span className="text-neutral-500">الخامة:</span> <strong>{snap.selectedMaterial}</strong>
+                            </div>
+                          )}
+                          {snap.selectedAttributes &&
+                            Object.entries(snap.selectedAttributes).map(([attrK, attrV]) => (
+                              <div key={attrK}>
+                                <span className="text-neutral-500">{attrK}:</span> <strong>{String(attrV)}</strong>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+
+                      {/* DEDICATED ENGRAVING TEXT SECTION */}
+                      {engravingText && (
+                        <div className="p-3 bg-neutral-100 dark:bg-neutral-800/80 rounded-xs border border-neutral-300 dark:border-neutral-700 space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-xs flex items-center gap-1.5 text-neutral-900 dark:text-white">
+                              <Type className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />
+                              <span>نص الحفر بالليزر المطلوب تنفيذه:</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(engravingText, `eng_${idx}`)}
+                              className="px-2.5 py-1 rounded-xs bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-600 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-[11px] font-bold flex items-center gap-1 transition-colors"
+                            >
+                              {copiedKey === `eng_${idx}` ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                              <span>{copiedKey === `eng_${idx}` ? 'تم نسخ النص' : 'نسخ النص'}</span>
+                            </button>
+                          </div>
+                          <div className="p-2.5 rounded-xs bg-white dark:bg-black border border-neutral-300 dark:border-neutral-700">
+                            <p className="text-sm font-bold text-neutral-900 dark:text-white font-mono leading-relaxed select-all">
+                              {engravingText}
+                            </p>
+                          </div>
+                          {engravingDate && (
+                            <p className="text-[11px] text-neutral-500">
+                              تاريخ الحفر المطلوب: <strong className="text-neutral-800 dark:text-neutral-200 font-mono">{engravingDate}</strong>
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {/* DEDICATED PRINTABLE PHOTOS SECTION */}
+                      {uploadedImages.length > 0 && (
+                        <div className="p-3 bg-neutral-100 dark:bg-neutral-800/80 rounded-xs border border-neutral-300 dark:border-neutral-700 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-xs flex items-center gap-1.5 text-neutral-900 dark:text-white">
+                              <Printer className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />
+                              <span>الصور المطلوب طباعتها على هذا المنتج ({uploadedImages.length} صور):</span>
+                            </span>
+                            <span className="text-[11px] text-neutral-500">
+                              اضغط لتكبير الصورة أو تحميلها بجودة الطباعة
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
+                            {uploadedImages.map((img, imgIdx) => (
+                              <div
+                                key={imgIdx}
+                                className="relative aspect-square rounded-xs border border-neutral-300 dark:border-neutral-700 overflow-hidden bg-white group shadow-2xs"
+                              >
+                                <Image src={img.url} alt={`Print Photo ${imgIdx + 1}`} fill className="object-cover" />
+                                <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5 p-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => openImageViewer(img.url, `صورة طباعة #${imgIdx + 1} - ${item.productName.ar}`)}
+                                    className="p-1.5 rounded-xs bg-white text-black hover:bg-neutral-100"
+                                    title="تكبير"
+                                  >
+                                    <Eye className="h-3.5 w-3.5" />
+                                  </button>
+                                  <a
+                                    href={img.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    download
+                                    className="p-1.5 rounded-xs bg-black text-white hover:bg-neutral-800"
+                                    title="تحميل"
+                                  >
+                                    <Download className="h-3.5 w-3.5" />
+                                  </a>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -836,21 +1393,35 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
         </Modal>
       )}
 
-      {/* Full Resolution Receipt Image Viewer Modal */}
+      {/* Full Resolution Image Viewer Modal (Receipt or Print Photos) */}
       {viewingReceiptUrl && (
         <Modal
           isOpen={!!viewingReceiptUrl}
           onClose={() => setViewingReceiptUrl(null)}
-          title="معاينة إيصال التحويل بالحجم الكامل"
+          title={viewingImageTitle}
           size="lg"
         >
-          <div className="relative aspect-[3/4] max-h-[80vh] w-full bg-neutral-900 rounded-sm overflow-hidden">
-            <Image
-              src={viewingReceiptUrl}
-              alt="Receipt full size"
-              fill
-              className="object-contain"
-            />
+          <div className="space-y-3">
+            <div className="relative aspect-[3/4] max-h-[75vh] w-full bg-neutral-900 rounded-sm overflow-hidden">
+              <Image
+                src={viewingReceiptUrl}
+                alt="Full size view"
+                fill
+                className="object-contain"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <a
+                href={viewingReceiptUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                download
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xs bg-black text-white dark:bg-white dark:text-black font-bold text-xs"
+              >
+                <Download className="h-4 w-4" />
+                <span>تحميل الصورة بالحجم الكامل</span>
+              </a>
+            </div>
           </div>
         </Modal>
       )}

@@ -408,16 +408,30 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
             },
           ];
 
+      let storedViews: any[] = [];
+      try {
+        const rawViews = localStorage.getItem('givora_viewed_products');
+        if (rawViews) storedViews = JSON.parse(rawViews);
+      } catch (_) {}
+
+      const effectiveEmail = customer?.email || data.email || '';
+
       const payload = {
         customerId: customer?.uid || '',
-        customerEmail: customer?.email || data.email || '',
+        customerEmail: effectiveEmail,
+        email: effectiveEmail,
         customerName: customer?.displayName || data.fullName,
+        phone: data.phone,
+        whatsappNumber: useSameWhatsApp ? data.phone : (data.whatsappNumber || data.phone),
+        governorateName: activeGovernorate?.name[locale] || data.governorateId,
+        cityName: activeCity?.name[locale] || data.cityId,
+        viewedProducts: storedViews.slice(0, 30),
         items: itemsPayload,
         shippingAddress: {
           fullName: data.fullName,
           phone: data.phone,
           whatsappNumber: useSameWhatsApp ? data.phone : (data.whatsappNumber || data.phone),
-          email: data.email || '',
+          email: effectiveEmail,
           governorateId: data.governorateId,
           governorateName: activeGovernorate?.name[locale] || data.governorateId,
           cityId: data.cityId,
