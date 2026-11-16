@@ -192,6 +192,14 @@ export interface RatingSummary {
   distribution?: Record<number, number>;
 }
 
+export interface ProductVariationItem {
+  id?: string;
+  name: string;
+  price?: number | null;
+  imageUrl?: string;
+  fileId?: string;
+}
+
 export interface Product {
   id: string;
   slug: LocalizedString;
@@ -226,13 +234,15 @@ export interface Product {
   variantCombinations?: ProductVariantCombination[];
   variants?: ProductVariant[]; // legacy support
 
-  // Standard Product Options (Colors, Shapes, Materials)
+  // Standard Product Options (Colors, Shapes, Materials, Additions)
   hasColors?: boolean;
   colors?: { name: string; hex?: string }[];
   hasShapes?: boolean;
-  shapes?: { name: string }[];
+  shapes?: ProductVariationItem[];
   hasMaterials?: boolean;
-  materials?: { name: string }[];
+  materials?: ProductVariationItem[];
+  hasCustomOptions?: boolean;
+  customOptions?: ProductVariationItem[];
 
   // Customization Capabilities (Printable & Engravable)
   isPrintable?: boolean;

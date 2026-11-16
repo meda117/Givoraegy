@@ -29,6 +29,7 @@ import {
   Printer,
   Sparkles,
   X,
+  Upload,
 } from 'lucide-react';
 import { collection, doc, setDoc, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
@@ -40,11 +41,13 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { ImageKitUploader, UploadedMediaItem } from '@/components/admin/media/imagekit-uploader';
-import { formatPrice } from '@/lib/utils';
+import { uploadToImageKit } from '@/lib/imagekit/service';
+import { formatPrice, cn } from '@/lib/utils';
 import type {
   Locale,
   GiftBoxAudience,
   GiftBoxItem,
+  ProductVariationItem,
 } from '@/types';
 
 interface RealCatalogOption {
@@ -114,12 +117,25 @@ export default function NewProductWorkflowPage() {
   const [newColorHex, setNewColorHex] = useState('#000000');
 
   const [hasShapes, setHasShapes] = useState(false);
-  const [shapes, setShapes] = useState<{ name: string }[]>([]);
+  const [shapes, setShapes] = useState<ProductVariationItem[]>([]);
   const [newShapeName, setNewShapeName] = useState('');
+  const [newShapePrice, setNewShapePrice] = useState('');
+  const [newShapeImage, setNewShapeImage] = useState('');
+  const [isUploadingShapeImg, setIsUploadingShapeImg] = useState(false);
 
   const [hasMaterials, setHasMaterials] = useState(false);
-  const [materials, setMaterials] = useState<{ name: string }[]>([]);
+  const [materials, setMaterials] = useState<ProductVariationItem[]>([]);
   const [newMaterialName, setNewMaterialName] = useState('');
+  const [newMaterialPrice, setNewMaterialPrice] = useState('');
+  const [newMaterialImage, setNewMaterialImage] = useState('');
+  const [isUploadingMaterialImg, setIsUploadingMaterialImg] = useState(false);
+
+  const [hasCustomOptions, setHasCustomOptions] = useState(false);
+  const [customOptions, setCustomOptions] = useState<ProductVariationItem[]>([]);
+  const [newOptionName, setNewOptionName] = useState('');
+  const [newOptionPrice, setNewOptionPrice] = useState('');
+  const [newOptionImage, setNewOptionImage] = useState('');
+  const [isUploadingOptionImg, setIsUploadingOptionImg] = useState(false);
 
   // 8. إمكانية التخصيص للمنتج العادي: طباعة وحفر بالليزر
   const [isPrintable, setIsPrintable] = useState(false);
@@ -263,18 +279,78 @@ export default function NewProductWorkflowPage() {
     setNewColorName('');
   };
 
+  // رفع مباشر لصورة الخاصية (شكل / خامة / إضافة)
+  const handleDirectVariationUpload = async (
+    file: File,
+    setter: (url: string) => void,
+    loadingSetter: (loading: boolean) => void
+  ) => {
+    loadingSetter(true);
+    try {
+      const res = await uploadToImageKit(file, '/givora/products/variants', file.name);
+      if (res?.url) {
+        setter(res.url);
+      }
+    } catch (err) {
+      console.error('Failed to upload variant image:', err);
+      alert('فشل رفع صورة الخاصية، برجاء المحاولة مرة أخرى');
+    } finally {
+      loadingSetter(false);
+    }
+  };
+
   // إدارة الأشكال
   const addShapeItem = () => {
     if (!newShapeName.trim()) return;
-    setShapes([...shapes, { name: newShapeName.trim() }]);
+    const priceNum = parseFloat(newShapePrice);
+    setShapes([
+      ...shapes,
+      {
+        id: `shape_${Date.now()}`,
+        name: newShapeName.trim(),
+        price: !isNaN(priceNum) && priceNum > 0 ? priceNum : null,
+        imageUrl: newShapeImage.trim() || undefined,
+      },
+    ]);
     setNewShapeName('');
+    setNewShapePrice('');
+    setNewShapeImage('');
   };
 
   // إدارة الخامات
   const addMaterialItem = () => {
     if (!newMaterialName.trim()) return;
-    setMaterials([...materials, { name: newMaterialName.trim() }]);
+    const priceNum = parseFloat(newMaterialPrice);
+    setMaterials([
+      ...materials,
+      {
+        id: `mat_${Date.now()}`,
+        name: newMaterialName.trim(),
+        price: !isNaN(priceNum) && priceNum > 0 ? priceNum : null,
+        imageUrl: newMaterialImage.trim() || undefined,
+      },
+    ]);
     setNewMaterialName('');
+    setNewMaterialPrice('');
+    setNewMaterialImage('');
+  };
+
+  // إدارة الإضافات والموديلات العامة
+  const addCustomOptionItem = () => {
+    if (!newOptionName.trim()) return;
+    const priceNum = parseFloat(newOptionPrice);
+    setCustomOptions([
+      ...customOptions,
+      {
+        id: `opt_${Date.now()}`,
+        name: newOptionName.trim(),
+        price: !isNaN(priceNum) && priceNum > 0 ? priceNum : null,
+        imageUrl: newOptionImage.trim() || undefined,
+      },
+    ]);
+    setNewOptionName('');
+    setNewOptionPrice('');
+    setNewOptionImage('');
   };
 
   // الحسابات المالية اللحظية
@@ -363,6 +439,9 @@ export default function NewProductWorkflowPage() {
 
         productPayload.hasMaterials = hasMaterials;
         productPayload.materials = hasMaterials ? materials : [];
+
+        productPayload.hasCustomOptions = hasCustomOptions;
+        productPayload.customOptions = hasCustomOptions ? customOptions : [];
 
         // Customization capabilities
         productPayload.isPrintable = isPrintable;
@@ -1131,41 +1210,131 @@ export default function NewProductWorkflowPage() {
                       <Shapes className="h-4 w-4 text-[var(--text-main)]" />
                       <div>
                         <p className="text-xs font-bold text-[var(--text-main)]">هل للمنتج أشكال أو موديلات متعددة؟</p>
-                        <p className="text-[11px] text-[var(--text-secondary)]">تفعيل خيارات الشكل (مثل: قلب، دائري، مستطيل، إنفينيتي)</p>
+                        <p className="text-[11px] text-[var(--text-secondary)]">تفعيل خيارات الشكل (مثل: قلب، دائري، مستطيل، إنفينيتي) مع صورة وسعر خاص لكل شكل</p>
                       </div>
                     </div>
                   </label>
 
                   {hasShapes && (
-                    <div className="pt-3 border-t border-[var(--border-color)] space-y-3">
-                      <div className="flex items-center gap-2">
+                    <div className="pt-3 border-t border-[var(--border-color)] space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <Input
                           placeholder="اسم الشكل أو الموديل (مثال: قلب مفرغ، دائري كلاسيكي)"
                           value={newShapeName}
                           onChange={(e) => setNewShapeName(e.target.value)}
-                          className="flex-1"
                         />
-                        <Button type="button" onClick={addShapeItem} size="md">
-                          + إضافة شكل
-                        </Button>
+                        <Input
+                          type="number"
+                          placeholder="السعر الخاص (اختياري - افتراضياً سعر المنتج الأساسي)"
+                          value={newShapePrice}
+                          onChange={(e) => setNewShapePrice(e.target.value)}
+                        />
                       </div>
 
-                      {shapes.length > 0 && (
-                        <div className="flex flex-wrap gap-2 pt-2">
-                          {shapes.map((s, idx) => (
-                            <span
-                              key={idx}
-                              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-xs font-bold"
+                      {/* Image selector for Shape */}
+                      <div className="p-3 bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-[var(--text-main)] flex items-center gap-1.5">
+                            <ImageIcon className="h-3.5 w-3.5" />
+                            <span>صورة هذا الشكل (اختياري):</span>
+                          </span>
+                          {newShapeImage && (
+                            <button
+                              type="button"
+                              onClick={() => setNewShapeImage('')}
+                              className="text-[11px] text-red-500 hover:underline cursor-pointer"
                             >
-                              <span>{s.name}</span>
+                              إزالة الصورة
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          {newShapeImage ? (
+                            <div className="relative w-12 h-12 rounded-sm overflow-hidden border border-[var(--border-color)] flex-shrink-0">
+                              <Image src={newShapeImage} alt="" fill className="object-cover" />
+                            </div>
+                          ) : (
+                            <div className="w-12 h-12 rounded-sm border border-dashed border-[var(--border-color)] flex items-center justify-center flex-shrink-0 text-neutral-400">
+                              <Shapes className="h-5 w-5" />
+                            </div>
+                          )}
+
+                          <div className="flex-1 flex flex-wrap items-center gap-2">
+                            {/* Direct file upload */}
+                            <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xs border border-[var(--border-color)] bg-white dark:bg-neutral-800 text-xs font-bold hover:border-black dark:hover:border-white transition-colors">
+                              <Upload className="h-3.5 w-3.5" />
+                              <span>{isUploadingShapeImg ? 'جاري الرفع...' : 'رفع صورة من الجهاز'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                disabled={isUploadingShapeImg}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) handleDirectVariationUpload(file, setNewShapeImage, setIsUploadingShapeImg);
+                                }}
+                              />
+                            </label>
+
+                            {/* Pick from gallery */}
+                            {uploadedMedia.length > 0 && (
+                              <div className="flex items-center gap-1.5 overflow-x-auto max-w-[280px] py-1">
+                                {uploadedMedia.map((m, mIdx) => (
+                                  <button
+                                    key={mIdx}
+                                    type="button"
+                                    onClick={() => setNewShapeImage(m.url)}
+                                    className={cn(
+                                      'relative w-8 h-8 rounded-xs overflow-hidden border transition-all flex-shrink-0 cursor-pointer',
+                                      newShapeImage === m.url
+                                        ? 'border-black dark:border-white ring-1 ring-black dark:ring-white'
+                                        : 'border-neutral-200 dark:border-neutral-700 opacity-60 hover:opacity-100'
+                                    )}
+                                  >
+                                    <Image src={m.url} alt="" fill className="object-cover" />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <Button type="button" onClick={addShapeItem} size="md">
+                        + إضافة هذا الشكل
+                      </Button>
+
+                      {shapes.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 pt-2">
+                          {shapes.map((s, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-center gap-2.5 p-2 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-xs"
+                            >
+                              {s.imageUrl ? (
+                                <div className="relative w-9 h-9 rounded-xs overflow-hidden border border-[var(--border-color)] flex-shrink-0">
+                                  <Image src={s.imageUrl} alt="" fill className="object-cover" />
+                                </div>
+                              ) : (
+                                <div className="w-9 h-9 rounded-xs bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center flex-shrink-0 text-neutral-400">
+                                  <Shapes className="h-4 w-4" />
+                                </div>
+                              )}
+                              <div className="flex-1 min-w-0">
+                                <p className="font-bold text-[var(--text-main)] truncate">{s.name}</p>
+                                <p className="text-[11px] text-[var(--text-secondary)]">
+                                  {s.price && s.price > 0 ? `${formatPrice(s.price, 'EGP', 'ar')}` : 'السعر الأساسي'}
+                                </p>
+                              </div>
                               <button
                                 type="button"
                                 onClick={() => setShapes(shapes.filter((_, i) => i !== idx))}
-                                className="text-red-500 hover:text-red-700"
+                                className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
                               >
-                                <X className="h-3.5 w-3.5" />
+                                <X className="h-4 w-4" />
                               </button>
-                            </span>
+                            </div>
                           ))}
                         </div>
                       )}
@@ -1185,42 +1354,277 @@ export default function NewProductWorkflowPage() {
                     <div className="flex items-center gap-2">
                       <Gem className="h-4 w-4 text-[var(--text-main)]" />
                       <div>
-                        <p className="text-xs font-bold text-[var(--text-main)]">هل للمنتج خامات متعددة؟</p>
-                        <p className="text-[11px] text-[var(--text-secondary)]">تفعيل خيارات الخامة (مثل: فضة عيار 925، ستانلس، خشب طبيعي)</p>
+                        <p className="text-xs font-bold text-[var(--text-main)]">هل للمنتج خامات وخيارات تصنيع متعددة؟</p>
+                        <p className="text-[11px] text-[var(--text-secondary)]">تفعيل خيارات الخامة (مثل: فضة عيار 925، ستانلس، خشب طبيعي) مع صورة وسعر خاص</p>
                       </div>
                     </div>
                   </label>
 
                   {hasMaterials && (
-                    <div className="pt-3 border-t border-[var(--border-color)] space-y-3">
-                      <div className="flex items-center gap-2">
+                    <div className="pt-3 border-t border-[var(--border-color)] space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <Input
-                          placeholder="اسم الخامة (مثال: فضة إيطالي 925، جلد طبيعي هاندميد)"
+                          placeholder="اسم الخامة (مثال: فضة إيطالي 925، خشب زان)"
                           value={newMaterialName}
                           onChange={(e) => setNewMaterialName(e.target.value)}
-                          className="flex-1"
                         />
-                        <Button type="button" onClick={addMaterialItem} size="md">
-                          + إضافة خامة
-                        </Button>
+                        <Input
+                          type="number"
+                          placeholder="السعر الخاص (اختياري - افتراضياً سعر المنتج الأساسي)"
+                          value={newMaterialPrice}
+                          onChange={(e) => setNewMaterialPrice(e.target.value)}
+                        />
                       </div>
 
-                      {materials.length > 0 && (
-                        <div className="flex flex-wrap gap-2 pt-2">
-                          {materials.map((m, idx) => (
-                            <span
-                              key={idx}
-                              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-xs font-bold"
+                      {/* Image selector for Material */}
+                      <div className="p-3 bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-[var(--text-main)] flex items-center gap-1.5">
+                            <ImageIcon className="h-3.5 w-3.5" />
+                            <span>صورة هذه الخامة (اختياري):</span>
+                          </span>
+                          {newMaterialImage && (
+                            <button
+                              type="button"
+                              onClick={() => setNewMaterialImage('')}
+                              className="text-[11px] text-red-500 hover:underline cursor-pointer"
                             >
-                              <span>{m.name}</span>
+                              إزالة الصورة
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          {newMaterialImage ? (
+                            <div className="relative w-12 h-12 rounded-sm overflow-hidden border border-[var(--border-color)] flex-shrink-0">
+                              <Image src={newMaterialImage} alt="" fill className="object-cover" />
+                            </div>
+                          ) : (
+                            <div className="w-12 h-12 rounded-sm border border-dashed border-[var(--border-color)] flex items-center justify-center flex-shrink-0 text-neutral-400">
+                              <Gem className="h-5 w-5" />
+                            </div>
+                          )}
+
+                          <div className="flex-1 flex flex-wrap items-center gap-2">
+                            {/* Direct file upload */}
+                            <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xs border border-[var(--border-color)] bg-white dark:bg-neutral-800 text-xs font-bold hover:border-black dark:hover:border-white transition-colors">
+                              <Upload className="h-3.5 w-3.5" />
+                              <span>{isUploadingMaterialImg ? 'جاري الرفع...' : 'رفع صورة من الجهاز'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                disabled={isUploadingMaterialImg}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) handleDirectVariationUpload(file, setNewMaterialImage, setIsUploadingMaterialImg);
+                                }}
+                              />
+                            </label>
+
+                            {/* Pick from gallery */}
+                            {uploadedMedia.length > 0 && (
+                              <div className="flex items-center gap-1.5 overflow-x-auto max-w-[280px] py-1">
+                                {uploadedMedia.map((m, mIdx) => (
+                                  <button
+                                    key={mIdx}
+                                    type="button"
+                                    onClick={() => setNewMaterialImage(m.url)}
+                                    className={cn(
+                                      'relative w-8 h-8 rounded-xs overflow-hidden border transition-all flex-shrink-0 cursor-pointer',
+                                      newMaterialImage === m.url
+                                        ? 'border-black dark:border-white ring-1 ring-black dark:ring-white'
+                                        : 'border-neutral-200 dark:border-neutral-700 opacity-60 hover:opacity-100'
+                                    )}
+                                  >
+                                    <Image src={m.url} alt="" fill className="object-cover" />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <Button type="button" onClick={addMaterialItem} size="md">
+                        + إضافة هذه الخامة
+                      </Button>
+
+                      {materials.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 pt-2">
+                          {materials.map((m, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-center gap-2.5 p-2 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-xs"
+                            >
+                              {m.imageUrl ? (
+                                <div className="relative w-9 h-9 rounded-xs overflow-hidden border border-[var(--border-color)] flex-shrink-0">
+                                  <Image src={m.imageUrl} alt="" fill className="object-cover" />
+                                </div>
+                              ) : (
+                                <div className="w-9 h-9 rounded-xs bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center flex-shrink-0 text-neutral-400">
+                                  <Gem className="h-4 w-4" />
+                                </div>
+                              )}
+                              <div className="flex-1 min-w-0">
+                                <p className="font-bold text-[var(--text-main)] truncate">{m.name}</p>
+                                <p className="text-[11px] text-[var(--text-secondary)]">
+                                  {m.price && m.price > 0 ? `${formatPrice(m.price, 'EGP', 'ar')}` : 'السعر الأساسي'}
+                                </p>
+                              </div>
                               <button
                                 type="button"
                                 onClick={() => setMaterials(materials.filter((_, i) => i !== idx))}
-                                className="text-red-500 hover:text-red-700"
+                                className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
                               >
-                                <X className="h-3.5 w-3.5" />
+                                <X className="h-4 w-4" />
                               </button>
-                            </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Option 4: General Additions / Custom Options */}
+                <div className="p-4 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] space-y-4">
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hasCustomOptions}
+                      onChange={(e) => setHasCustomOptions(e.target.checked)}
+                      className="h-4 w-4 accent-black"
+                    />
+                    <div className="flex items-center gap-2">
+                      <Package className="h-4 w-4 text-[var(--text-main)]" />
+                      <div>
+                        <p className="text-xs font-bold text-[var(--text-main)]">هل للمنتج إضافات أو ملحقات أو خصائص إضافية؟</p>
+                        <p className="text-[11px] text-[var(--text-secondary)]">تفعيل خيارات إضافية (مثل: قاعدة خشبية مضيئة، سلسلة إضافية، تغليف خاص) مع صورة وسعر خاص</p>
+                      </div>
+                    </div>
+                  </label>
+
+                  {hasCustomOptions && (
+                    <div className="pt-3 border-t border-[var(--border-color)] space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <Input
+                          placeholder="اسم الإضافة أو الخاصية (مثال: قاعدة خشبية مضيئة LED)"
+                          value={newOptionName}
+                          onChange={(e) => setNewOptionName(e.target.value)}
+                        />
+                        <Input
+                          type="number"
+                          placeholder="السعر الخاص (اختياري - افتراضياً سعر المنتج الأساسي)"
+                          value={newOptionPrice}
+                          onChange={(e) => setNewOptionPrice(e.target.value)}
+                        />
+                      </div>
+
+                      {/* Image selector for Option */}
+                      <div className="p-3 bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-[var(--text-main)] flex items-center gap-1.5">
+                            <ImageIcon className="h-3.5 w-3.5" />
+                            <span>صورة هذه الإضافة (اختياري):</span>
+                          </span>
+                          {newOptionImage && (
+                            <button
+                              type="button"
+                              onClick={() => setNewOptionImage('')}
+                              className="text-[11px] text-red-500 hover:underline cursor-pointer"
+                            >
+                              إزالة الصورة
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          {newOptionImage ? (
+                            <div className="relative w-12 h-12 rounded-sm overflow-hidden border border-[var(--border-color)] flex-shrink-0">
+                              <Image src={newOptionImage} alt="" fill className="object-cover" />
+                            </div>
+                          ) : (
+                            <div className="w-12 h-12 rounded-sm border border-dashed border-[var(--border-color)] flex items-center justify-center flex-shrink-0 text-neutral-400">
+                              <Package className="h-5 w-5" />
+                            </div>
+                          )}
+
+                          <div className="flex-1 flex flex-wrap items-center gap-2">
+                            {/* Direct file upload */}
+                            <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xs border border-[var(--border-color)] bg-white dark:bg-neutral-800 text-xs font-bold hover:border-black dark:hover:border-white transition-colors">
+                              <Upload className="h-3.5 w-3.5" />
+                              <span>{isUploadingOptionImg ? 'جاري الرفع...' : 'رفع صورة من الجهاز'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                disabled={isUploadingOptionImg}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) handleDirectVariationUpload(file, setNewOptionImage, setIsUploadingOptionImg);
+                                }}
+                              />
+                            </label>
+
+                            {/* Pick from gallery */}
+                            {uploadedMedia.length > 0 && (
+                              <div className="flex items-center gap-1.5 overflow-x-auto max-w-[280px] py-1">
+                                {uploadedMedia.map((m, mIdx) => (
+                                  <button
+                                    key={mIdx}
+                                    type="button"
+                                    onClick={() => setNewOptionImage(m.url)}
+                                    className={cn(
+                                      'relative w-8 h-8 rounded-xs overflow-hidden border transition-all flex-shrink-0 cursor-pointer',
+                                      newOptionImage === m.url
+                                        ? 'border-black dark:border-white ring-1 ring-black dark:ring-white'
+                                        : 'border-neutral-200 dark:border-neutral-700 opacity-60 hover:opacity-100'
+                                    )}
+                                  >
+                                    <Image src={m.url} alt="" fill className="object-cover" />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <Button type="button" onClick={addCustomOptionItem} size="md">
+                        + إضافة هذه الخاصية
+                      </Button>
+
+                      {customOptions.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 pt-2">
+                          {customOptions.map((opt, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-center gap-2.5 p-2 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-xs"
+                            >
+                              {opt.imageUrl ? (
+                                <div className="relative w-9 h-9 rounded-xs overflow-hidden border border-[var(--border-color)] flex-shrink-0">
+                                  <Image src={opt.imageUrl} alt="" fill className="object-cover" />
+                                </div>
+                              ) : (
+                                <div className="w-9 h-9 rounded-xs bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center flex-shrink-0 text-neutral-400">
+                                  <Package className="h-4 w-4" />
+                                </div>
+                              )}
+                              <div className="flex-1 min-w-0">
+                                <p className="font-bold text-[var(--text-main)] truncate">{opt.name}</p>
+                                <p className="text-[11px] text-[var(--text-secondary)]">
+                                  {opt.price && opt.price > 0 ? `${formatPrice(opt.price, 'EGP', 'ar')}` : 'السعر الأساسي'}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setCustomOptions(customOptions.filter((_, i) => i !== idx))}
+                                className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            </div>
                           ))}
                         </div>
                       )}

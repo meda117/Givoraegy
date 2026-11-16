@@ -121,10 +121,13 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
   const initialColor = (product.colors && product.colors.length > 0) ? product.colors[0].name : '';
   const initialShape = (product.shapes && product.shapes.length > 0) ? product.shapes[0].name : '';
   const initialMaterial = (product.materials && product.materials.length > 0) ? product.materials[0].name : '';
+  const initialOption = (product.customOptions && product.customOptions.length > 0) ? product.customOptions[0].name : '';
 
   const [selectedColor, setSelectedColor] = useState(initialColor);
   const [selectedShape, setSelectedShape] = useState(initialShape);
   const [selectedMaterial, setSelectedMaterial] = useState(initialMaterial);
+  const [selectedOption, setSelectedOption] = useState(initialOption);
+  const [customSelectedImage, setCustomSelectedImage] = useState<string | null>(null);
 
   const name = t(product.name, locale);
   const description = t(product.description, locale);
@@ -132,25 +135,61 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
   const hasDiscount = !!product.discountedPrice && product.discountedPrice < product.basePrice;
   const basePriceToUse = hasDiscount ? product.discountedPrice! : product.basePrice;
 
+  // Active selected variation items for dynamic pricing
+  const activeShapeItem = (product.shapes as any[])?.find((s) => s.name === selectedShape);
+  const activeMaterialItem = (product.materials as any[])?.find((m) => m.name === selectedMaterial);
+  const activeOptionItem = (product.customOptions as any[])?.find((o) => o.name === selectedOption);
+
+  // Dynamic unit price: use specific price if set (>0), otherwise fallback to basePriceToUse
+  let unitPrice = basePriceToUse;
+  if (activeShapeItem?.price && activeShapeItem.price > 0) {
+    unitPrice = activeShapeItem.price;
+  } else if (activeMaterialItem?.price && activeMaterialItem.price > 0) {
+    unitPrice = activeMaterialItem.price;
+  } else if (activeOptionItem?.price && activeOptionItem.price > 0) {
+    unitPrice = activeOptionItem.price;
+  }
+
   // Safe image helper
   const imagesList: string[] = (product.images || [])
     .map((img: any) => (typeof img === 'string' ? img : img?.url))
     .filter(Boolean);
 
-  const activeImageSrc = imagesList[currentImageIndex] || imagesList[0] || '';
+  const activeImageSrc = customSelectedImage || imagesList[currentImageIndex] || imagesList[0] || '';
 
   const isPrintable = !!(product.isPrintable || product.type === 'printed' || (product as any).printedConfig);
   const maxPhotosAllowed = product.maxPhotos || (product as any).maxPhotos || 1;
   const isEngravable = !!(product.isEngravable || product.type === 'engraved' || (product as any).engravedConfig);
 
-  const unitPrice = basePriceToUse;
   const totalPrice = unitPrice * quantity;
+
+  const handleSelectShape = (s: any) => {
+    setSelectedShape(s.name);
+    if (s.imageUrl) {
+      setCustomSelectedImage(s.imageUrl);
+    }
+  };
+
+  const handleSelectMaterial = (m: any) => {
+    setSelectedMaterial(m.name);
+    if (m.imageUrl) {
+      setCustomSelectedImage(m.imageUrl);
+    }
+  };
+
+  const handleSelectOption = (o: any) => {
+    setSelectedOption(o.name);
+    if (o.imageUrl) {
+      setCustomSelectedImage(o.imageUrl);
+    }
+  };
 
   const handleAddToCart = () => {
     const selectedAttributes: Record<string, string> = {};
     if (selectedColor) selectedAttributes[isAr ? 'اللون' : 'Color'] = selectedColor;
     if (selectedShape) selectedAttributes[isAr ? 'الشكل' : 'Shape'] = selectedShape;
     if (selectedMaterial) selectedAttributes[isAr ? 'الخامة' : 'Material'] = selectedMaterial;
+    if (selectedOption) selectedAttributes[isAr ? 'الإضافة / الموديل' : 'Option'] = selectedOption;
 
     const snapshot: OrderCustomizationSnapshot = {
       productType: product.type,
@@ -170,7 +209,7 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
       productSlug: product.slug,
       productImage: activeImageSrc || undefined,
       productType: product.type,
-      unitPrice: basePriceToUse,
+      unitPrice: unitPrice,
       customizationPrice: 0,
       quantity: quantity,
       customizationSnapshot: snapshot,
@@ -248,10 +287,13 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
                 <button
                   key={i}
                   type="button"
-                  onClick={() => setCurrentImageIndex(i)}
+                  onClick={() => {
+                    setCustomSelectedImage(null);
+                    setCurrentImageIndex(i);
+                  }}
                   className={cn(
                     'relative flex-shrink-0 w-20 h-20 rounded-xs overflow-hidden border-2 transition-all cursor-pointer',
-                    i === currentImageIndex
+                    !customSelectedImage && i === currentImageIndex
                       ? 'border-black dark:border-white opacity-100 ring-1 ring-black dark:ring-white'
                       : 'border-neutral-200 dark:border-neutral-800 opacity-60 hover:opacity-100'
                   )}
@@ -308,7 +350,7 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
               </span>
             )}
             <span className="text-xs text-neutral-500 dark:text-neutral-400 ms-auto">
-              {isAr ? 'شامل التغليف الأنيق والضريبة' : 'Includes packaging & VAT'}
+              {isAr ? 'شامل التغليف والضريبة' : 'Includes packaging & VAT'}
             </span>
           </div>
 
@@ -342,7 +384,7 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
                     type="button"
                     onClick={() => setSelectedColor(c.name)}
                     className={cn(
-                      'flex items-center gap-2 px-3 py-1.5 rounded-sm border text-xs font-bold transition-all',
+                      'flex items-center gap-2 px-3 py-1.5 rounded-sm border text-xs font-bold transition-all cursor-pointer active:scale-[0.98]',
                       selectedColor === c.name
                         ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 ring-1 ring-black dark:ring-white text-neutral-950 dark:text-white'
                         : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300'
@@ -362,27 +404,49 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
           {/* STANDARD PRODUCT VARIANTS: Shapes */}
           {product.hasShapes && product.shapes && product.shapes.length > 0 && (
             <div className="space-y-2.5">
-              <label className="text-xs font-bold text-neutral-900 dark:text-white flex items-center gap-2">
-                <Shapes className="h-3.5 w-3.5" />
-                <span>{isAr ? 'الشكل / الموديل:' : 'Shape / Style:'}</span>
-                {selectedShape && <span className="font-normal text-neutral-500">{selectedShape}</span>}
+              <label className="text-xs font-bold text-neutral-900 dark:text-white flex items-center justify-between">
+                <span className="flex items-center gap-2">
+                  <Shapes className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'الأشكال والموديلات:' : 'Shapes & Styles:'}</span>
+                </span>
+                {selectedShape && <span className="font-normal text-neutral-500 text-xs">{selectedShape}</span>}
               </label>
-              <div className="flex flex-wrap gap-2">
-                {product.shapes.map((s, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => setSelectedShape(s.name)}
-                    className={cn(
-                      'px-3.5 py-1.5 rounded-sm border text-xs font-bold transition-all',
-                      selectedShape === s.name
-                        ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 ring-1 ring-black dark:ring-white text-neutral-950 dark:text-white'
-                        : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300'
-                    )}
-                  >
-                    {s.name}
-                  </button>
-                ))}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {product.shapes.map((s: any, i: number) => {
+                  const isSelected = selectedShape === s.name;
+                  const itemPrice = (s.price && s.price > 0) ? s.price : basePriceToUse;
+                  const hasCustom = s.price && s.price > 0;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => handleSelectShape(s)}
+                      className={cn(
+                        'flex items-center gap-2.5 p-2.5 rounded-sm border text-xs font-bold transition-all text-start cursor-pointer active:scale-[0.98]',
+                        isSelected
+                          ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 ring-1 ring-black dark:ring-white text-neutral-950 dark:text-white shadow-xs'
+                          : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:border-neutral-400'
+                      )}
+                    >
+                      {s.imageUrl ? (
+                        <div className="w-10 h-10 rounded-xs overflow-hidden flex-shrink-0 relative border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-900">
+                          <Image src={s.imageUrl} alt={s.name} fill className="object-cover" />
+                        </div>
+                      ) : (
+                        <div className="w-10 h-10 rounded-xs bg-neutral-100 dark:bg-neutral-700 flex items-center justify-center flex-shrink-0 text-neutral-400">
+                          <Shapes className="h-4 w-4 stroke-[1.5]" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-bold leading-tight">{s.name}</p>
+                        <p className={cn('text-[11px] mt-0.5', hasCustom ? 'text-black dark:text-white font-extrabold' : 'text-neutral-500 font-normal')}>
+                          {formatPrice(itemPrice, 'EGP', locale)}
+                        </p>
+                      </div>
+                      {isSelected && <Check className="h-4 w-4 text-black dark:text-white flex-shrink-0 ms-auto" />}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -390,27 +454,99 @@ export function ProductDetailClient({ product: initialProduct, slug, locale, rel
           {/* STANDARD PRODUCT VARIANTS: Materials */}
           {product.hasMaterials && product.materials && product.materials.length > 0 && (
             <div className="space-y-2.5">
-              <label className="text-xs font-bold text-neutral-900 dark:text-white flex items-center gap-2">
-                <Gem className="h-3.5 w-3.5" />
-                <span>{isAr ? 'الخامة:' : 'Material:'}</span>
-                {selectedMaterial && <span className="font-normal text-neutral-500">{selectedMaterial}</span>}
+              <label className="text-xs font-bold text-neutral-900 dark:text-white flex items-center justify-between">
+                <span className="flex items-center gap-2">
+                  <Gem className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'الخامة ونوع التصنيع:' : 'Material:'}</span>
+                </span>
+                {selectedMaterial && <span className="font-normal text-neutral-500 text-xs">{selectedMaterial}</span>}
               </label>
-              <div className="flex flex-wrap gap-2">
-                {product.materials.map((m, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => setSelectedMaterial(m.name)}
-                    className={cn(
-                      'px-3.5 py-1.5 rounded-sm border text-xs font-bold transition-all',
-                      selectedMaterial === m.name
-                        ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 ring-1 ring-black dark:ring-white text-neutral-950 dark:text-white'
-                        : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300'
-                    )}
-                  >
-                    {m.name}
-                  </button>
-                ))}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {product.materials.map((m: any, i: number) => {
+                  const isSelected = selectedMaterial === m.name;
+                  const itemPrice = (m.price && m.price > 0) ? m.price : basePriceToUse;
+                  const hasCustom = m.price && m.price > 0;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => handleSelectMaterial(m)}
+                      className={cn(
+                        'flex items-center gap-2.5 p-2.5 rounded-sm border text-xs font-bold transition-all text-start cursor-pointer active:scale-[0.98]',
+                        isSelected
+                          ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 ring-1 ring-black dark:ring-white text-neutral-950 dark:text-white shadow-xs'
+                          : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:border-neutral-400'
+                      )}
+                    >
+                      {m.imageUrl ? (
+                        <div className="w-10 h-10 rounded-xs overflow-hidden flex-shrink-0 relative border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-900">
+                          <Image src={m.imageUrl} alt={m.name} fill className="object-cover" />
+                        </div>
+                      ) : (
+                        <div className="w-10 h-10 rounded-xs bg-neutral-100 dark:bg-neutral-700 flex items-center justify-center flex-shrink-0 text-neutral-400">
+                          <Gem className="h-4 w-4 stroke-[1.5]" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-bold leading-tight">{m.name}</p>
+                        <p className={cn('text-[11px] mt-0.5', hasCustom ? 'text-black dark:text-white font-extrabold' : 'text-neutral-500 font-normal')}>
+                          {formatPrice(itemPrice, 'EGP', locale)}
+                        </p>
+                      </div>
+                      {isSelected && <Check className="h-4 w-4 text-black dark:text-white flex-shrink-0 ms-auto" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* STANDARD PRODUCT VARIANTS: General Additions / Options */}
+          {product.hasCustomOptions && product.customOptions && product.customOptions.length > 0 && (
+            <div className="space-y-2.5">
+              <label className="text-xs font-bold text-neutral-900 dark:text-white flex items-center justify-between">
+                <span className="flex items-center gap-2">
+                  <Package className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'الإضافات والموديلات:' : 'Additions & Options:'}</span>
+                </span>
+                {selectedOption && <span className="font-normal text-neutral-500 text-xs">{selectedOption}</span>}
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {product.customOptions.map((opt: any, i: number) => {
+                  const isSelected = selectedOption === opt.name;
+                  const itemPrice = (opt.price && opt.price > 0) ? opt.price : basePriceToUse;
+                  const hasCustom = opt.price && opt.price > 0;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => handleSelectOption(opt)}
+                      className={cn(
+                        'flex items-center gap-2.5 p-2.5 rounded-sm border text-xs font-bold transition-all text-start cursor-pointer active:scale-[0.98]',
+                        isSelected
+                          ? 'border-black dark:border-white bg-black/5 dark:bg-white/5 ring-1 ring-black dark:ring-white text-neutral-950 dark:text-white shadow-xs'
+                          : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:border-neutral-400'
+                      )}
+                    >
+                      {opt.imageUrl ? (
+                        <div className="w-10 h-10 rounded-xs overflow-hidden flex-shrink-0 relative border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-900">
+                          <Image src={opt.imageUrl} alt={opt.name} fill className="object-cover" />
+                        </div>
+                      ) : (
+                        <div className="w-10 h-10 rounded-xs bg-neutral-100 dark:bg-neutral-700 flex items-center justify-center flex-shrink-0 text-neutral-400">
+                          <Package className="h-4 w-4 stroke-[1.5]" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-bold leading-tight">{opt.name}</p>
+                        <p className={cn('text-[11px] mt-0.5', hasCustom ? 'text-black dark:text-white font-extrabold' : 'text-neutral-500 font-normal')}>
+                          {formatPrice(itemPrice, 'EGP', locale)}
+                        </p>
+                      </div>
+                      {isSelected && <Check className="h-4 w-4 text-black dark:text-white flex-shrink-0 ms-auto" />}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}

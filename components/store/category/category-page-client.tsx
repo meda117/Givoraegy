@@ -228,13 +228,18 @@ function CategoryPageInner({
       );
     }
 
-    // Filter by Customizable
-    if (filterCustomizable) {
+    // Filter by Printable or Engravable (applied only for non-gift-boxes categories like trending gifts)
+    const isGiftBoxes = mainCategory === 'gift-boxes' || mainCategoryId === 'gift-boxes';
+    if (!isGiftBoxes && filterCustomizable) {
       list = list.filter(
         (p: any) =>
           p.isPrintable ||
           p.isEngravable ||
           p.allowDate ||
+          p.type === 'printed' ||
+          p.type === 'engraved' ||
+          p.productType === 'printed' ||
+          p.productType === 'engraved' ||
           (p.customization && p.customization.enabled)
       );
     }
@@ -303,11 +308,13 @@ function CategoryPageInner({
     router.replace(newUrl, { scroll: false });
   };
 
+  const isGiftBoxes = mainCategory === 'gift-boxes' || mainCategoryId === 'gift-boxes';
+
   const hasActiveFilters =
     selectedSubcategory !== 'all' ||
     priceRange !== 'all' ||
     filterDiscount ||
-    filterCustomizable ||
+    (!isGiftBoxes && filterCustomizable) ||
     filterBestSeller ||
     sortBy !== 'featured';
 
@@ -469,20 +476,22 @@ function CategoryPageInner({
                 {filterDiscount && <Check className="h-3 w-3" />}
               </button>
 
-              <button
-                type="button"
-                onClick={() => setFilterCustomizable(!filterCustomizable)}
-                className={cn(
-                  'px-3 py-1.5 text-xs font-bold rounded-xs border transition-all cursor-pointer flex items-center gap-1.5 active:scale-[0.98]',
-                  filterCustomizable
-                    ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white'
-                    : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:border-black dark:hover:border-white'
-                )}
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{isAr ? 'قابل للتخصيص' : 'Customizable'}</span>
-                {filterCustomizable && <Check className="h-3 w-3" />}
-              </button>
+              {!isGiftBoxes && (
+                <button
+                  type="button"
+                  onClick={() => setFilterCustomizable(!filterCustomizable)}
+                  className={cn(
+                    'px-3 py-1.5 text-xs font-bold rounded-xs border transition-all cursor-pointer flex items-center gap-1.5 active:scale-[0.98]',
+                    filterCustomizable
+                      ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white'
+                      : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:border-black dark:hover:border-white'
+                  )}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'هدايا قابلة للطباعة أو الحفر' : 'Printable or Engravable'}</span>
+                  {filterCustomizable && <Check className="h-3 w-3" />}
+                </button>
+              )}
 
               <button
                 type="button"
