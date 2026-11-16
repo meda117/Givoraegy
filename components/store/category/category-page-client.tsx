@@ -1,33 +1,152 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, Suspense } from 'react';
+import { useRouter, usePathname, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+import {
+  SlidersHorizontal,
+  ArrowUpDown,
+  RotateCcw,
+  Sparkles,
+  ChevronDown,
+  Layers,
+  Tag,
+  Check,
+  ChevronRight,
+  Package,
+} from 'lucide-react';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { ProductCard } from '@/components/store/product/product-card';
-import type { Locale, MainCategory, Product } from '@/types';
+import { ProductGridSkeleton } from '@/components/ui/skeleton';
+import { formatPrice, cn, t } from '@/lib/utils';
+import type { Locale, SubCategoryConfig, Product } from '@/types';
 
-interface CategoryPageClientProps {
+export interface CategoryPageClientProps {
   title: string;
-  description: string;
-  mainCategory: MainCategory;
-  subcategories: { id: string; name: { ar: string; en: string } }[];
-  products: Product[];
+  description?: string;
+  badge?: string;
+  mainCategory: string; // slug or id
+  mainCategoryId?: string;
+  subcategories?: SubCategoryConfig[];
+  products?: Product[];
   locale: Locale;
+  initialSubcategory?: string;
 }
 
-export function CategoryPageClient({
+type SortOption = 'featured' | 'newest' | 'price_low' | 'price_high' | 'best_seller';
+type PriceRangeOption = 'all' | 'under_300' | '300_600' | '600_1000' | 'above_1000';
+
+function getEffectivePrice(p: any): number {
+  if (p.discountedPrice && p.discountedPrice > 0 && p.discountedPrice < p.basePrice) {
+    return p.discountedPrice;
+  }
+  return p.basePrice || 0;
+}
+
+function matchesMainCategory(p: any, mainSlug: string, mainId?: string): boolean {
+  if (!mainSlug || mainSlug === 'all') return true;
+  const mSlug = mainSlug.toLowerCase();
+  const pMain = (p.mainCategory || '').toString().toLowerCase();
+  const pType = (p.type || p.productType || '').toString().toLowerCase();
+
+  // Explicit mainCategory match
+  if (pMain === mSlug || (mainId && pMain === mainId.toLowerCase())) return true;
+
+  // Semantic fallback for signature default categories
+  if (mSlug === 'gift-boxes') {
+    return pType === 'gift_box' || pType === 'gift-box';
+  }
+  if (mSlug === 'trending-gifts') {
+    return pType !== 'gift_box' && pType !== 'gift-box';
+  }
+
+  return false;
+}
+
+function matchesSubcategory(p: any, subSlug: string, subId?: string): boolean {
+  if (!subSlug || subSlug === 'all') return true;
+  const targets = [subSlug.toLowerCase()];
+  if (subId) targets.push(subId.toLowerCase());
+
+  const catId = (p.categoryId || '').toString().toLowerCase();
+  const subCat = (p.subCategory || '').toString().toLowerCase();
+  const subSlugVal = (p.subCategorySlug || '').toString().toLowerCase();
+  const targetAud = (p.targetAudience || '').toString().toLowerCase();
+
+  // 1. Direct field matches
+  for (const t of targets) {
+    if (catId === t || subCat === t || subSlugVal === t || targetAud === t) return true;
+  }
+
+  // 2. Audience shortcuts (e.g. 'men-boxes' matches 'men', 'women-boxes' matches 'women', 'couples-boxes' matches 'couples')
+  if (targetAud) {
+    for (const t of targets) {
+      if (t.includes('men') && !t.includes('women') && targetAud === 'men') return true;
+      if (t.includes('women') && targetAud === 'women') return true;
+      if (t.includes('couple') && targetAud === 'couples') return true;
+    }
+  }
+
+  // 3. Array matches (categoryIds, subcategories)
+  if (Array.isArray(p.categoryIds)) {
+    for (const t of targets) {
+      if (p.categoryIds.some((id: string) => (id || '').toString().toLowerCase() === t)) return true;
+    }
+  }
+  if (Array.isArray(p.subcategories)) {
+    for (const t of targets) {
+      if (p.subcategories.some((id: string) => (id || '').toString().toLowerCase() === t)) return true;
+    }
+  }
+
+  return false;
+}
+
+function CategoryPageInner({
   title,
   description,
+  badge,
   mainCategory,
-  subcategories,
-  products,
+  mainCategoryId,
+  subcategories = [],
+  products = [],
   locale,
+  initialSubcategory,
 }: CategoryPageClientProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const isAr = locale === 'ar';
-  const [items, setItems] = useState<Product[]>(products || []);
-  const [selectedSubcategory, setSelectedSubcategory] = useState<string>('all');
-  const [sortBy, setSortBy] = useState<'featured' | 'price_low' | 'price_high' | 'newest'>('featured');
 
+  // Read subcategory from query parameter: ?category=... or ?sub=...
+  const querySub = searchParams.get('category') || searchParams.get('sub');
+  const [selectedSubcategory, setSelectedSubcategory] = useState<string>(
+    querySub || initialSubcategory || 'all'
+  );
+
+  // Sync state if query parameter changes externally
+  useEffect(() => {
+    if (querySub) {
+      setSelectedSubcategory(querySub);
+    } else if (initialSubcategory && !querySub) {
+      setSelectedSubcategory(initialSubcategory);
+    }
+  }, [querySub, initialSubcategory]);
+
+  // Filters and Sorting
+  const [sortBy, setSortBy] = useState<SortOption>('featured');
+  const [priceRange, setPriceRange] = useState<PriceRangeOption>('all');
+  const [filterDiscount, setFilterDiscount] = useState<boolean>(false);
+  const [filterCustomizable, setFilterCustomizable] = useState<boolean>(false);
+  const [filterBestSeller, setFilterBestSeller] = useState<boolean>(false);
+  const [showMobileFilters, setShowMobileFilters] = useState<boolean>(false);
+
+  // Products state & loading
+  const [rawProducts, setRawProducts] = useState<Product[]>(products || []);
+  const [isLoading, setIsLoading] = useState<boolean>(products.length === 0);
+
+  // Fetch live products from Firestore
   useEffect(() => {
     let mounted = true;
     async function loadLiveProducts() {
@@ -39,108 +158,444 @@ export function CategoryPageClient({
           snap.forEach((docSnap) => {
             const data = docSnap.data() as Product;
             if (data.status === 'published' || !data.status) {
-              const matchesCategory =
-                !mainCategory ||
-                data.mainCategory === mainCategory ||
-                (mainCategory === 'gift-boxes' && (data.type === 'gift_box' || data.type === 'gift-box')) ||
-                (mainCategory === 'trending-gifts' && data.type !== 'gift_box' && data.type !== 'gift-box');
-              if (matchesCategory) {
-                live.push({ ...(data as object), id: docSnap.id } as Product);
-              }
+              live.push({ ...(data as object), id: docSnap.id } as Product);
             }
           });
           if (live.length > 0) {
-            setItems(live);
+            setRawProducts(live);
           }
         }
       } catch (err) {
-        console.warn('Error fetching live category products:', err);
+        console.warn('Error fetching category products:', err);
+      } finally {
+        if (mounted) setIsLoading(false);
       }
     }
     loadLiveProducts();
     return () => {
       mounted = false;
     };
-  }, [mainCategory]);
+  }, []);
 
-  const filtered = items
-    .filter(p => selectedSubcategory === 'all' || p.categoryIds?.includes(selectedSubcategory))
-    .sort((a, b) => {
-      if (sortBy === 'price_low') return a.basePrice - b.basePrice;
-      if (sortBy === 'price_high') return b.basePrice - a.basePrice;
-      return 0;
+  // Filter products by Main Category first
+  const mainCategoryProducts = useMemo(() => {
+    return rawProducts.filter((p) => matchesMainCategory(p, mainCategory, mainCategoryId));
+  }, [rawProducts, mainCategory, mainCategoryId]);
+
+  // Subcategory counts
+  const subcategoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: mainCategoryProducts.length };
+    subcategories.forEach((sub) => {
+      counts[sub.slug] = mainCategoryProducts.filter((p) =>
+        matchesSubcategory(p, sub.slug, sub.id)
+      ).length;
     });
+    return counts;
+  }, [mainCategoryProducts, subcategories]);
+
+  // Active subcategory entity
+  const activeSubcategory = useMemo(() => {
+    if (selectedSubcategory === 'all') return null;
+    return (
+      subcategories.find(
+        (s) => s.slug === selectedSubcategory || s.id === selectedSubcategory
+      ) || null
+    );
+  }, [subcategories, selectedSubcategory]);
+
+  // Apply all filters and sorting
+  const filteredProducts = useMemo(() => {
+    let list = mainCategoryProducts.filter((p) =>
+      matchesSubcategory(p, selectedSubcategory, activeSubcategory?.id)
+    );
+
+    // Filter by Price Range
+    if (priceRange !== 'all') {
+      list = list.filter((p) => {
+        const price = getEffectivePrice(p);
+        if (priceRange === 'under_300') return price < 300;
+        if (priceRange === '300_600') return price >= 300 && price <= 600;
+        if (priceRange === '600_1000') return price >= 600 && price <= 1000;
+        if (priceRange === 'above_1000') return price > 1000;
+        return true;
+      });
+    }
+
+    // Filter by Discounts
+    if (filterDiscount) {
+      list = list.filter(
+        (p) => p.discountedPrice && p.discountedPrice > 0 && p.discountedPrice < p.basePrice
+      );
+    }
+
+    // Filter by Customizable
+    if (filterCustomizable) {
+      list = list.filter(
+        (p: any) =>
+          p.isPrintable ||
+          p.isEngravable ||
+          p.allowDate ||
+          (p.customization && p.customization.enabled)
+      );
+    }
+
+    // Filter by Best Seller
+    if (filterBestSeller) {
+      list = list.filter(
+        (p) => p.isBestSeller || (Array.isArray(p.badges) && p.badges.includes('best_seller'))
+      );
+    }
+
+    // Sorting
+    return [...list].sort((a, b) => {
+      if (sortBy === 'price_low') return getEffectivePrice(a) - getEffectivePrice(b);
+      if (sortBy === 'price_high') return getEffectivePrice(b) - getEffectivePrice(a);
+      if (sortBy === 'newest') {
+        const da = new Date(a.createdAt || 0).getTime();
+        const db = new Date(b.createdAt || 0).getTime();
+        return db - da;
+      }
+      if (sortBy === 'best_seller') {
+        return (b.isBestSeller ? 1 : 0) - (a.isBestSeller ? 1 : 0);
+      }
+      // 'featured' default
+      return (b.isFeatured ? 1 : 0) - (a.isFeatured ? 1 : 0);
+    });
+  }, [
+    mainCategoryProducts,
+    selectedSubcategory,
+    activeSubcategory,
+    priceRange,
+    filterDiscount,
+    filterCustomizable,
+    filterBestSeller,
+    sortBy,
+  ]);
+
+  // Handle Subcategory Selection & URL Sync
+  const handleSelectSubcategory = (subSlug: string) => {
+    setSelectedSubcategory(subSlug);
+    const params = new URLSearchParams(searchParams.toString());
+    if (subSlug === 'all') {
+      params.delete('category');
+      params.delete('sub');
+    } else {
+      params.set('category', subSlug);
+    }
+    const query = params.toString();
+    const newUrl = query ? `${pathname}?${query}` : pathname;
+    router.replace(newUrl, { scroll: false });
+  };
+
+  // Reset All Filters
+  const handleResetFilters = () => {
+    setSelectedSubcategory('all');
+    setPriceRange('all');
+    setFilterDiscount(false);
+    setFilterCustomizable(false);
+    setFilterBestSeller(false);
+    setSortBy('featured');
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('category');
+    params.delete('sub');
+    const query = params.toString();
+    const newUrl = query ? `${pathname}?${query}` : pathname;
+    router.replace(newUrl, { scroll: false });
+  };
+
+  const hasActiveFilters =
+    selectedSubcategory !== 'all' ||
+    priceRange !== 'all' ||
+    filterDiscount ||
+    filterCustomizable ||
+    filterBestSeller ||
+    sortBy !== 'featured';
+
+  const visibleSubcategories = subcategories.filter((s) => s.isVisible !== false);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
-      {/* Category Header */}
-      <div className="text-center max-w-2xl mx-auto mb-10 space-y-2">
-        <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-neutral-950 dark:text-white">
-          {title}
-        </h1>
-        <p className="text-neutral-600 dark:text-neutral-400 text-sm sm:text-base leading-relaxed">
-          {description}
-        </p>
-      </div>
-
-      {/* Subcategory buttons & filters */}
-      <div className="flex flex-col md:flex-row items-center justify-between gap-4 mb-8 pb-6 border-b border-neutral-200 dark:border-neutral-800">
-        <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto pb-2 md:pb-0 scrollbar-hide">
-          <button
-            onClick={() => setSelectedSubcategory('all')}
-            className={`px-4 py-2 text-sm font-bold rounded-xs transition-colors whitespace-nowrap cursor-pointer uppercase tracking-wider ${
-              selectedSubcategory === 'all'
-                ? 'bg-black text-white dark:bg-white dark:text-black'
-                : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
-            }`}
+    <div className="min-h-screen bg-white dark:bg-[#111111] transition-colors pb-24">
+      {/* Breadcrumbs & Header Section */}
+      <section className="border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-[#161616]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+          {/* Breadcrumbs */}
+          <nav
+            aria-label="Breadcrumb"
+            className="flex items-center gap-2 text-xs font-semibold text-neutral-500 dark:text-neutral-400 mb-4"
           >
-            {isAr ? 'الكل' : 'All'}
-          </button>
-          {subcategories.map(sub => (
-            <button
-              key={sub.id}
-              onClick={() => setSelectedSubcategory(sub.id)}
-              className={`px-4 py-2 text-sm font-bold rounded-xs transition-colors whitespace-nowrap cursor-pointer uppercase tracking-wider ${
-                selectedSubcategory === sub.id
-                  ? 'bg-black text-white dark:bg-white dark:text-black'
-                  : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
-              }`}
+            <Link
+              href={`/${locale}`}
+              className="hover:text-black dark:hover:text-white transition-colors"
             >
-              {sub.name[locale]}
+              {isAr ? 'الرئيسية' : 'Home'}
+            </Link>
+            <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180 text-neutral-400" />
+            <span className={cn(!activeSubcategory && 'text-black dark:text-white font-bold')}>
+              {title}
+            </span>
+            {activeSubcategory && (
+              <>
+                <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180 text-neutral-400" />
+                <span className="text-black dark:text-white font-bold">
+                  {activeSubcategory.name?.[locale] || activeSubcategory.name?.ar}
+                </span>
+              </>
+            )}
+          </nav>
+
+          {/* Title & Description */}
+          <div className="max-w-3xl">
+            <div className="flex items-center gap-3 mb-3">
+              <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-neutral-950 dark:text-white">
+                {activeSubcategory
+                  ? activeSubcategory.name?.[locale] || activeSubcategory.name?.ar
+                  : title}
+              </h1>
+              {badge && !activeSubcategory && (
+                <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-xs bg-black text-white dark:bg-white dark:text-black">
+                  {badge}
+                </span>
+              )}
+            </div>
+            {description && (
+              <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-300 leading-relaxed font-normal">
+                {description}
+              </p>
+            )}
+            <div className="mt-4 flex items-center gap-3 text-xs font-bold text-neutral-500 dark:text-neutral-400">
+              <span className="inline-flex items-center gap-1.5 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 px-3 py-1 rounded-xs">
+                <Package className="h-3.5 w-3.5" />
+                {isAr
+                  ? `عرض ${filteredProducts.length} من إجمالي ${mainCategoryProducts.length} منتج`
+                  : `Showing ${filteredProducts.length} of ${mainCategoryProducts.length} items`}
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Main Content Area */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8">
+        {/* Subcategories Horizontal Tabs / Pills */}
+        {visibleSubcategories.length > 0 && (
+          <div className="mb-6">
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <div className="flex items-center gap-2">
+                <Layers className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
+                <span className="text-xs font-bold text-neutral-700 dark:text-neutral-300 uppercase tracking-wider">
+                  {isAr ? 'الأقسام الفرعية' : 'Subcategories'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-hide">
+              {/* All tab */}
+              <button
+                type="button"
+                onClick={() => handleSelectSubcategory('all')}
+                className={cn(
+                  'px-4 py-2 text-xs font-bold rounded-xs transition-all whitespace-nowrap cursor-pointer uppercase tracking-wider flex items-center gap-1.5 active:scale-[0.98]',
+                  selectedSubcategory === 'all'
+                    ? 'bg-black text-white dark:bg-white dark:text-black shadow-sm'
+                    : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
+                )}
+              >
+                <span>{isAr ? 'جميع الأقسام' : 'All Items'}</span>
+                <span
+                  className={cn(
+                    'text-[10px] px-1.5 py-0.2 rounded-full font-bold',
+                    selectedSubcategory === 'all'
+                      ? 'bg-neutral-800 text-white dark:bg-neutral-200 dark:text-black'
+                      : 'bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300'
+                  )}
+                >
+                  {subcategoryCounts.all ?? 0}
+                </span>
+              </button>
+
+              {/* Individual Subcategories */}
+              {visibleSubcategories.map((sub) => {
+                const isSelected =
+                  selectedSubcategory === sub.slug || selectedSubcategory === sub.id;
+                const count = subcategoryCounts[sub.slug] ?? 0;
+
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => handleSelectSubcategory(sub.slug)}
+                    className={cn(
+                      'px-4 py-2 text-xs font-bold rounded-xs transition-all whitespace-nowrap cursor-pointer uppercase tracking-wider flex items-center gap-1.5 active:scale-[0.98]',
+                      isSelected
+                        ? 'bg-black text-white dark:bg-white dark:text-black shadow-sm'
+                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
+                    )}
+                  >
+                    <span>{sub.name?.[locale] || sub.name?.ar}</span>
+                    <span
+                      className={cn(
+                        'text-[10px] px-1.5 py-0.2 rounded-full font-bold',
+                        isSelected
+                          ? 'bg-neutral-800 text-white dark:bg-neutral-200 dark:text-black'
+                          : 'bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300'
+                      )}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Filter and Sort Toolbar */}
+        <div className="bg-neutral-50 dark:bg-[#161616] border border-neutral-200 dark:border-neutral-800 rounded-sm p-4 mb-6 transition-colors">
+          <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+            {/* Quick Feature Toggles */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setFilterDiscount(!filterDiscount)}
+                className={cn(
+                  'px-3 py-1.5 text-xs font-bold rounded-xs border transition-all cursor-pointer flex items-center gap-1.5 active:scale-[0.98]',
+                  filterDiscount
+                    ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white'
+                    : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:border-black dark:hover:border-white'
+                )}
+              >
+                <Tag className="h-3.5 w-3.5" />
+                <span>{isAr ? 'عروض وتخفيضات' : 'On Sale'}</span>
+                {filterDiscount && <Check className="h-3 w-3" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFilterCustomizable(!filterCustomizable)}
+                className={cn(
+                  'px-3 py-1.5 text-xs font-bold rounded-xs border transition-all cursor-pointer flex items-center gap-1.5 active:scale-[0.98]',
+                  filterCustomizable
+                    ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white'
+                    : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:border-black dark:hover:border-white'
+                )}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{isAr ? 'قابل للتخصيص' : 'Customizable'}</span>
+                {filterCustomizable && <Check className="h-3 w-3" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFilterBestSeller(!filterBestSeller)}
+                className={cn(
+                  'px-3 py-1.5 text-xs font-bold rounded-xs border transition-all cursor-pointer flex items-center gap-1.5 active:scale-[0.98]',
+                  filterBestSeller
+                    ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white'
+                    : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:border-black dark:hover:border-white'
+                )}
+              >
+                <span>{isAr ? 'الأكثر طلباً' : 'Best Sellers'}</span>
+                {filterBestSeller && <Check className="h-3 w-3" />}
+              </button>
+
+              {/* Price Filter Select */}
+              <div className="relative">
+                <select
+                  value={priceRange}
+                  onChange={(e) => setPriceRange(e.target.value as PriceRangeOption)}
+                  className="px-3 py-1.5 text-xs font-bold rounded-xs border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-800 dark:text-neutral-200 hover:border-black dark:hover:border-white focus:outline-none focus:border-black dark:focus:border-white transition-colors cursor-pointer"
+                  aria-label={isAr ? 'تصفية بالسعر' : 'Price filter'}
+                >
+                  <option value="all">{isAr ? 'كل الأسعار' : 'All Prices'}</option>
+                  <option value="under_300">{isAr ? 'أقل من 300 ج.م' : 'Under 300 EGP'}</option>
+                  <option value="300_600">{isAr ? '300 - 600 ج.م' : '300 - 600 EGP'}</option>
+                  <option value="600_1000">{isAr ? '600 - 1000 ج.م' : '600 - 1000 EGP'}</option>
+                  <option value="above_1000">{isAr ? 'أكثر من 1000 ج.م' : 'Above 1000 EGP'}</option>
+                </select>
+              </div>
+
+              {/* Reset All Filters button */}
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="px-3 py-1.5 text-xs font-bold rounded-xs text-neutral-600 dark:text-neutral-300 hover:text-black dark:hover:text-white hover:bg-neutral-200 dark:hover:bg-neutral-800 transition-colors flex items-center gap-1 cursor-pointer"
+                  title={isAr ? 'إعادة ضبط كل الفلاتر' : 'Reset all filters'}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
+                </button>
+              )}
+            </div>
+
+            {/* Sort Dropdown */}
+            <div className="flex items-center gap-2 self-end md:self-center">
+              <span className="text-xs font-bold text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
+                {isAr ? 'الترتيب:' : 'Sort:'}
+              </span>
+              <div className="relative">
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as SortOption)}
+                  className="px-3.5 py-1.5 text-xs font-bold border border-neutral-200 dark:border-neutral-700 rounded-xs bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white focus:outline-none focus:border-black dark:focus:border-white transition-colors cursor-pointer"
+                  aria-label={isAr ? 'ترتيب المنتجات' : 'Sort products'}
+                >
+                  <option value="featured">{isAr ? 'المميز' : 'Featured'}</option>
+                  <option value="newest">{isAr ? 'الأحدث أولاً' : 'Newest'}</option>
+                  <option value="price_low">{isAr ? 'السعر: من الأقل للأعلى' : 'Price: Low to High'}</option>
+                  <option value="price_high">{isAr ? 'السعر: من الأعلى للأقل' : 'Price: High to Low'}</option>
+                  <option value="best_seller">{isAr ? 'الأكثر طلباً' : 'Best Sellers'}</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Product Grid or Empty State */}
+        {isLoading ? (
+          <ProductGridSkeleton count={8} />
+        ) : filteredProducts.length > 0 ? (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6 animate-in fade-in duration-200">
+            {filteredProducts.map((product) => (
+              <ProductCard key={product.id} product={product} locale={locale} />
+            ))}
+          </div>
+        ) : (
+          <div className="py-24 text-center border border-dashed border-neutral-200 dark:border-neutral-800 rounded-sm bg-neutral-50/50 dark:bg-[#161616]">
+            <Package className="h-12 w-12 text-neutral-400 dark:text-neutral-600 mx-auto mb-3 stroke-[1.25]" />
+            <h3 className="text-lg font-bold text-neutral-900 dark:text-white mb-1">
+              {isAr ? 'لا توجد هدايا مطابقة للفلاتر المحددة' : 'No gifts found matching your filters'}
+            </h3>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400 max-w-sm mx-auto mb-6">
+              {isAr
+                ? 'جرب اختيار قسم فرعي آخر أو إعادة ضبط الفلاتر لاستعراض جميع التشكيلات المتاحة'
+                : 'Try choosing another subcategory or reset active filters to view all available gifts.'}
+            </p>
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="px-6 py-2.5 text-xs font-bold uppercase tracking-wider bg-black text-white dark:bg-white dark:text-black rounded-xs hover:opacity-90 transition-opacity cursor-pointer inline-flex items-center gap-2"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>{isAr ? 'إعادة ضبط كل الفلاتر' : 'Reset All Filters'}</span>
             </button>
-          ))}
-        </div>
-
-        {/* Sort dropdown */}
-        <div className="flex items-center gap-2 ms-auto">
-          <span className="text-sm font-semibold text-neutral-600 dark:text-neutral-400">{isAr ? 'الترتيب:' : 'Sort:'}</span>
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as any)}
-            className="text-sm border border-neutral-200 dark:border-neutral-800 rounded-sm px-3.5 py-2 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white focus:outline-none focus:border-black dark:focus:border-white font-medium"
-          >
-            <option value="featured">{isAr ? 'المميز' : 'Featured'}</option>
-            <option value="newest">{isAr ? 'الأحدث' : 'Newest'}</option>
-            <option value="price_low">{isAr ? 'السعر: من الأقل للأعلى' : 'Price: Low to High'}</option>
-            <option value="price_high">{isAr ? 'السعر: من الأعلى للأقل' : 'Price: High to Low'}</option>
-          </select>
-        </div>
+          </div>
+        )}
       </div>
-
-      {/* Product grid */}
-      {filtered.length > 0 ? (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
-          {filtered.map(product => (
-            <ProductCard key={product.id} product={product} locale={locale} />
-          ))}
-        </div>
-      ) : (
-        <div className="py-20 text-center">
-          <p className="text-neutral-500 dark:text-neutral-400 text-xs">
-            {isAr ? 'لا توجد هدايا متاحة في هذه الفئة حالياً' : 'No gifts found in this category'}
-          </p>
-        </div>
-      )}
     </div>
+  );
+}
+
+export function CategoryPageClient(props: CategoryPageClientProps) {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
+          <ProductGridSkeleton count={8} />
+        </div>
+      }
+    >
+      <CategoryPageInner {...props} />
+    </Suspense>
   );
 }

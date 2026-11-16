@@ -1,38 +1,48 @@
+import type { Metadata } from 'next';
+import { getMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
 import { CategoryPageClient } from '@/components/store/category/category-page-client';
-import type { Product } from '@/types';
+import type { Locale } from '@/types';
 
 type Props = { params: Promise<{ locale: string }> };
 
-const SUBCATEGORIES = [
-  { id: 'accessories', name: { ar: 'إكسسوارات', en: 'Accessories' } },
-  { id: 'personalized', name: { ar: 'هدايا بالاسم', en: 'Personalized Gifts' } },
-  { id: 'engraved', name: { ar: 'هدايا محفورة', en: 'Engraved Gifts' } },
-  { id: 'printed', name: { ar: 'مطبوعات مخصصة', en: 'Printed Gifts' } },
-  { id: 'chocolates', name: { ar: 'شوكولاتة مخصصة', en: 'Custom Chocolates' } },
-];
-
-export async function generateMetadata({ params }: Props) {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params;
+  const loc = (locale === 'en' ? 'en' : 'ar') as Locale;
+  const cats = await getMainCategories();
+  const trendingCat = cats.find((c) => c.slug === 'trending-gifts') || DEFAULT_MAIN_CATEGORIES[1];
+
   return {
-    title: locale === 'ar' ? 'هدايا تريندي | Givora' : 'Trending Gifts | Givora',
-    description: locale === 'ar' ? 'أجدد أفكار الهدايا الإبداعية اللي طالعة تريند' : 'The latest creative and personalized gift trends',
+    title: `${trendingCat.name?.[loc] || trendingCat.name?.ar} | Givora`,
+    description:
+      trendingCat.description?.[loc] ||
+      trendingCat.description?.ar ||
+      (loc === 'ar' ? 'أجدد أفكار الهدايا الإبداعية اللي طالعة تريند' : 'The latest creative and personalized gift trends'),
   };
 }
 
 export default async function TrendingGiftsPage({ params }: Props) {
   const { locale } = await params;
+  const loc = (locale === 'en' ? 'en' : 'ar') as Locale;
+
+  const cats = await getMainCategories();
+  const trendingCat = cats.find((c) => c.slug === 'trending-gifts') || DEFAULT_MAIN_CATEGORIES[1];
+
   return (
     <CategoryPageClient
-      title={locale === 'ar' ? 'هدايا تريندي' : 'Trending Gifts'}
+      title={trendingCat.name?.[loc] || trendingCat.name?.ar}
       description={
-        locale === 'ar'
+        trendingCat.description?.[loc] ||
+        trendingCat.description?.ar ||
+        (loc === 'ar'
           ? 'أجدد أفكار الهدايا الإبداعية اللي طالعة تريند، تقدّر تخصصها بالاسم والصور عشان تفرح اللي بتحبهم'
-          : 'Discover the latest creative, personalized gift ideas that express your sentiments with modern flair'
+          : 'Discover the latest creative, personalized gift ideas that express your sentiments with modern flair')
       }
+      badge={trendingCat.badge?.[loc] || trendingCat.badge?.ar}
       mainCategory="trending-gifts"
-      subcategories={SUBCATEGORIES}
+      mainCategoryId={trendingCat.id}
+      subcategories={trendingCat.subcategories || []}
       products={[]}
-      locale={locale as 'ar' | 'en'}
+      locale={loc}
     />
   );
 }
