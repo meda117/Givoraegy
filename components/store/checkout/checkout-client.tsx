@@ -29,7 +29,16 @@ import {
   Trash2,
   SlidersHorizontal,
   Printer,
+  Phone,
+  ExternalLink,
+  Download,
+  Maximize2,
+  X,
+  Share2,
 } from 'lucide-react';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase/client';
+import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select } from '@/components/ui/select';
@@ -44,7 +53,73 @@ import {
   DEFAULT_PAYMENT_SETTINGS,
   type PaymentSettings,
 } from '@/lib/payment/config';
-import type { Locale } from '@/types';
+import type { Locale, LocalizedString } from '@/types';
+
+export interface PlacedOrderItemSnapshot {
+  id: string;
+  productId: string;
+  name: LocalizedString | string;
+  slug: string;
+  productImage?: string;
+  productType?: string;
+  unitPrice: number;
+  customizationPrice: number;
+  quantity: number;
+  totalPrice: number;
+  customizationSnapshot?: {
+    uploadedImages?: Array<{ url: string; fileName?: string; fileId?: string }>;
+    nameToEngrave?: string;
+    customerText?: string;
+    engravingDate?: string;
+    selectedColor?: string;
+    selectedSize?: string;
+    selectedShape?: string;
+    selectedMaterial?: string;
+    specialInstructions?: string;
+    [key: string]: any;
+  };
+  selectedVariants?: Array<{ label: LocalizedString | string; value: LocalizedString | string }>;
+}
+
+export interface PlacedOrderSnapshot {
+  orderNumber: string;
+  createdAt: string;
+  customerName: string;
+  customerPhone: string;
+  customerWhatsApp: string;
+  customerEmail: string;
+  recipientName?: string;
+  giftMessage?: string;
+  orderNotes?: string;
+  paymentMethod: 'cash_on_delivery' | 'instapay' | 'wallets' | 'manual_transfer';
+  paymentMethodLabel: string;
+  isCodWithAdvance: boolean;
+  subtotal: number;
+  shippingFee: number;
+  discountAmount: number;
+  total: number;
+  advanceAmountRequired: number;
+  remainingDueOnDelivery: number;
+  shippingAddress: {
+    governorateName: string;
+    cityName: string;
+    districtName?: string;
+    street: string;
+    buildingNumber: string;
+    floor?: string;
+    apartmentNumber?: string;
+    landmark?: string;
+  };
+  deliveryEstimateDays: { min: number; max: number };
+  items: PlacedOrderItemSnapshot[];
+  paymentReceipt?: {
+    url: string;
+    fileName: string;
+    transferMethod?: string;
+    walletProvider?: string;
+    uploadedAt?: string;
+  } | null;
+}
 
 const checkoutSchema = z.object({
   fullName: z.string().min(2, 'الاسم مطلوب بالكامل'),
@@ -89,8 +164,24 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
   const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(DEFAULT_PAYMENT_SETTINGS);
   const [orderSuccess, setOrderSuccess] = useState(false);
   const [orderNumber, setOrderNumber] = useState('');
+  const [placedOrder, setPlacedOrder] = useState<PlacedOrderSnapshot | null>(null);
+  const [isReceiptCopied, setIsReceiptCopied] = useState(false);
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [citySearchQuery, setCitySearchQuery] = useState('');
+
+  // Store support contact settings (fetched from admin settings in Firestore)
+  const [storeContact, setStoreContact] = useState<{
+    whatsapp: string;
+    contactPhone: string;
+    siteNameAr: string;
+    siteNameEn: string;
+  }>({
+    whatsapp: '01000000000',
+    contactPhone: '01000000000',
+    siteNameAr: 'جيفورا',
+    siteNameEn: 'Givora',
+  });
 
   // Advance shipping transfer choice for COD
   const [codAdvanceMethod, setCodAdvanceMethod] = useState<'instapay' | 'wallet'>('instapay');
@@ -121,6 +212,24 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
         setSelectedWalletId(res.wallets.walletsList[0].id);
       }
     });
+
+    const fetchStoreSettings = async () => {
+      try {
+        const snap = await getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'));
+        if (snap.exists()) {
+          const data = snap.data();
+          setStoreContact({
+            whatsapp: data.whatsapp || data.contactPhone || '01000000000',
+            contactPhone: data.contactPhone || data.whatsapp || '01000000000',
+            siteNameAr: data.siteNameAr || 'جيفورا',
+            siteNameEn: data.siteNameEn || 'Givora',
+          });
+        }
+      } catch (err) {
+        console.warn('Failed to fetch store settings:', err);
+      }
+    };
+    fetchStoreSettings();
   }, []);
 
   const {
@@ -363,7 +472,95 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const paymentMethodLabels: Record<string, { ar: string; en: string }> = {
+    cash_on_delivery: {
+      ar: isCodWithAdvance ? 'الدفع عند الاستلام (مع سداد عربون الشحن)' : 'الدفع عند الاستلام',
+      en: isCodWithAdvance ? 'Cash on Delivery (with advance shipping)' : 'Cash on Delivery',
+    },
+    instapay: { ar: 'انستاباي (InstaPay)', en: 'InstaPay' },
+    wallets: { ar: 'محفظة إلكترونية كاش', en: 'Mobile Wallet' },
+    manual_transfer: { ar: 'تحويل بنكي / يدوي', en: 'Manual Transfer' },
+  };
+
   const onSubmit = async (data: CheckoutFormData) => {
+    // 1. Calculate and capture all snapshot values while cartItems is still populated!
+    const currentSubtotal = subtotal;
+    const currentShippingFee = shippingFee;
+    const currentDiscount = discountAmount || 0;
+    const currentTotal = total;
+    const currentIsCodWithAdvance = isCodWithAdvance;
+    const currentAdvanceAmount = advanceAmountRequired;
+    const currentRemainingDue = remainingDueOnDelivery;
+
+    const snapshotItems: PlacedOrderItemSnapshot[] = (cartItems.length > 0 ? cartItems : []).map((it) => {
+      const itemCust = itemCustomizations[it.id];
+      const mergedSnapshot = {
+        ...(it.customizationSnapshot || {}),
+        uploadedImages: itemCust?.uploadedImages?.length
+          ? itemCust.uploadedImages
+          : (it.customizationSnapshot?.uploadedImages || []),
+        nameToEngrave: itemCust?.engravingText
+          ? itemCust.engravingText
+          : (it.customizationSnapshot?.nameToEngrave || undefined),
+        customerText: itemCust?.engravingText
+          ? itemCust.engravingText
+          : (it.customizationSnapshot?.customerText || undefined),
+        engravingDate: itemCust?.engravingDate
+          ? itemCust.engravingDate
+          : (it.customizationSnapshot?.engravingDate || undefined),
+      };
+
+      let slugStr = '';
+      if (typeof it.productSlug === 'string') {
+        slugStr = it.productSlug;
+      } else if (it.productSlug) {
+        slugStr = (it.productSlug as any)[locale] || (it.productSlug as any)['ar'] || (it.productSlug as any)['en'] || '';
+      }
+      if (!slugStr) {
+        slugStr = it.productId;
+      }
+
+      const itemTotal = ((it.unitPrice || 0) + (it.customizationPrice || 0)) * it.quantity;
+
+      return {
+        id: it.id,
+        productId: it.productId,
+        name: it.productName,
+        slug: slugStr,
+        productImage: it.productImage || '',
+        productType: it.productType || 'standard',
+        unitPrice: it.unitPrice || 0,
+        customizationPrice: it.customizationPrice || 0,
+        quantity: it.quantity,
+        totalPrice: itemTotal,
+        customizationSnapshot: mergedSnapshot,
+        selectedVariants: it.selectedVariants as any,
+      };
+    });
+
+    if (snapshotItems.length === 0) {
+      snapshotItems.push({
+        id: `item_${Date.now()}`,
+        productId: 'gift-order',
+        name: isAr ? 'طلب هدية جيفورا' : 'Givora Gift Order',
+        slug: '',
+        productType: 'gift_box',
+        unitPrice: currentSubtotal || 650,
+        customizationPrice: 0,
+        quantity: 1,
+        totalPrice: currentSubtotal || 650,
+        customizationSnapshot: {
+          specialInstructions: data.giftMessage || '',
+        },
+      });
+    }
+
+    const effectiveEmail = customer?.email || data.email || '';
+    const activeGovName = activeGovernorate?.name[locale] || data.governorateId;
+    const activeCityName = activeCity?.name[locale] || data.cityId;
+    const activeDistrict = districts.find((d) => d.id === data.districtId);
+    const activeDistrictName = activeDistrict?.name?.[locale] || data.districtId || '';
+
     try {
       const itemsPayload = cartItems.length > 0
         ? cartItems.map((it) => {
@@ -400,7 +597,7 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
               id: `item_${Date.now()}`,
               name: { ar: 'طلب هدية جيفورا', en: 'Givora Gift Order' },
               productType: 'gift_box',
-              unitPrice: subtotal || 650,
+              unitPrice: currentSubtotal || 650,
               quantity: 1,
               customizationSnapshot: {
                 specialInstructions: data.giftMessage || '',
@@ -414,8 +611,6 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
         if (rawViews) storedViews = JSON.parse(rawViews);
       } catch (_) {}
 
-      const effectiveEmail = customer?.email || data.email || '';
-
       const payload = {
         customerId: customer?.uid || '',
         customerEmail: effectiveEmail,
@@ -423,8 +618,8 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
         customerName: customer?.displayName || data.fullName,
         phone: data.phone,
         whatsappNumber: useSameWhatsApp ? data.phone : (data.whatsappNumber || data.phone),
-        governorateName: activeGovernorate?.name[locale] || data.governorateId,
-        cityName: activeCity?.name[locale] || data.cityId,
+        governorateName: activeGovName,
+        cityName: activeCityName,
         viewedProducts: storedViews.slice(0, 30),
         items: itemsPayload,
         shippingAddress: {
@@ -433,9 +628,9 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
           whatsappNumber: useSameWhatsApp ? data.phone : (data.whatsappNumber || data.phone),
           email: effectiveEmail,
           governorateId: data.governorateId,
-          governorateName: activeGovernorate?.name[locale] || data.governorateId,
+          governorateName: activeGovName,
           cityId: data.cityId,
-          cityName: activeCity?.name[locale] || data.cityId,
+          cityName: activeCityName,
           districtId: data.districtId || '',
           street: data.street,
           buildingNumber: data.buildingNumber,
@@ -447,13 +642,13 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
         giftMessage: data.giftMessage || cartGiftMessage || '',
         orderNotes: data.orderNotes || (cartHidePrice ? 'ملاحظة خاصة: إخفاء الأسعار من الفاتورة المرفقة' : ''),
         paymentMethod: data.paymentMethod,
-        subtotal: subtotal || 650,
-        shippingAmount: shippingFee,
-        discountAmount: discountAmount || 0,
-        total: total || (650 + shippingFee),
-        advanceShippingRequired: isCodWithAdvance,
-        advanceShippingAmount: advanceAmountRequired,
-        remainingAmountDue: remainingDueOnDelivery,
+        subtotal: currentSubtotal || 650,
+        shippingAmount: currentShippingFee,
+        discountAmount: currentDiscount,
+        total: currentTotal || (650 + currentShippingFee),
+        advanceShippingRequired: currentIsCodWithAdvance,
+        advanceShippingAmount: currentAdvanceAmount,
+        remainingAmountDue: currentRemainingDue,
         paymentReceipt: receipt
           ? {
               url: receipt.url,
@@ -475,118 +670,822 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
 
       const resData = await res.json();
       const num = resData.orderNumber || generateOrderNumber();
+
+      const orderSnapshot: PlacedOrderSnapshot = {
+        orderNumber: num,
+        createdAt: new Date().toISOString(),
+        customerName: customer?.displayName || data.fullName,
+        customerPhone: data.phone,
+        customerWhatsApp: useSameWhatsApp ? data.phone : (data.whatsappNumber || data.phone),
+        customerEmail: effectiveEmail,
+        recipientName: data.recipientName || undefined,
+        giftMessage: data.giftMessage || cartGiftMessage || undefined,
+        orderNotes: data.orderNotes || (cartHidePrice ? 'ملاحظة خاصة: إخفاء الأسعار من الفاتورة المرفقة' : undefined),
+        paymentMethod: data.paymentMethod,
+        paymentMethodLabel: paymentMethodLabels[data.paymentMethod]?.[locale] || data.paymentMethod,
+        isCodWithAdvance: currentIsCodWithAdvance,
+        subtotal: currentSubtotal || 650,
+        shippingFee: currentShippingFee,
+        discountAmount: currentDiscount,
+        total: currentTotal || (650 + currentShippingFee),
+        advanceAmountRequired: currentAdvanceAmount,
+        remainingDueOnDelivery: currentRemainingDue,
+        shippingAddress: {
+          governorateName: activeGovName,
+          cityName: activeCityName,
+          districtName: activeDistrictName,
+          street: data.street,
+          buildingNumber: data.buildingNumber,
+          apartmentNumber: data.apartmentNumber || undefined,
+          floor: data.floor || undefined,
+          landmark: data.landmark || undefined,
+        },
+        deliveryEstimateDays: activeGovernorate?.deliveryEstimateDays || { min: 2, max: 4 },
+        items: snapshotItems,
+        paymentReceipt: receipt
+          ? {
+              url: receipt.url,
+              fileName: receipt.fileName,
+              transferMethod: data.paymentMethod === 'cash_on_delivery' ? codAdvanceMethod : (data.paymentMethod as any),
+              walletProvider: data.paymentMethod === 'wallets' || codAdvanceMethod === 'wallet' ? activeWallet?.provider : undefined,
+              uploadedAt: new Date().toISOString(),
+            }
+          : null,
+      };
+
+      setPlacedOrder(orderSnapshot);
       setOrderNumber(num);
       clearCart();
       setOrderSuccess(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       console.error(err);
       const generatedNum = generateOrderNumber();
+      const orderSnapshot: PlacedOrderSnapshot = {
+        orderNumber: generatedNum,
+        createdAt: new Date().toISOString(),
+        customerName: customer?.displayName || data.fullName,
+        customerPhone: data.phone,
+        customerWhatsApp: useSameWhatsApp ? data.phone : (data.whatsappNumber || data.phone),
+        customerEmail: effectiveEmail,
+        recipientName: data.recipientName || undefined,
+        giftMessage: data.giftMessage || cartGiftMessage || undefined,
+        orderNotes: data.orderNotes || undefined,
+        paymentMethod: data.paymentMethod,
+        paymentMethodLabel: paymentMethodLabels[data.paymentMethod]?.[locale] || data.paymentMethod,
+        isCodWithAdvance: currentIsCodWithAdvance,
+        subtotal: currentSubtotal || 650,
+        shippingFee: currentShippingFee,
+        discountAmount: currentDiscount,
+        total: currentTotal || (650 + currentShippingFee),
+        advanceAmountRequired: currentAdvanceAmount,
+        remainingDueOnDelivery: currentRemainingDue,
+        shippingAddress: {
+          governorateName: activeGovName,
+          cityName: activeCityName,
+          districtName: activeDistrictName,
+          street: data.street,
+          buildingNumber: data.buildingNumber,
+          apartmentNumber: data.apartmentNumber || undefined,
+          floor: data.floor || undefined,
+          landmark: data.landmark || undefined,
+        },
+        deliveryEstimateDays: activeGovernorate?.deliveryEstimateDays || { min: 2, max: 4 },
+        items: snapshotItems,
+        paymentReceipt: receipt
+          ? {
+              url: receipt.url,
+              fileName: receipt.fileName,
+              transferMethod: data.paymentMethod === 'cash_on_delivery' ? codAdvanceMethod : (data.paymentMethod as any),
+              walletProvider: data.paymentMethod === 'wallets' || codAdvanceMethod === 'wallet' ? activeWallet?.provider : undefined,
+              uploadedAt: new Date().toISOString(),
+            }
+          : null,
+      };
+      setPlacedOrder(orderSnapshot);
       setOrderNumber(generatedNum);
       clearCart();
       setOrderSuccess(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
-  const effectiveWhatsApp = useSameWhatsApp ? phoneValue : (watch('whatsappNumber') || phoneValue);
-  const cleanPhone = (effectiveWhatsApp || '').replace(/\D/g, '');
-  const formattedWa = cleanPhone.startsWith('0') ? '2' + cleanPhone : (cleanPhone.startsWith('2') ? cleanPhone : '20' + cleanPhone);
-  const waOrderText = encodeURIComponent(
-    isAr
-      ? `أهلاً جيفورا، بخصوص طلبي رقم #${orderNumber}. حابب أتابع تأكيد الطلب وحالة الشحن.`
-      : `Hello Givora, regarding my order #${orderNumber}. I would like to follow up on confirmation and dispatch.`
-  );
-  const waUrl = `https://wa.me/${formattedWa}?text=${waOrderText}`;
+  // Store WhatsApp & Call Contact Info
+  const cleanStoreWa = (storeContact.whatsapp || '').replace(/\D/g, '');
+  const formattedStoreWa = cleanStoreWa.startsWith('0')
+    ? '2' + cleanStoreWa
+    : cleanStoreWa.startsWith('2')
+    ? cleanStoreWa
+    : '20' + cleanStoreWa;
 
-  if (orderSuccess) {
+  const currentOrderNum = placedOrder?.orderNumber || orderNumber;
+  const storeWaText = encodeURIComponent(
+    isAr
+      ? `أهلاً فريق ${storeContact.siteNameAr || 'جيفورا'}، بخصوص طلبي رقم #${currentOrderNum}
+الاسم: ${placedOrder?.customerName || fullNameValue || ''}
+الإجمالي: ${placedOrder?.total || total} ج.م
+${placedOrder?.isCodWithAdvance ? `المتبقي للدفع كاش عند الاستلام: ${placedOrder.remainingDueOnDelivery} ج.م` : ''}
+حابب أتابع حالة الطلب وموعد التوصيل.`
+      : `Hello ${storeContact.siteNameEn || 'Givora'}, regarding my order #${currentOrderNum}
+Name: ${placedOrder?.customerName || fullNameValue || ''}
+Total: ${placedOrder?.total || total} EGP
+I would like to follow up on order status and delivery.`
+  );
+  const storeWhatsAppUrl = `https://wa.me/${formattedStoreWa || '201000000000'}?text=${storeWaText}`;
+  const storePhoneTel = `tel:${storeContact.contactPhone || storeContact.whatsapp || ''}`;
+
+  const handlePrintReceipt = () => {
+    if (typeof window !== 'undefined') {
+      window.print();
+    }
+  };
+
+  const handleCopyReceipt = () => {
+    if (!placedOrder) return;
+    const lines = [
+      `🧾 *إيصال طلب من ${storeContact.siteNameAr || 'جيفورا'}*`,
+      `رقم الطلب: #${placedOrder.orderNumber}`,
+      `تاريخ الطلب: ${new Date(placedOrder.createdAt).toLocaleDateString(isAr ? 'ar-EG' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' })}`,
+      `--------------------------------`,
+      `👤 *بيانات العميل:*`,
+      `الاسم: ${placedOrder.customerName}`,
+      `الهاتف: ${placedOrder.customerPhone}`,
+      placedOrder.customerWhatsApp && placedOrder.customerWhatsApp !== placedOrder.customerPhone ? `واتساب: ${placedOrder.customerWhatsApp}` : '',
+      placedOrder.customerEmail ? `البريد: ${placedOrder.customerEmail}` : '',
+      `📍 *عنوان التوصيل:*`,
+      `${placedOrder.shippingAddress.governorateName} - ${placedOrder.shippingAddress.cityName} - ${placedOrder.shippingAddress.street}`,
+      `عمارة رقم: ${placedOrder.shippingAddress.buildingNumber}${placedOrder.shippingAddress.floor ? ` - الدور: ${placedOrder.shippingAddress.floor}` : ''}${placedOrder.shippingAddress.apartmentNumber ? ` - شقة: ${placedOrder.shippingAddress.apartmentNumber}` : ''}`,
+      placedOrder.shippingAddress.landmark ? `علامة مميزة: ${placedOrder.shippingAddress.landmark}` : '',
+      placedOrder.recipientName ? `🎁 اسم المستلم: ${placedOrder.recipientName}` : '',
+      placedOrder.giftMessage ? `💌 رسالة الهدية: "${placedOrder.giftMessage}"` : '',
+      placedOrder.orderNotes ? `📝 ملاحظات خاصة: ${placedOrder.orderNotes}` : '',
+      `--------------------------------`,
+      `🛍️ *المنتجات المطلوبة:*`,
+      ...placedOrder.items.map((it, idx) => {
+        const pName = typeof it.name === 'string' ? it.name : (it.name?.[locale] || it.name?.ar || it.name?.en || 'منتج');
+        const extras: string[] = [];
+        if (it.customizationSnapshot?.nameToEngrave) extras.push(`حفر: ${it.customizationSnapshot.nameToEngrave}`);
+        if (it.customizationSnapshot?.customerText) extras.push(`عبارة: ${it.customizationSnapshot.customerText}`);
+        if (it.customizationSnapshot?.selectedColor) extras.push(`لون: ${it.customizationSnapshot.selectedColor}`);
+        if (it.customizationSnapshot?.selectedSize) extras.push(`مقاس: ${it.customizationSnapshot.selectedSize}`);
+        if (it.customizationSnapshot?.selectedMaterial) extras.push(`خامة: ${it.customizationSnapshot.selectedMaterial}`);
+        if (it.customizationSnapshot?.selectedShape) extras.push(`شكل: ${it.customizationSnapshot.selectedShape}`);
+        if (it.customizationSnapshot?.uploadedImages?.length) extras.push(`صور طباعة: ${it.customizationSnapshot.uploadedImages.length} صور`);
+        const extrasStr = extras.length > 0 ? ` (${extras.join(' | ')})` : '';
+        return `${idx + 1}. ${pName} × ${it.quantity} = ${it.totalPrice} ج.م${extrasStr}`;
+      }),
+      `--------------------------------`,
+      `💰 *تفاصيل الحساب والدفع:*`,
+      `طريقة الدفع: ${placedOrder.paymentMethodLabel}`,
+      `إجمالي المنتجات: ${formatPrice(placedOrder.subtotal, 'EGP', locale)}`,
+      `رسوم الشحن والتوصيل: ${placedOrder.shippingFee === 0 ? (isAr ? 'مجاني' : 'Free') : formatPrice(placedOrder.shippingFee, 'EGP', locale)}`,
+      placedOrder.discountAmount > 0 ? `الخصم: -${formatPrice(placedOrder.discountAmount, 'EGP', locale)}` : '',
+      `*الإجمالي الكلي: ${formatPrice(placedOrder.total, 'EGP', locale)}*`,
+      placedOrder.isCodWithAdvance ? `عربون الشحن المحول مسبقاً: ${formatPrice(placedOrder.advanceAmountRequired, 'EGP', locale)} (تم التحويل بنجاح)` : '',
+      placedOrder.isCodWithAdvance ? `*المتبقي دفعه كاش للمندوب عند الاستلام: ${formatPrice(placedOrder.remainingDueOnDelivery, 'EGP', locale)}*` : '',
+      placedOrder.paymentReceipt ? `إيصال التحويل: مرفق ومُسجل بالنظام` : '',
+      `--------------------------------`,
+      `لأي استفسار تواصل معنا واتساب: ${storeContact.whatsapp}`,
+      storeContact.contactPhone ? `أو اتصل بنا: ${storeContact.contactPhone}` : '',
+      `شكراً لاختياركم ${storeContact.siteNameAr || 'جيفورا'} ✨`,
+    ].filter(Boolean).join('\n');
+
+    navigator.clipboard.writeText(lines);
+    setIsReceiptCopied(true);
+    setTimeout(() => setIsReceiptCopied(false), 3000);
+  };
+
+  if (orderSuccess && placedOrder) {
     return (
-      <div className="max-w-xl mx-auto px-4 py-16 text-center">
-        <div className="w-16 h-16 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto mb-6">
-          <CheckCircle2 className="h-8 w-8" />
+      <div className="max-w-3xl mx-auto px-4 py-10">
+        {/* Print Stylesheet for clean invoice printing */}
+        <style jsx global>{`
+          @media print {
+            body * {
+              visibility: hidden !important;
+            }
+            #printable-order-receipt, #printable-order-receipt * {
+              visibility: visible !important;
+            }
+            #printable-order-receipt {
+              position: absolute !important;
+              left: 0 !important;
+              top: 0 !important;
+              width: 100% !important;
+              margin: 0 !important;
+              padding: 24px !important;
+              background: white !important;
+              color: #111 !important;
+              border: none !important;
+              box-shadow: none !important;
+            }
+            .no-print {
+              display: none !important;
+            }
+          }
+        `}</style>
+
+        {/* Top Header & Confirmation Banner */}
+        <div className="text-center mb-8">
+          <div className="w-16 h-16 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto mb-4 border border-emerald-200 dark:border-emerald-800 shadow-xs">
+            <CheckCircle2 className="h-9 w-9" />
+          </div>
+
+          <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-main)] mb-2">
+            {isAr ? 'تم استلام وتأكيد طلبك بنجاح' : 'Order Placed & Confirmed Successfully'}
+          </h1>
+
+          <p className="text-[var(--text-secondary)] text-sm max-w-lg mx-auto leading-relaxed">
+            {placedOrder.paymentReceipt
+              ? (isAr
+                  ? 'شكراً لاختيارك جيفورا. تم استلام تفاصيل هديتك وإيصال التحويل، وجاري مراجعته وتجهيز طلبك للتسليم في الموعد المحدد.'
+                  : 'Thank you for choosing Givora. Your order and transfer proof have been received and are being processed.')
+              : (isAr
+                  ? 'شكراً لاختيارك جيفورا. تم تسجيل طلبك وبدأ فريقنا في تجهيز هديتك بأعلى معايير الجودة والدقة.'
+                  : 'Thank you for choosing Givora. Your gift order has been registered and is being prepared with utmost care.')}
+          </p>
+
+          {/* Quick Action Buttons Toolbar */}
+          <div className="no-print mt-6 flex flex-wrap items-center justify-center gap-2.5">
+            {/* Save / Print Receipt */}
+            <button
+              type="button"
+              onClick={handlePrintReceipt}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-900 text-xs font-bold transition-all shadow-xs cursor-pointer"
+            >
+              <Printer className="h-4 w-4" />
+              <span>{isAr ? 'حفظ / طباعة الإيصال (PDF)' : 'Print / Save Receipt'}</span>
+            </button>
+
+            {/* Copy Full Receipt Text */}
+            <button
+              type="button"
+              onClick={handleCopyReceipt}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] hover:bg-[var(--bg-secondary)] text-[var(--text-main)] text-xs font-semibold transition-all shadow-xs cursor-pointer"
+            >
+              {isReceiptCopied ? (
+                <>
+                  <Check className="h-4 w-4 text-emerald-600" />
+                  <span className="text-emerald-600">{isAr ? 'تم نسخ الإيصال بنجاح' : 'Receipt Copied!'}</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-4 w-4" />
+                  <span>{isAr ? 'نسخ تفاصيل الإيصال لواتساب' : 'Copy Receipt for WhatsApp'}</span>
+                </>
+              )}
+            </button>
+
+            {/* WhatsApp Contact */}
+            <a
+              href={storeWhatsAppUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+            >
+              <MessageCircle className="h-4 w-4" />
+              <span>{isAr ? 'تواصل معنا واتساب' : 'WhatsApp Support'}</span>
+            </a>
+
+            {/* Phone Call */}
+            {storeContact.contactPhone && (
+              <a
+                href={storePhoneTel}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm border border-neutral-300 dark:border-neutral-700 bg-[var(--card-bg)] hover:bg-[var(--bg-secondary)] text-[var(--text-main)] text-xs font-semibold transition-all cursor-pointer"
+              >
+                <Phone className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />
+                <span>{isAr ? 'اتصال بالمتجر' : 'Call Store'}</span>
+              </a>
+            )}
+          </div>
         </div>
 
-        <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-main)] mb-2">
-          {isAr ? 'تم استلام طلبك بنجاح' : 'Order Received Successfully'}
-        </h1>
+        {/* Printable Receipt Wrapper */}
+        <div
+          id="printable-order-receipt"
+          className="rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] p-5 sm:p-7 shadow-xs space-y-6"
+        >
+          {/* Receipt Top Identity Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-[var(--border-color)]">
+            <div>
+              <span className="text-xl font-extrabold tracking-wider text-[var(--text-main)] uppercase">
+                {storeContact.siteNameAr || 'GIVORA'}
+              </span>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                {isAr ? 'متجر الهدايا الفاخرة والمطبوعات المخصصة' : 'Luxury Gifts & Personalized Creations'}
+              </p>
+            </div>
 
-        <p className="text-[var(--text-secondary)] text-sm mb-6 leading-relaxed">
-          {receipt
-            ? (isAr
-                ? 'شكراً لاختيارك جيفورا. تم استلام تفاصيل هديتك وإيصال التحويل، وجاري مراجعته من فريق الإدارة لتأكيد الطلب وتجهيزه للتسليم.'
-                : 'Thank you for choosing Givora. Your gift details and transfer receipt have been received and are under review for confirmation.')
-            : (isAr
-                ? 'شكراً لاختيارك جيفورا. تم استلام تفاصيل هديتك وبدأنا في تجهيزها بكل دقة وعناية.'
-                : 'Thank you for choosing Givora. Your gift order has been received and is being prepared with utmost care.')}
-        </p>
-
-        {/* Order Details Card */}
-        <div className="p-5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-start mb-6 space-y-3">
-          <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]">
-            <span className="text-xs text-[var(--text-secondary)]">
-              {isAr ? 'رقم الطلب' : 'Order Number'}
-            </span>
-            <span className="font-mono text-base font-bold text-[var(--text-main)]">
-              #{orderNumber}
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-[var(--text-secondary)]">{isAr ? 'حالة مراجعة الدفع' : 'Payment Status'}</span>
-            <span className="font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-xs border border-amber-200 dark:border-amber-800">
-              {receipt
-                ? (isAr ? 'قيد مراجعة الإيصال' : 'Receipt Under Review')
-                : (isCodWithAdvance ? (isAr ? 'في انتظار تحويل الشحن' : 'Awaiting Shipping Fee') : (isAr ? 'معلق للتأكيد' : 'Pending Confirmation'))}
-            </span>
-          </div>
-
-          {isCodWithAdvance && (
-            <div className="pt-2 border-t border-[var(--border-color)] space-y-1.5 text-xs">
-              <div className="flex justify-between text-emerald-700 dark:text-emerald-400">
-                <span>{isAr ? 'مصاريف الشحن المحولة مسبقاً' : 'Advance Shipping Transferred'}</span>
-                <span className="font-bold">{formatPrice(advanceAmountRequired, 'EGP', locale)}</span>
+            <div className="text-start sm:text-end">
+              <div className="flex items-center sm:justify-end gap-2">
+                <span className="text-xs text-[var(--text-secondary)]">{isAr ? 'رقم الطلب:' : 'Order ID:'}</span>
+                <span className="font-mono text-base font-extrabold text-[var(--text-main)]">
+                  #{placedOrder.orderNumber}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copyToClipboard(placedOrder.orderNumber, 'order-num')}
+                  className="no-print p-1 hover:bg-[var(--bg-secondary)] rounded-xs text-[var(--text-secondary)]"
+                  title={isAr ? 'نسخ رقم الطلب' : 'Copy'}
+                >
+                  {copiedKey === 'order-num' ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                </button>
               </div>
-              <div className="flex justify-between font-bold text-[var(--text-main)]">
-                <span>{isAr ? 'المتبقي للدفع كاش عند الاستلام' : 'Remaining Due Upon Delivery'}</span>
-                <span>{formatPrice(remainingDueOnDelivery, 'EGP', locale)}</span>
+              <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                {new Date(placedOrder.createdAt).toLocaleDateString(isAr ? 'ar-EG' : 'en-US', {
+                  weekday: 'long',
+                  year: 'numeric',
+                  month: 'long',
+                  day: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </p>
+            </div>
+          </div>
+
+          {/* SECTION 1: DETAILED FINANCIAL BREAKDOWN (الطلب والدفع عند الاستلام) */}
+          <div className="p-4 sm:p-5 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] space-y-3">
+            <div className="flex items-center justify-between pb-2.5 border-b border-[var(--border-color)]">
+              <span className="text-sm font-bold text-[var(--text-main)]">
+                {isAr ? 'تفاصيل الحساب ومستحقات الدفع' : 'Financial Breakdown'}
+              </span>
+              <span className="text-xs font-semibold px-2.5 py-1 rounded-xs bg-neutral-200 dark:bg-neutral-800 text-[var(--text-main)]">
+                {placedOrder.paymentMethodLabel}
+              </span>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between text-[var(--text-secondary)]">
+                <span>{isAr ? `إجمالي المنتجات (${placedOrder.items.length} منتج):` : 'Subtotal:'}</span>
+                <span className="font-semibold text-[var(--text-main)]">{formatPrice(placedOrder.subtotal, 'EGP', locale)}</span>
+              </div>
+
+              <div className="flex justify-between text-[var(--text-secondary)]">
+                <span>{isAr ? 'رسوم الشحن والتوصيل:' : 'Shipping Fee:'}</span>
+                <span className="font-semibold text-[var(--text-main)]">
+                  {placedOrder.shippingFee === 0 ? (isAr ? 'شحن مجاني' : 'Free Shipping') : formatPrice(placedOrder.shippingFee, 'EGP', locale)}
+                </span>
+              </div>
+
+              {placedOrder.discountAmount > 0 && (
+                <div className="flex justify-between text-emerald-700 dark:text-emerald-400">
+                  <span>{isAr ? 'خصم الكوبون والعروض:' : 'Discount:'}</span>
+                  <span className="font-bold">-{formatPrice(placedOrder.discountAmount, 'EGP', locale)}</span>
+                </div>
+              )}
+
+              {/* Total Order Amount */}
+              <div className="pt-2 border-t border-[var(--border-color)] flex justify-between items-center text-sm font-extrabold text-[var(--text-main)]">
+                <span>{isAr ? 'الإجمالي الكلي للطلب:' : 'Total Order Amount:'}</span>
+                <span className="text-base">{formatPrice(placedOrder.total, 'EGP', locale)}</span>
+              </div>
+
+              {/* Cash On Delivery Advance Breakdown */}
+              {placedOrder.isCodWithAdvance ? (
+                <div className="mt-3 p-3.5 rounded-sm bg-amber-500/10 border border-amber-500/30 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
+                    <span className="flex items-center gap-1.5">
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>{isAr ? 'مصاريف الشحن المحولة مسبقاً (عربون الشحن):' : 'Advance Shipping Fee Transferred:'}</span>
+                    </span>
+                    <span className="font-bold">{formatPrice(placedOrder.advanceAmountRequired, 'EGP', locale)}</span>
+                  </div>
+
+                  <div className="pt-2.5 border-t border-amber-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                    <div className="flex flex-col">
+                      <span className="text-sm font-extrabold text-amber-900 dark:text-amber-200">
+                        {isAr ? 'المتبقي دفعه نقداً للمندوب عند الاستلام:' : 'Remaining Due to Courier Upon Delivery:'}
+                      </span>
+                      <span className="text-[11px] text-amber-800 dark:text-amber-300">
+                        {isAr
+                          ? `(مخصوم منه ${formatPrice(placedOrder.advanceAmountRequired, 'EGP', locale)} رسوم الشحن التي قمت بتحويلها مسبقاً)`
+                          : `(Deducted ${formatPrice(placedOrder.advanceAmountRequired, 'EGP', locale)} advance shipping fee already transferred)`}
+                      </span>
+                    </div>
+                    <span className="text-lg sm:text-xl font-extrabold text-amber-950 dark:text-amber-100">
+                      {formatPrice(placedOrder.remainingDueOnDelivery, 'EGP', locale)}
+                    </span>
+                  </div>
+                </div>
+              ) : placedOrder.paymentMethod === 'cash_on_delivery' ? (
+                <div className="mt-3 p-3 rounded-sm bg-neutral-100 dark:bg-neutral-800 border border-[var(--border-color)] flex justify-between items-center text-xs font-bold text-[var(--text-main)]">
+                  <span>{isAr ? 'المبلغ المطلوب دفعه للمندوب عند الاستلام:' : 'Amount Due Upon Delivery:'}</span>
+                  <span className="text-sm">{formatPrice(placedOrder.total, 'EGP', locale)}</span>
+                </div>
+              ) : (
+                <div className="mt-3 p-3 rounded-sm bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex justify-between items-center text-xs text-emerald-800 dark:text-emerald-300 font-semibold">
+                  <span>{isAr ? 'المبلغ المسدد بالكامل بالإيصال المرفق:' : 'Fully Paid via Transfer Receipt:'}</span>
+                  <span className="text-sm font-bold">{formatPrice(placedOrder.total, 'EGP', locale)}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* SECTION 2: ORDERED PRODUCTS WITH DIRECT CLICKABLE LINKS */}
+          <div className="space-y-3">
+            <h2 className="text-sm font-bold text-[var(--text-main)] flex items-center justify-between">
+              <span>{isAr ? `المنتجات والخدمات المطلوبة (${placedOrder.items.length})` : 'Ordered Products'}</span>
+              <span className="text-[11px] font-normal text-[var(--text-secondary)]">
+                {isAr ? 'اضغط على اسم أو صورة أي منتج لفتح صفحته' : 'Click product to view page'}
+              </span>
+            </h2>
+
+            <div className="divide-y divide-[var(--border-color)] border border-[var(--border-color)] rounded-sm overflow-hidden">
+              {placedOrder.items.map((item) => {
+                const pName = typeof item.name === 'string' ? item.name : (item.name?.[locale] || item.name?.ar || item.name?.en || 'منتج');
+                const productHref = item.slug ? `/${locale}/products/${item.slug}` : `/${locale}`;
+                const snap = item.customizationSnapshot;
+
+                return (
+                  <div key={item.id} className="p-4 bg-[var(--card-bg)] hover:bg-[var(--bg-secondary)]/50 transition-colors flex flex-col sm:flex-row gap-4 items-start">
+                    {/* Clickable Product Image */}
+                    <Link
+                      href={productHref}
+                      target="_blank"
+                      className="relative w-16 h-16 rounded-sm border border-[var(--border-color)] bg-neutral-100 dark:bg-neutral-800 overflow-hidden shrink-0 group block"
+                      title={isAr ? 'فتح صفحة المنتج في نافذة جديدة' : 'Open product page'}
+                    >
+                      {item.productImage ? (
+                        <Image
+                          src={item.productImage}
+                          alt={pName}
+                          fill
+                          className="object-cover group-hover:scale-105 transition-transform"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-xl">🎁</div>
+                      )}
+                    </Link>
+
+                    {/* Details & Link */}
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                        <Link
+                          href={productHref}
+                          target="_blank"
+                          className="text-sm font-bold text-[var(--text-main)] hover:underline inline-flex items-center gap-1.5 group"
+                        >
+                          <span className="line-clamp-1">{pName}</span>
+                          <ExternalLink className="h-3.5 w-3.5 opacity-50 group-hover:opacity-100 shrink-0" />
+                        </Link>
+                        <span className="text-sm font-extrabold text-[var(--text-main)] shrink-0">
+                          {formatPrice(item.totalPrice, 'EGP', locale)}
+                        </span>
+                      </div>
+
+                      {/* Quantity & Unit Price */}
+                      <div className="text-xs text-[var(--text-secondary)] flex flex-wrap gap-x-4 gap-y-0.5">
+                        <span>{isAr ? 'الكمية:' : 'Qty:'} <strong className="text-[var(--text-main)]">{item.quantity}</strong></span>
+                        <span>{isAr ? 'سعر الوحدة:' : 'Unit Price:'} <strong className="text-[var(--text-main)]">{formatPrice(item.unitPrice + item.customizationPrice, 'EGP', locale)}</strong></span>
+                      </div>
+
+                      {/* Selected Variants */}
+                      {(snap?.selectedColor || snap?.selectedSize || snap?.selectedMaterial || snap?.selectedShape) && (
+                        <div className="flex flex-wrap gap-1.5 pt-1 text-[11px]">
+                          {snap.selectedColor && (
+                            <span className="px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-[var(--text-main)] border border-[var(--border-color)]">
+                              {isAr ? 'اللون:' : 'Color:'} {snap.selectedColor}
+                            </span>
+                          )}
+                          {snap.selectedSize && (
+                            <span className="px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-[var(--text-main)] border border-[var(--border-color)]">
+                              {isAr ? 'المقاس:' : 'Size:'} {snap.selectedSize}
+                            </span>
+                          )}
+                          {snap.selectedMaterial && (
+                            <span className="px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-[var(--text-main)] border border-[var(--border-color)]">
+                              {isAr ? 'الخامة:' : 'Material:'} {snap.selectedMaterial}
+                            </span>
+                          )}
+                          {snap.selectedShape && (
+                            <span className="px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-[var(--text-main)] border border-[var(--border-color)]">
+                              {isAr ? 'الشكل:' : 'Shape:'} {snap.selectedShape}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Engraving / Custom Text */}
+                      {(snap?.nameToEngrave || snap?.customerText) && (
+                        <div className="mt-1.5 p-2 rounded-xs bg-neutral-50 dark:bg-neutral-900 border border-[var(--border-color)] text-xs space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[var(--text-secondary)] font-medium">
+                              {isAr ? 'نص الحفر / العبارة المطلوبة:' : 'Engraving / Custom Text:'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(snap.nameToEngrave || snap.customerText || '', `engrave-${item.id}`)}
+                              className="no-print p-0.5 text-[var(--text-secondary)] hover:text-[var(--text-main)]"
+                              title={isAr ? 'نسخ النص' : 'Copy text'}
+                            >
+                              {copiedKey === `engrave-${item.id}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                            </button>
+                          </div>
+                          <p className="font-semibold text-[var(--text-main)] font-mono">
+                            {snap.nameToEngrave || snap.customerText}
+                          </p>
+                          {snap.engravingDate && (
+                            <p className="text-[11px] text-[var(--text-secondary)]">
+                              {isAr ? 'التاريخ:' : 'Date:'} {snap.engravingDate}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Attached Print Photos */}
+                      {snap?.uploadedImages && snap.uploadedImages.length > 0 && (
+                        <div className="mt-2 space-y-1">
+                          <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                            {isAr ? `الصور المرفقة للطباعة (${snap.uploadedImages.length} صور):` : 'Attached Photos for Printing:'}
+                          </span>
+                          <div className="flex flex-wrap gap-2">
+                            {snap.uploadedImages.map((img, idx) => (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => setPreviewImageUrl(img.url)}
+                                className="relative w-12 h-12 rounded-xs border border-[var(--border-color)] overflow-hidden group/img cursor-pointer"
+                                title={isAr ? 'اضغط للتكبير' : 'Click to zoom'}
+                              >
+                                <Image
+                                  src={img.url}
+                                  alt={img.fileName || `Photo ${idx + 1}`}
+                                  fill
+                                  className="object-cover group-hover/img:scale-110 transition-transform"
+                                />
+                                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/img:opacity-100 flex items-center justify-center transition-opacity text-white">
+                                  <Maximize2 className="h-3 w-3" />
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* SECTION 3: TRANSFER PROOF SCREENSHOT (اسكرين التحويل) */}
+          {placedOrder.paymentReceipt?.url && (
+            <div className="p-4 sm:p-5 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-[var(--border-color)]">
+                <span className="text-sm font-bold text-[var(--text-main)] flex items-center gap-2">
+                  <FileCheck className="h-4 w-4 text-emerald-600" />
+                  <span>{isAr ? 'إيصال التحويل البنكي / المحفظة المرفق' : 'Uploaded Transfer Proof'}</span>
+                </span>
+                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-xs border border-emerald-200 dark:border-emerald-800">
+                  {isAr ? 'قيد مراجعة الإدارة' : 'Under Review'}
+                </span>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-center gap-4">
+                <div
+                  onClick={() => setPreviewImageUrl(placedOrder.paymentReceipt!.url)}
+                  className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-sm border border-[var(--border-color)] overflow-hidden bg-neutral-100 dark:bg-neutral-800 shrink-0 cursor-pointer group"
+                >
+                  <Image
+                    src={placedOrder.paymentReceipt.url}
+                    alt={placedOrder.paymentReceipt.fileName || 'Transfer Receipt'}
+                    fill
+                    className="object-cover group-hover:scale-105 transition-transform"
+                  />
+                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
+                    <Maximize2 className="h-5 w-5" />
+                  </div>
+                </div>
+
+                <div className="flex-1 space-y-2 text-center sm:text-start">
+                  <p className="text-xs text-[var(--text-main)] font-semibold">
+                    {placedOrder.paymentReceipt.fileName || (isAr ? 'صورة إيصال التحويل' : 'Receipt Image')}
+                  </p>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    {isAr
+                      ? 'تم تسجيل وحفظ إيصال التحويل بنجاح، ويمكن للإدارة مراجعته مباشرة لتأكيد وإرسال شحنتك.'
+                      : 'The transfer screenshot is securely logged for admin verification.'}
+                  </p>
+                  <div className="no-print flex flex-wrap gap-2 pt-1 justify-center sm:justify-start">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewImageUrl(placedOrder.paymentReceipt!.url)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xs border border-[var(--border-color)] bg-[var(--card-bg)] hover:bg-[var(--bg-secondary)] text-xs font-medium cursor-pointer"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5" />
+                      <span>{isAr ? 'معاينة الإيصال مكبراً' : 'Zoom Preview'}</span>
+                    </button>
+                    <a
+                      href={placedOrder.paymentReceipt.url}
+                      target="_blank"
+                      download
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xs border border-[var(--border-color)] bg-[var(--card-bg)] hover:bg-[var(--bg-secondary)] text-xs font-medium cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>{isAr ? 'تحميل الصورة' : 'Download'}</span>
+                    </a>
+                  </div>
+                </div>
               </div>
             </div>
           )}
-        </div>
 
-        {/* Delivery Estimate */}
-        <div className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] text-start mb-6 text-xs text-[var(--text-secondary)] space-y-1.5">
-          <div className="flex items-center gap-2 text-[var(--text-main)] font-semibold">
-            <Truck className="h-4 w-4" />
-            <span>
-              {isAr ? 'موعد التوصيل المتوقع:' : 'Estimated Delivery:'}{' '}
-              {activeGovernorate.deliveryEstimateDays.min} - {activeGovernorate.deliveryEstimateDays.max}{' '}
-              {isAr ? 'أيام عمل' : 'business days'}
-            </span>
+          {/* SECTION 4: DELIVERY ADDRESS & DETAILS */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Shipping Address */}
+            <div className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-2 text-xs">
+              <div className="flex items-center gap-2 font-bold text-[var(--text-main)] pb-1.5 border-b border-[var(--border-color)]">
+                <MapPin className="h-4 w-4 text-neutral-600 dark:text-neutral-400" />
+                <span>{isAr ? 'عنوان وتفاصيل التوصيل' : 'Shipping Destination'}</span>
+              </div>
+              <p className="font-semibold text-[var(--text-main)]">
+                {placedOrder.shippingAddress.governorateName} - {placedOrder.shippingAddress.cityName}
+                {placedOrder.shippingAddress.districtName ? ` - ${placedOrder.shippingAddress.districtName}` : ''}
+              </p>
+              <p className="text-[var(--text-secondary)]">
+                {placedOrder.shippingAddress.street}
+                {`، عمارة ${placedOrder.shippingAddress.buildingNumber}`}
+                {placedOrder.shippingAddress.floor ? `، الدور ${placedOrder.shippingAddress.floor}` : ''}
+                {placedOrder.shippingAddress.apartmentNumber ? `، شقة ${placedOrder.shippingAddress.apartmentNumber}` : ''}
+              </p>
+              {placedOrder.shippingAddress.landmark && (
+                <p className="text-[var(--text-secondary)]">
+                  {isAr ? 'علامة مميزة:' : 'Landmark:'} {placedOrder.shippingAddress.landmark}
+                </p>
+              )}
+              <div className="pt-2 border-t border-[var(--border-color)] flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-medium">
+                <Truck className="h-3.5 w-3.5" />
+                <span>
+                  {isAr
+                    ? `الموعد المتوقع للتسليم: ${placedOrder.deliveryEstimateDays.min} إلى ${placedOrder.deliveryEstimateDays.max} أيام عمل`
+                    : `Est. Delivery: ${placedOrder.deliveryEstimateDays.min} - ${placedOrder.deliveryEstimateDays.max} business days`}
+                </span>
+              </div>
+            </div>
+
+            {/* Customer & Recipient Info */}
+            <div className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-2 text-xs">
+              <div className="flex items-center gap-2 font-bold text-[var(--text-main)] pb-1.5 border-b border-[var(--border-color)]">
+                <ShieldCheck className="h-4 w-4 text-neutral-600 dark:text-neutral-400" />
+                <span>{isAr ? 'بيانات التواصل والمستلم' : 'Contact & Recipient'}</span>
+              </div>
+              <p>
+                <span className="text-[var(--text-secondary)]">{isAr ? 'اسم العميل:' : 'Customer:'} </span>
+                <strong className="text-[var(--text-main)]">{placedOrder.customerName}</strong>
+              </p>
+              <p>
+                <span className="text-[var(--text-secondary)]">{isAr ? 'رقم الهاتف:' : 'Phone:'} </span>
+                <strong className="text-[var(--text-main)] font-mono">{placedOrder.customerPhone}</strong>
+              </p>
+              {placedOrder.customerWhatsApp && placedOrder.customerWhatsApp !== placedOrder.customerPhone && (
+                <p>
+                  <span className="text-[var(--text-secondary)]">{isAr ? 'واتساب:' : 'WhatsApp:'} </span>
+                  <strong className="text-[var(--text-main)] font-mono">{placedOrder.customerWhatsApp}</strong>
+                </p>
+              )}
+              {placedOrder.customerEmail && (
+                <p>
+                  <span className="text-[var(--text-secondary)]">{isAr ? 'البريد:' : 'Email:'} </span>
+                  <strong className="text-[var(--text-main)]">{placedOrder.customerEmail}</strong>
+                </p>
+              )}
+              {placedOrder.recipientName && (
+                <p className="pt-1 text-emerald-700 dark:text-emerald-400 font-medium">
+                  <span>{isAr ? '🎁 الهدية مهداة إلى:' : 'Recipient:'} </span>
+                  <strong>{placedOrder.recipientName}</strong>
+                </p>
+              )}
+              {placedOrder.giftMessage && (
+                <div className="mt-1 p-2 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-[11px] italic">
+                  &ldquo;{placedOrder.giftMessage}&rdquo;
+                </div>
+              )}
+              {placedOrder.orderNotes && (
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  <strong>{isAr ? 'ملاحظة:' : 'Note:'}</strong> {placedOrder.orderNotes}
+                </p>
+              )}
+            </div>
           </div>
-          <p>
-            {isAr
-              ? `العنوان: ${activeGovernorate.name.ar} - ${activeCity?.name.ar || ''}`
-              : `Destination: ${activeGovernorate.name.en} - ${activeCity?.name.en || ''}`}
-          </p>
+
+          {/* SECTION 5: STORE CONTACT & SUPPORT (أرقام التواصل معنا واتساب واتصال) */}
+          <div className="p-4 sm:p-5 rounded-sm border border-[var(--border-color)] bg-neutral-50 dark:bg-neutral-900/50 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-color)]">
+              <div>
+                <h3 className="text-sm font-bold text-[var(--text-main)]">
+                  {isAr ? 'خدمة العملاء والدعم المباشر' : 'Customer Support & Inquiries'}
+                </h3>
+                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                  {isAr
+                    ? 'فريق جيفورا متاح للرد على أي استفسار وتأكيد الملاحظات أو موعد التسليم'
+                    : 'Feel free to reach out to us directly regarding your order'}
+                </p>
+              </div>
+            </div>
+
+            <div className="no-print grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* WhatsApp Contact */}
+              <a
+                href={storeWhatsAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between p-3 rounded-sm border border-emerald-300 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/30 hover:bg-emerald-50 text-emerald-900 dark:text-emerald-200 transition-all cursor-pointer group"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                    <MessageCircle className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold">{isAr ? 'تواصل عبر واتساب' : 'Chat on WhatsApp'}</p>
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono">
+                      {storeContact.whatsapp}
+                    </p>
+                  </div>
+                </div>
+                <ChevronLeft className="h-4 w-4 rtl:rotate-0 ltr:rotate-180 text-emerald-700 group-hover:-translate-x-1 transition-transform" />
+              </a>
+
+              {/* Direct Phone Call */}
+              {storeContact.contactPhone && (
+                <a
+                  href={storePhoneTel}
+                  className="flex items-center justify-between p-3 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] hover:bg-[var(--bg-secondary)] text-[var(--text-main)] transition-all cursor-pointer group"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 flex items-center justify-center shrink-0">
+                      <Phone className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold">{isAr ? 'اتصال هاتفي مباشر' : 'Direct Call'}</p>
+                      <p className="text-[11px] text-[var(--text-secondary)] font-mono">
+                        {storeContact.contactPhone}
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronLeft className="h-4 w-4 rtl:rotate-0 ltr:rotate-180 text-[var(--text-secondary)] group-hover:-translate-x-1 transition-transform" />
+                </a>
+              )}
+            </div>
+          </div>
         </div>
 
-        {/* Actions */}
-        <div className="flex flex-col sm:flex-row gap-3 justify-center mb-6">
-          <a
-            href={waUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-sm bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors"
-          >
-            <MessageCircle className="h-4 w-4" />
-            <span>{isAr ? 'تواصل معنا لتأكيد الطلب عبر واتساب' : 'Chat with Support on WhatsApp'}</span>
-          </a>
-
+        {/* Bottom Navigation */}
+        <div className="no-print mt-8 flex flex-col sm:flex-row gap-3 justify-center">
           <Link href={`/${locale}`}>
-            <Button variant="outline" size="md">
-              {isAr ? 'العودة للمتجر' : 'Return to Shop'}
+            <Button variant="outline" size="md" className="w-full sm:w-auto">
+              {isAr ? 'العودة للمتجر والتسوق' : 'Continue Shopping'}
+            </Button>
+          </Link>
+          <Link href={`/${locale}/account`}>
+            <Button variant="primary" size="md" className="w-full sm:w-auto">
+              {isAr ? 'عرض طلباتي في الحساب' : 'View My Account Orders'}
             </Button>
           </Link>
         </div>
+
+        {/* Full Image Zoom Modal */}
+        {previewImageUrl && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4"
+            onClick={() => setPreviewImageUrl(null)}
+          >
+            <div
+              className="relative max-w-2xl w-full max-h-[90vh] bg-neutral-900 rounded-sm overflow-hidden p-2 flex flex-col items-center"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="w-full flex items-center justify-between pb-2 px-2 text-white">
+                <span className="text-xs font-semibold">{isAr ? 'معاينة الصورة' : 'Image Preview'}</span>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={previewImageUrl}
+                    target="_blank"
+                    download
+                    className="p-1 rounded-xs hover:bg-white/10 text-white"
+                    title={isAr ? 'تحميل' : 'Download'}
+                  >
+                    <Download className="h-4 w-4" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewImageUrl(null)}
+                    className="p-1 rounded-xs hover:bg-white/10 text-white"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+              <div className="relative w-full h-[70vh]">
+                <Image
+                  src={previewImageUrl}
+                  alt="Preview"
+                  fill
+                  className="object-contain"
+                />
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
