@@ -1,76 +1,50 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase/client';
+import { COLLECTIONS } from '@/lib/firebase/collections';
 import { getMainCategories } from '@/lib/firebase/categories';
 import { CategoryPageClient } from '@/components/store/category/category-page-client';
+import { InfoPageClient, type InfoPageSlug } from '@/components/store/pages/info-page-client';
 import type { Locale } from '@/types';
 
 type Props = { params: Promise<{ locale: string; pageSlug: string }> };
 
-const PAGES_DATA: Record<string, { title: { ar: string; en: string }; content: { ar: string; en: string } }> = {
-  'about-us': {
-    title: { ar: 'عن جيفورا', en: 'About Givora' },
-    content: {
-      ar: 'جيفورا هو براند مصري راقي للهدايا والتجارب الرقمية المميزة. بنجمع بين أناقة بوكسات الهدايا المنسقة، والهدايا المودرن اللي بتتصمم بالاسم والصور مخصوص، وتجارب الذكريات الرقمية اللي تفضل عايشة.',
-      en: 'Givora is an upscale Egyptian gifting brand and digital experiences platform, combining physical gift boxes, trending personalized gifts, and unforgettable digital memories across Egypt.',
-    },
-  },
-  'contact-us': {
-    title: { ar: 'كلمنا', en: 'Contact Us' },
-    content: {
-      ar: 'يسعدنا جداً تواصلكم معانا في أي وقت. فريق خدمة عملاء جيفورا جاهز يساعدكم في اختيار الهدية وتجهيز المفاجأة عبر الواتساب على 01026027582 أو الإيميل: care@givora.com',
-      en: 'We are delighted to assist you anytime. The Givora concierge team is ready to help you curate your gifts and surprises via WhatsApp (+20 102 602 7582) or email: care@givora.com',
-    },
-  },
-  'faq': {
-    title: { ar: 'الأسئلة الشائعة', en: 'Frequently Asked Questions' },
-    content: {
-      ar: 'إزاي أطلب؟ وهل ينفع أخفي السعر عن المستلم؟ أكيد، تقدّر تفعّل خيار إخفاء السعر وتكتب رسالة إهداء شيك على كارت هدايا أنيق في صفحة تأكيد الأوردر.',
-      en: 'How do I order? Can I hide prices from the recipient? Absolutely! Simply enable the "Hide Price" toggle at checkout and add your personalized gift message.',
-    },
-  },
-  'privacy-policy': {
-    title: { ar: 'سياسة الخصوصية', en: 'Privacy Policy' },
-    content: {
-      ar: 'نحن في جيفورا نلتزم بحماية خصوصية بياناتكم الشخصية ومعلومات مستلمي الهدايا بأعلى معايير الأمان والتشفير.',
-      en: 'At Givora, we are committed to safeguarding your personal data and gift recipient information with the highest security and encryption standards.',
-    },
-  },
-  'terms-and-conditions': {
-    title: { ar: 'الشروط والأحكام', en: 'Terms & Conditions' },
-    content: {
-      ar: 'تخضع جميع الطلبات والخدمات المقدمة عبر منصة جيفورا للشروط والأنظمة المعمول بها للتجارة الإلكترونية في مصر.',
-      en: 'All orders and services provided through Givora are subject to standard Egyptian e-commerce laws and regulations.',
-    },
-  },
-  'shipping-policy': {
-    title: { ar: 'سياسة الشحن والتوصيل', en: 'Shipping Policy' },
-    content: {
-      ar: 'نوفر خدمة التوصيل السريع لجميع محافظات جمهورية مصر العربية (القاهرة والجيزة والإسكندرية وجميع محافظات الدلتا والصعيد والقناة). شحن مجاني للطلبات بقيمة 1000 ج.م وأكتر في القاهرة والجيزة. التوصيل الرقمي فوري في ثواني.',
-      en: 'We offer express delivery across all Egyptian governorates (Cairo, Giza, Alexandria, Delta, Canal, and Upper Egypt). Enjoy free shipping on orders of 1000 EGP or more in Cairo & Giza. Digital gifts are delivered instantaneously.',
-    },
-  },
-  'returns-policy': {
-    title: { ar: 'سياسة الإرجاع والاستبدال', en: 'Returns Policy' },
-    content: {
-      ar: 'نظراً لطبيعة المنتجات المخصصة والهدايا المصممة خصيصاً بالاسم أو الصور، فإن الإرجاع متاح فقط في حالة وجود عيب مصنعي أو تلف في الشحنة.',
-      en: 'Due to the personalized nature of our custom-crafted gifts, returns are accepted exclusively in cases of manufacturing defects or transit damage.',
-    },
-  },
+function normalizePageSlug(slug: string): InfoPageSlug | null {
+  const s = slug.toLowerCase().trim();
+  if (['about', 'about-us', 'about-givora'].includes(s)) return 'about-us';
+  if (['privacy', 'privacy-policy', 'data-protection'].includes(s)) return 'privacy-policy';
+  if (['shipping', 'shipping-policy', 'shipping-and-delivery', 'delivery', 'delivery-policy'].includes(s)) return 'shipping-policy';
+  if (['returns', 'returns-policy', 'refund-policy', 'refunds', 'return-policy', 'exchange-policy'].includes(s)) return 'returns-policy';
+  if (['terms', 'terms-and-conditions', 'terms-of-service', 'tos'].includes(s)) return 'terms-and-conditions';
+  if (['faq', 'faqs', 'frequently-asked-questions'].includes(s)) return 'faq';
+  if (['contact', 'contact-us'].includes(s)) return 'contact-us';
+  return null;
+}
+
+const STATIC_TITLES: Record<InfoPageSlug, { ar: string; en: string }> = {
+  'about-us': { ar: 'عن جيفورا وقصة البراند', en: 'About Givora' },
+  'privacy-policy': { ar: 'سياسة الخصوصية وأمان البيانات', en: 'Privacy Policy' },
+  'shipping-policy': { ar: 'سياسة الشحن والتوصيل في مصر', en: 'Shipping Policy' },
+  'returns-policy': { ar: 'سياسة الاسترجاع والاستبدال والضمان', en: 'Returns & Guarantee' },
+  'terms-and-conditions': { ar: 'الشروط والأحكام العامة', en: 'Terms & Conditions' },
+  'faq': { ar: 'الأسئلة الشائعة والأجوبة', en: 'Frequently Asked Questions' },
+  'contact-us': { ar: 'تواصل معنا وخدمة العملاء', en: 'Contact Us' },
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, pageSlug } = await params;
   const loc = (locale === 'en' ? 'en' : 'ar') as Locale;
 
-  // 1. Static Informational Page
-  const staticPage = PAGES_DATA[pageSlug];
-  if (staticPage) {
+  // 1. Static Informational Page (with aliases support)
+  const normalizedKey = normalizePageSlug(pageSlug);
+  if (normalizedKey && STATIC_TITLES[normalizedKey]) {
     return {
-      title: `${staticPage.title[loc]} | Givora`,
+      title: `${STATIC_TITLES[normalizedKey][loc]} | Givora`,
     };
   }
 
-  // 2. Dynamic Category Search
+  // 2. Dynamic Main Category Search
   const mainCategories = await getMainCategories();
   const matchedMain = mainCategories.find(
     (c) => c.slug === pageSlug || c.id === pageSlug
@@ -106,22 +80,58 @@ export default async function DynamicSlugPage({ params }: Props) {
   const { locale, pageSlug } = await params;
   const loc = (locale === 'en' ? 'en' : 'ar') as Locale;
 
-  // 1. Static informational pages (about-us, privacy-policy, etc.)
-  const page = PAGES_DATA[pageSlug];
-  if (page) {
-    return (
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-16">
-        <div className="text-center mb-10">
-          <h1 className="text-2xl sm:text-3xl font-bold text-neutral-950 dark:text-white mb-3">
-            {page.title[loc]}
-          </h1>
-          <div className="h-0.5 w-12 bg-neutral-900 dark:bg-neutral-100 mx-auto" />
-        </div>
+  // 1. Static informational pages (about-us, privacy-policy, shipping, returns, terms, faq, contact)
+  const normalizedKey = normalizePageSlug(pageSlug);
+  if (normalizedKey) {
+    let customContentAr = '';
+    let customContentEn = '';
+    let storeSettings = {
+      whatsapp: '01026027582',
+      contactPhone: '01026027582',
+      contactEmail: 'care@givora.com',
+      facebookUrl: '',
+      instagramUrl: '',
+      tiktokUrl: '',
+      siteNameAr: 'جيفورا',
+      siteNameEn: 'Givora',
+    };
 
-        <div className="bg-white dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800 rounded-sm p-6 sm:p-10 shadow-xs leading-relaxed text-neutral-800 dark:text-neutral-200 text-sm sm:text-base">
-          <p>{page.content[loc]}</p>
-        </div>
-      </div>
+    try {
+      // Check if admin customized page content in Firestore
+      const pageSnap = await getDoc(doc(db, 'website_pages', normalizedKey));
+      if (pageSnap.exists()) {
+        const pageData = pageSnap.data();
+        customContentAr = pageData.contentAr || '';
+        customContentEn = pageData.contentEn || '';
+      }
+
+      // Load store settings for phone, WhatsApp & social media
+      const settingsSnap = await getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'));
+      if (settingsSnap.exists()) {
+        const sData = settingsSnap.data();
+        storeSettings = {
+          whatsapp: sData.whatsapp || '01026027582',
+          contactPhone: sData.contactPhone || sData.whatsapp || '01026027582',
+          contactEmail: sData.contactEmail || 'care@givora.com',
+          facebookUrl: sData.facebookUrl || '',
+          instagramUrl: sData.instagramUrl || '',
+          tiktokUrl: sData.tiktokUrl || '',
+          siteNameAr: sData.siteNameAr || 'جيفورا',
+          siteNameEn: sData.siteNameEn || 'Givora',
+        };
+      }
+    } catch (err) {
+      console.warn('Error fetching Firestore data for info page:', err);
+    }
+
+    return (
+      <InfoPageClient
+        pageKey={normalizedKey}
+        locale={loc}
+        customContentAr={customContentAr}
+        customContentEn={customContentEn}
+        storeSettings={storeSettings}
+      />
     );
   }
 

@@ -16,6 +16,9 @@ interface GlobalSettingsData {
   contactEmail: string;
   contactPhone: string;
   whatsapp: string;
+  facebookUrl?: string;
+  instagramUrl?: string;
+  tiktokUrl?: string;
   currency: string;
   currencySymbolAr: string;
   maintenanceMode: boolean;
@@ -36,6 +39,9 @@ export default function AdminSettingsPage() {
   const [contactEmail, setContactEmail] = useState(cached?.contactEmail || 'care@givora.com');
   const [contactPhone, setContactPhone] = useState(cached?.contactPhone || '');
   const [whatsapp, setWhatsapp] = useState(cached?.whatsapp || '');
+  const [facebookUrl, setFacebookUrl] = useState(cached?.facebookUrl || '');
+  const [instagramUrl, setInstagramUrl] = useState(cached?.instagramUrl || '');
+  const [tiktokUrl, setTiktokUrl] = useState(cached?.tiktokUrl || '');
   const [currency, setCurrency] = useState(cached?.currency || 'EGP');
   const [currencySymbolAr, setCurrencySymbolAr] = useState(cached?.currencySymbolAr || 'ج.م');
   const [maintenanceMode, setMaintenanceMode] = useState(cached?.maintenanceMode ?? false);
@@ -65,6 +71,9 @@ export default function AdminSettingsPage() {
           const cEmail = data.contactEmail || 'care@givora.com';
           const cPhone = data.contactPhone || '';
           const wApp = data.whatsapp || '';
+          const fbUrl = data.facebookUrl || '';
+          const igUrl = data.instagramUrl || '';
+          const ttUrl = data.tiktokUrl || '';
           const curr = data.currency || 'EGP';
           const currSym = data.currencySymbolAr || 'ج.م';
           const maint = data.maintenanceMode !== undefined ? data.maintenanceMode : false;
@@ -77,6 +86,9 @@ export default function AdminSettingsPage() {
           setContactEmail(cEmail);
           setContactPhone(cPhone);
           setWhatsapp(wApp);
+          setFacebookUrl(fbUrl);
+          setInstagramUrl(igUrl);
+          setTiktokUrl(ttUrl);
           setCurrency(curr);
           setCurrencySymbolAr(currSym);
           setMaintenanceMode(maint);
@@ -90,6 +102,9 @@ export default function AdminSettingsPage() {
             contactEmail: cEmail,
             contactPhone: cPhone,
             whatsapp: wApp,
+            facebookUrl: fbUrl,
+            instagramUrl: igUrl,
+            tiktokUrl: ttUrl,
             currency: curr,
             currencySymbolAr: currSym,
             maintenanceMode: maint,
@@ -211,6 +226,9 @@ export default function AdminSettingsPage() {
         contactEmail,
         contactPhone,
         whatsapp,
+        facebookUrl,
+        instagramUrl,
+        tiktokUrl,
         currency,
         currencySymbolAr,
         maintenanceMode,
@@ -501,6 +519,52 @@ export default function AdminSettingsPage() {
               value={whatsapp}
               onChange={(e) => setWhatsapp(e.target.value)}
               dir="ltr"
+            />
+          </div>
+        </div>
+
+        {/* Social Media Links */}
+        <div className="bg-white dark:bg-[#1A1A1A] p-6 rounded-sm border border-neutral-200 dark:border-neutral-800 space-y-4">
+          <div className="border-b border-neutral-100 dark:border-neutral-800 pb-3 flex items-center justify-between">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-900 dark:text-white">
+              {isAr ? 'روابط منصات التواصل الاجتماعي (السوشيال ميديا)' : 'Social Media Links'}
+            </h2>
+            <span className="text-[11px] text-neutral-500">
+              {isAr ? 'تظهر تلقائياً في فوتر الموقع تحت قسم تواصل معنا' : 'Displayed in store footer under Contact'}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input
+              label={isAr ? 'رابط صفحة فيسبوك (Facebook URL)' : 'Facebook URL'}
+              placeholder="https://facebook.com/yourbrand"
+              value={facebookUrl}
+              onChange={(e) => setFacebookUrl(e.target.value)}
+              dir="ltr"
+              hint={isAr ? 'مثال: https://facebook.com/givora.eg' : 'Your Facebook page URL'}
+            />
+            <Input
+              label={isAr ? 'رابط حساب انستجرام (Instagram URL)' : 'Instagram URL'}
+              placeholder="https://instagram.com/yourbrand"
+              value={instagramUrl}
+              onChange={(e) => setInstagramUrl(e.target.value)}
+              dir="ltr"
+              hint={isAr ? 'مثال: https://instagram.com/givora.eg' : 'Your Instagram profile URL'}
+            />
+            <Input
+              label={isAr ? 'رابط حساب تيك توك (TikTok URL)' : 'TikTok URL'}
+              placeholder="https://tiktok.com/@yourbrand"
+              value={tiktokUrl}
+              onChange={(e) => setTiktokUrl(e.target.value)}
+              dir="ltr"
+              hint={isAr ? 'مثال: https://tiktok.com/@givora.eg' : 'Your TikTok profile URL'}
+            />
+            <Input
+              label={isAr ? 'رابط أو رقم واتساب إضافي (WhatsApp Link)' : 'WhatsApp Direct Link'}
+              placeholder="https://wa.me/2010XXXXXXXX"
+              value={whatsapp}
+              onChange={(e) => setWhatsapp(e.target.value)}
+              dir="ltr"
+              hint={isAr ? 'يتم تحويله تلقائياً لفتح محادثة واتساب مع المتجر' : 'Direct link to chat with your support on WhatsApp'}
             />
           </div>
         </div>
