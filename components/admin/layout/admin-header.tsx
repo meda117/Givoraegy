@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { Bell, Globe, ExternalLink, ChevronDown, LogOut, ShieldCheck } from 'lucide-react';
+import { Bell, Globe, ExternalLink, ChevronDown, LogOut, ShieldCheck, Menu } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import { adminAuth } from '@/lib/firebase/client';
 import { ThemeSwitcher } from '@/components/shared/theme-switcher';
@@ -64,8 +64,17 @@ export function AdminHeader({ locale }: { locale: Locale }) {
   const initial = displayEmail.charAt(0).toUpperCase();
 
   return (
-    <header className="h-14 bg-[var(--card-bg)] border-b border-[var(--border-color)] flex items-center justify-between px-6 gap-4 sticky top-0 z-30">
+    <header className="h-14 bg-[var(--card-bg)] border-b border-[var(--border-color)] flex items-center justify-between px-4 sm:px-6 gap-4 sticky top-0 z-30">
       <div className="flex items-center gap-3">
+        {/* Mobile hamburger — fires custom event picked up by AdminSidebar */}
+        <button
+          className="lg:hidden p-2 text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)] rounded-md transition-colors border border-[var(--border-color)]"
+          aria-label="فتح القائمة"
+          onClick={() => window.dispatchEvent(new CustomEvent('toggle-admin-sidebar'))}
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+
         <span className="text-xs font-medium text-[var(--text-secondary)] hidden sm:inline-block">
           {isAr ? 'لوحة تحكم متجر جيفورا' : 'Givora Administration'}
         </span>

@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -190,6 +190,18 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
   const [expanded, setExpanded] = useState<string[]>(['products']);
   const [isOpen, setIsOpen] = useState(false);
 
+  // Listen for the hamburger button in AdminHeader to open this drawer on mobile
+  useEffect(() => {
+    const handler = () => setIsOpen(prev => !prev);
+    window.addEventListener('toggle-admin-sidebar', handler);
+    return () => window.removeEventListener('toggle-admin-sidebar', handler);
+  }, []);
+
+  // Close sidebar when navigating on mobile
+  useEffect(() => {
+    setIsOpen(false);
+  }, [pathname]);
+
   const toggle = (id: string) => {
     setExpanded(prev =>
       prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
@@ -201,7 +213,7 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
     return pathname === full || (href !== '/admin' && pathname.startsWith(full));
   };
 
-  const SidebarContent = () => (
+  const SidebarContent = ({ onClose }: { onClose?: () => void }) => (
     <div className="flex flex-col h-full bg-[var(--card-bg)] text-[var(--text-main)]">
       {/* Brand Header */}
       <div className="p-6 border-b border-[var(--border-color)] flex items-center justify-between">
@@ -318,14 +330,14 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
       {isOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
           <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setIsOpen(false)} />
-          <aside className="relative flex flex-col w-72 bg-[var(--card-bg)] h-full overflow-auto z-10">
+          <aside className="relative flex flex-col w-72 bg-[var(--card-bg)] h-full overflow-auto z-10 shadow-2xl">
             <button
               onClick={() => setIsOpen(false)}
-              className="absolute top-4 end-4 p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-main)]"
+              className="absolute top-4 end-4 p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)] rounded-md transition-colors"
             >
               <X className="h-5 w-5" />
             </button>
-            <SidebarContent />
+            <SidebarContent onClose={() => setIsOpen(false)} />
           </aside>
         </div>
       )}

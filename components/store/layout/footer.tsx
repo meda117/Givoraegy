@@ -3,10 +3,20 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Phone, Mail, MapPin, ShieldCheck, Truck, Sparkles } from 'lucide-react';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, collection, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { useTranslations } from 'next-intl';
+
+// Warm Egyptian colloquial defaults — used when Firestore hasn't loaded yet
+const PAGE_DEFAULTS: Record<string, { ar: string; en: string }> = {
+  'about-us':            { ar: 'احنا مين؟ قصة جيفورا',      en: 'About Givora' },
+  'privacy-policy':      { ar: 'خصوصيتك وأمان بياناتك',      en: 'Privacy Policy' },
+  'shipping-policy':     { ar: 'الشحن والتوصيل',              en: 'Shipping & Delivery' },
+  'returns-policy':      { ar: 'الاستبدال والضمان',           en: 'Returns & Guarantee' },
+  'terms-and-conditions':{ ar: 'الشروط والأحكام',             en: 'Terms & Conditions' },
+  'faq':                 { ar: 'أسئلة كتير بتتسأل',           en: 'FAQ' },
+};
 
 export function StoreFooter() {
   const t = useTranslations();
@@ -23,9 +33,13 @@ export function StoreFooter() {
     tiktokUrl: '',
   });
 
+  // Dynamic page names from /admin/pages
+  const [pageNames, setPageNames] = useState<Record<string, { ar: string; en: string }>>(PAGE_DEFAULTS);
+
   useEffect(() => {
-    async function loadSocialLinks() {
+    async function loadFooterData() {
       try {
+        // Load social settings
         const snap = await getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'));
         if (snap.exists()) {
           const data = snap.data();
@@ -41,9 +55,35 @@ export function StoreFooter() {
       } catch (err) {
         console.warn('Could not load footer social settings:', err);
       }
+
+      try {
+        // Load dynamic page names saved by admin in /admin/pages
+        const pagesSnap = await getDocs(collection(db, COLLECTIONS.WEBSITE_PAGES));
+        if (!pagesSnap.empty) {
+          const loaded: Record<string, { ar: string; en: string }> = {};
+          pagesSnap.forEach((d) => {
+            const data = d.data();
+            if (data.nameAr || data.nameEn) {
+              loaded[d.id] = {
+                ar: data.nameAr || PAGE_DEFAULTS[d.id]?.ar || d.id,
+                en: data.nameEn || PAGE_DEFAULTS[d.id]?.en || d.id,
+              };
+            }
+          });
+          setPageNames((prev) => ({ ...prev, ...loaded }));
+        }
+      } catch (err) {
+        console.warn('Could not load footer page names:', err);
+      }
     }
-    loadSocialLinks();
+    loadFooterData();
   }, []);
+
+  // Helper: get the display name for a page by its slug
+  const pageName = (slug: string) =>
+    isAr
+      ? (pageNames[slug]?.ar ?? PAGE_DEFAULTS[slug]?.ar ?? slug)
+      : (pageNames[slug]?.en ?? PAGE_DEFAULTS[slug]?.en ?? slug);
 
   // Format WhatsApp Link
   const rawWa = socialSettings.whatsapp.trim();
@@ -226,7 +266,7 @@ export function StoreFooter() {
             </ul>
           </div>
 
-          {/* Col 3: Legal & Customer Service Policies */}
+          {/* Col 3: Legal & Customer Service Policies — names come from /admin/pages */}
           <div>
             <h4 className="text-xs font-bold text-white mb-4 tracking-wider uppercase flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-neutral-600" />
@@ -235,32 +275,32 @@ export function StoreFooter() {
             <ul className="space-y-3 text-xs">
               <li>
                 <Link href={`/${locale}/about-us`} className="hover:text-white transition-colors block">
-                  {isAr ? 'عن جيفورا وقصة البراند' : 'About Givora'}
+                  {pageName('about-us')}
                 </Link>
               </li>
               <li>
                 <Link href={`/${locale}/privacy-policy`} className="hover:text-white transition-colors block">
-                  {isAr ? 'سياسة الخصوصية وأمان البيانات' : 'Privacy Policy'}
+                  {pageName('privacy-policy')}
                 </Link>
               </li>
               <li>
                 <Link href={`/${locale}/shipping-policy`} className="hover:text-white transition-colors block">
-                  {isAr ? 'سياسة الشحن والتوصيل في مصر' : 'Shipping & Delivery'}
+                  {pageName('shipping-policy')}
                 </Link>
               </li>
               <li>
                 <Link href={`/${locale}/returns-policy`} className="hover:text-white transition-colors block">
-                  {isAr ? 'سياسة الاسترجاع والاستبدال' : 'Returns & Refund Policy'}
+                  {pageName('returns-policy')}
                 </Link>
               </li>
               <li>
                 <Link href={`/${locale}/terms-and-conditions`} className="hover:text-white transition-colors block">
-                  {isAr ? 'الشروط والأحكام العامة' : 'Terms & Conditions'}
+                  {pageName('terms-and-conditions')}
                 </Link>
               </li>
               <li>
                 <Link href={`/${locale}/faq`} className="hover:text-white transition-colors block">
-                  {isAr ? 'الأسئلة الشائعة والأجوبة' : 'Frequently Asked Questions'}
+                  {pageName('faq')}
                 </Link>
               </li>
             </ul>
