@@ -1,7 +1,8 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
-import { Settings, Save, Check, ShieldAlert, RefreshCw, Upload, Trash2, Sun, Moon } from 'lucide-react';
+import Link from 'next/link';
+import { Settings, Save, Check, ShieldAlert, RefreshCw, Upload, Trash2, Sun, Moon, Truck, ExternalLink } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
@@ -23,6 +24,8 @@ interface GlobalSettingsData {
   currencySymbolAr: string;
   maintenanceMode: boolean;
   allowGuestCheckout: boolean;
+  freeShippingEnabled?: boolean;
+  freeShippingThreshold?: number;
   logoLightUrl: string;
   logoDarkUrl: string;
 }
@@ -46,6 +49,8 @@ export default function AdminSettingsPage() {
   const [currencySymbolAr, setCurrencySymbolAr] = useState(cached?.currencySymbolAr || 'ج.م');
   const [maintenanceMode, setMaintenanceMode] = useState(cached?.maintenanceMode ?? false);
   const [allowGuestCheckout, setAllowGuestCheckout] = useState(cached?.allowGuestCheckout ?? true);
+  const [freeShippingEnabled, setFreeShippingEnabled] = useState(cached?.freeShippingEnabled ?? false);
+  const [freeShippingThreshold, setFreeShippingThreshold] = useState(String(cached?.freeShippingThreshold || 1000));
 
   // Logo States
   const [logoLightUrl, setLogoLightUrl] = useState(cached?.logoLightUrl || '');
@@ -78,6 +83,8 @@ export default function AdminSettingsPage() {
           const currSym = data.currencySymbolAr || 'ج.م';
           const maint = data.maintenanceMode !== undefined ? data.maintenanceMode : false;
           const guest = data.allowGuestCheckout !== undefined ? data.allowGuestCheckout : true;
+          const freeShip = data.freeShippingEnabled !== undefined ? Boolean(data.freeShippingEnabled) : false;
+          const freeThresh = data.freeShippingThreshold !== undefined ? String(data.freeShippingThreshold) : '1000';
           const lLight = data.logoLightUrl || '';
           const lDark = data.logoDarkUrl || '';
 
@@ -93,6 +100,8 @@ export default function AdminSettingsPage() {
           setCurrencySymbolAr(currSym);
           setMaintenanceMode(maint);
           setAllowGuestCheckout(guest);
+          setFreeShippingEnabled(freeShip);
+          setFreeShippingThreshold(freeThresh);
           setLogoLightUrl(lLight);
           setLogoDarkUrl(lDark);
 
@@ -109,6 +118,8 @@ export default function AdminSettingsPage() {
             currencySymbolAr: currSym,
             maintenanceMode: maint,
             allowGuestCheckout: guest,
+            freeShippingEnabled: freeShip,
+            freeShippingThreshold: parseFloat(freeThresh) || 1000,
             logoLightUrl: lLight,
             logoDarkUrl: lDark,
           };
@@ -233,12 +244,25 @@ export default function AdminSettingsPage() {
         currencySymbolAr,
         maintenanceMode,
         allowGuestCheckout,
+        freeShippingEnabled,
+        freeShippingThreshold: parseFloat(freeShippingThreshold) || 1000,
         logoLightUrl,
         logoDarkUrl,
         updatedAt: new Date().toISOString(),
       };
 
       await setDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'), payload, { merge: true });
+
+      // Sync to shipping settings document
+      await setDoc(
+        doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'shipping'),
+        {
+          freeShippingEnabled,
+          globalThreshold: parseFloat(freeShippingThreshold) || 1000,
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
 
       setSiteNameEn(finalNameEn);
       setCachedData(CACHE_KEY, payload);
@@ -520,6 +544,70 @@ export default function AdminSettingsPage() {
               onChange={(e) => setWhatsapp(e.target.value)}
               dir="ltr"
             />
+          </div>
+        </div>
+
+        {/* Free Shipping Promotion Control */}
+        <div className="bg-white dark:bg-[#1A1A1A] p-6 rounded-sm border border-neutral-200 dark:border-neutral-800 space-y-4">
+          <div className="border-b border-neutral-100 dark:border-neutral-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Truck className="h-4 w-4 text-emerald-600" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-900 dark:text-white">
+                {isAr ? 'عرض الشحن المجاني (عرض ترويجي)' : 'Free Shipping Promotion'}
+              </h2>
+            </div>
+            <Link
+              href={`/${locale}/admin/shipping`}
+              className="text-xs text-neutral-500 hover:text-black dark:hover:text-white flex items-center gap-1 font-medium transition-colors"
+            >
+              <span>{isAr ? 'إدارة تفاصيل وأسعار الـ 27 محافظة' : 'Configure 27 Governorates'}</span>
+              <ExternalLink className="h-3 w-3" />
+            </Link>
+          </div>
+
+          <div className="space-y-4">
+            <label className="flex items-start sm:items-center gap-3 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={freeShippingEnabled}
+                onChange={(e) => setFreeShippingEnabled(e.target.checked)}
+                className="accent-black dark:accent-white h-4 w-4 rounded-xs mt-0.5 sm:mt-0"
+              />
+              <div>
+                <p className="text-xs font-bold text-neutral-900 dark:text-white flex items-center gap-2">
+                  <span>{isAr ? 'تفعيل عرض الشحن المجاني التلقائي' : 'Enable Automatic Free Shipping'}</span>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                      freeShippingEnabled
+                        ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
+                        : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border-neutral-300 dark:border-neutral-700'
+                    }`}
+                  >
+                    {freeShippingEnabled ? (isAr ? 'مفعل' : 'Enabled') : (isAr ? 'معطل' : 'Disabled')}
+                  </span>
+                </p>
+                <p className="text-[11px] text-neutral-500 mt-0.5">
+                  {freeShippingEnabled
+                    ? (isAr
+                        ? `عند تفعيله، يحصل العميل على شحن مجاني 0 ج.م تلقائياً عند وصول قيمة المنتجات في السلة إلى ${freeShippingThreshold} ج.م فأكثر.`
+                        : `Customers receive automatic free shipping when orders reach ${freeShippingThreshold} EGP or more.`)
+                    : (isAr
+                        ? 'عند تعطيله، يتم احتساب رسوم الشحن المقررة لكل محافظة على جميع الطلبات دون استثناء.'
+                        : 'When disabled, standard shipping fees apply to all orders.')}
+                </p>
+              </div>
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-neutral-100 dark:border-neutral-800">
+              <Input
+                label={isAr ? 'الحد الأدنى لقيمة الطلب للشحن المجاني (ج.م)' : 'Free Shipping Order Threshold (EGP)'}
+                type="number"
+                value={freeShippingThreshold}
+                onChange={(e) => setFreeShippingThreshold(e.target.value)}
+                placeholder="1000"
+                hint={isAr ? 'القيمة التي إذا وصل إليها العميل في السلة يحصل على شحن مجاني' : 'Cart subtotal required for free delivery'}
+              />
+            </div>
           </div>
         </div>
 

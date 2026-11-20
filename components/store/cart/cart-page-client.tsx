@@ -8,6 +8,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { EmptyState } from '@/components/ui/empty-state';
 import { formatPrice } from '@/lib/utils';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase/client';
+import { COLLECTIONS } from '@/lib/firebase/collections';
 import { useCartStore } from '@/lib/store/cart';
 import type { Locale, CartItem } from '@/types';
 
@@ -36,16 +39,42 @@ export function CartPageClient({ locale }: CartPageClientProps) {
   const [couponError, setCouponError] = useState('');
   const [couponSuccess, setCouponSuccess] = useState('');
 
+  const [shippingConfig, setShippingConfig] = useState<{
+    freeShippingEnabled: boolean;
+    freeShippingThreshold: number;
+  }>({
+    freeShippingEnabled: false,
+    freeShippingThreshold: 1000,
+  });
+
   useEffect(() => {
     setMounted(true);
+
+    async function loadShippingSettings() {
+      try {
+        const snap = await getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'shipping'));
+        if (snap.exists()) {
+          const data = snap.data();
+          setShippingConfig({
+            freeShippingEnabled: data.freeShippingEnabled === true,
+            freeShippingThreshold:
+              typeof data.globalThreshold === 'number'
+                ? data.globalThreshold
+                : parseFloat(data.globalThreshold) || 1000,
+          });
+        }
+      } catch (err) {
+        console.warn('Failed to load shipping config in cart:', err);
+      }
+    }
+    loadShippingSettings();
   }, []);
 
   const subtotal = items.reduce(
     (acc, item) => acc + ((item.unitPrice || 0) + (item.customizationPrice || 0)) * item.quantity,
     0
   );
-  const freeShippingThreshold = 1000;
-  const isFreeShipping = subtotal >= freeShippingThreshold;
+  const isFreeShipping = shippingConfig.freeShippingEnabled && subtotal >= shippingConfig.freeShippingThreshold;
   const shipping = isFreeShipping ? 0 : 50;
   const discount = discountAmount || 0;
   const total = Math.max(0, subtotal + shipping - discount);
@@ -106,32 +135,34 @@ export function CartPageClient({ locale }: CartPageClientProps) {
         </p>
       </div>
 
-      {/* Free Shipping Dynamic Progress Bar */}
-      <div className="mb-8 p-4 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] shadow-xs">
-        <div className="flex items-center justify-between gap-2 text-xs sm:text-sm font-medium mb-2.5">
-          <div className="flex items-center gap-2">
-            <Truck className="h-4 w-4 text-[var(--text-main)] flex-shrink-0" />
-            <span>
-              {isFreeShipping
-                ? (isAr ? 'طلبك مؤهل للشحن المجاني لكافة محافظات مصر' : 'You unlocked Free Shipping across Egypt')
-                : (isAr
-                    ? `أضف بقيمة ${formatPrice(freeShippingThreshold - subtotal, 'EGP', locale)} إضافية للحصول على شحن مجاني لكافة محافظات مصر!`
-                    : `Add ${formatPrice(freeShippingThreshold - subtotal, 'EGP', locale)} more to get Free Shipping across Egypt!`)}
+      {/* Free Shipping Dynamic Progress Bar (only shown when promo is enabled) */}
+      {shippingConfig.freeShippingEnabled && (
+        <div className="mb-8 p-4 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] shadow-xs">
+          <div className="flex items-center justify-between gap-2 text-xs sm:text-sm font-medium mb-2.5">
+            <div className="flex items-center gap-2">
+              <Truck className="h-4 w-4 text-[var(--text-main)] flex-shrink-0" />
+              <span>
+                {isFreeShipping
+                  ? (isAr ? 'طلبك مؤهل للشحن المجاني لكافة محافظات مصر' : 'You unlocked Free Shipping across Egypt')
+                  : (isAr
+                      ? `أضف بقيمة ${formatPrice(shippingConfig.freeShippingThreshold - subtotal, 'EGP', locale)} إضافية للحصول على شحن مجاني لكافة محافظات مصر!`
+                      : `Add ${formatPrice(shippingConfig.freeShippingThreshold - subtotal, 'EGP', locale)} more to get Free Shipping across Egypt!`)}
+              </span>
+            </div>
+            <span className="font-bold text-xs font-mono text-[var(--text-secondary)] flex-shrink-0">
+              {Math.min(100, Math.round((subtotal / shippingConfig.freeShippingThreshold) * 100))}%
             </span>
           </div>
-          <span className="font-bold text-xs font-mono text-[var(--text-secondary)] flex-shrink-0">
-            {Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100))}%
-          </span>
+          <div className="w-full h-2 rounded-full bg-[var(--bg-secondary)] overflow-hidden">
+            <div
+              className={`h-full transition-all duration-500 rounded-full ${
+                isFreeShipping ? 'bg-emerald-500' : 'bg-neutral-900 dark:bg-white'
+              }`}
+              style={{ width: `${Math.min(100, (subtotal / shippingConfig.freeShippingThreshold) * 100)}%` }}
+            />
+          </div>
         </div>
-        <div className="w-full h-2 rounded-full bg-[var(--bg-secondary)] overflow-hidden">
-          <div
-            className={`h-full transition-all duration-500 rounded-full ${
-              isFreeShipping ? 'bg-emerald-500' : 'bg-neutral-900 dark:bg-white'
-            }`}
-            style={{ width: `${Math.min(100, (subtotal / freeShippingThreshold) * 100)}%` }}
-          />
-        </div>
-      </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Cart Items List */}
@@ -419,11 +450,16 @@ export function CartPageClient({ locale }: CartPageClientProps) {
               </div>
             </div>
 
-            {!isFreeShipping && (
+            {shippingConfig.freeShippingEnabled && !isFreeShipping && (
               <div className="p-3 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-sm text-xs text-center text-[var(--text-secondary)]">
                 {isAr
-                  ? `أضف بقيمة ${formatPrice(freeShippingThreshold - subtotal, 'EGP', locale)} إضافية واحصل على شحن مجاني لأي مكان في مصر`
-                  : `Add ${formatPrice(freeShippingThreshold - subtotal, 'EGP', locale)} more to get free shipping across Egypt`}
+                  ? `أضف بقيمة ${formatPrice(shippingConfig.freeShippingThreshold - subtotal, 'EGP', locale)} إضافية واحصل على شحن مجاني لأي مكان في مصر`
+                  : `Add ${formatPrice(shippingConfig.freeShippingThreshold - subtotal, 'EGP', locale)} more to get free shipping across Egypt`}
+              </div>
+            )}
+            {shippingConfig.freeShippingEnabled && isFreeShipping && (
+              <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 rounded-sm text-xs text-center font-medium">
+                {isAr ? 'تهانينا! طلبيتك مؤهلة للشحن المجاني بالكامل' : 'Congratulations! Your order qualifies for free shipping'}
               </div>
             )}
           </div>

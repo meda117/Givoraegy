@@ -115,10 +115,10 @@ export function StoreFooter() {
               </div>
               <div>
                 <p className="text-xs font-bold text-white tracking-wide">
-                  {isAr ? 'حرفية وتخصيص بالاسم' : 'Crafted & Personalized'}
+                  {isAr ? 'هدايا فاخرة وبوكسات استثنائية' : 'Curated Luxury Gifts'}
                 </p>
                 <p className="text-[11px] text-neutral-500">
-                  {isAr ? 'حفر ليزر بدقة ميكرونية وطباعة فوتوغرافية لا تتلاشى' : 'Precision laser engraving & archival print'}
+                  {isAr ? 'تشكيلة واسعة من الهدايا الجاهزة والمخصصة المنسقة بأعلى معايير الرقي' : 'Diverse collection of ready and bespoke gifts'}
                 </p>
               </div>
             </div>

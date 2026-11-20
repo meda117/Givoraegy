@@ -42,10 +42,11 @@ const CACHE_KEY = 'admin_shipping_config';
 export default function AdminShippingPage() {
   const isAr = true;
   const locale: Locale = 'ar';
-  const cached = getCachedData<{ list: EditableGovernorateShipping[]; threshold: string }>(CACHE_KEY);
+  const cached = getCachedData<{ list: EditableGovernorateShipping[]; threshold: string; enabled?: boolean }>(CACHE_KEY);
   const [shippingList, setShippingList] = useState<EditableGovernorateShipping[]>(cached?.list || DEFAULT_SHIPPING);
   const [search, setSearch] = useState('');
   const [globalThreshold, setGlobalThreshold] = useState(cached?.threshold || '1000');
+  const [freeShippingEnabled, setFreeShippingEnabled] = useState(cached?.enabled ?? false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editFee, setEditFee] = useState<number>(50);
   const [editMinDays, setEditMinDays] = useState<number>(1);
@@ -64,6 +65,12 @@ export default function AdminShippingPage() {
           const data = snap.data();
           let finalThreshold = globalThreshold;
           let finalList = shippingList;
+          let finalEnabled = freeShippingEnabled;
+
+          if (data.freeShippingEnabled !== undefined) {
+            finalEnabled = Boolean(data.freeShippingEnabled);
+            setFreeShippingEnabled(finalEnabled);
+          }
           if (data.globalThreshold) {
             finalThreshold = String(data.globalThreshold);
             setGlobalThreshold(finalThreshold);
@@ -72,7 +79,7 @@ export default function AdminShippingPage() {
             finalList = data.governorates;
             setShippingList(finalList);
           }
-          setCachedData(CACHE_KEY, { list: finalList, threshold: finalThreshold });
+          setCachedData(CACHE_KEY, { list: finalList, threshold: finalThreshold, enabled: finalEnabled });
         }
       } catch (err) {
         console.error('Failed to load shipping settings from Firestore:', err);
@@ -83,19 +90,37 @@ export default function AdminShippingPage() {
     fetchShipping(!!cached);
   }, []);
 
-  const persistToFirestore = async (updatedList: EditableGovernorateShipping[], threshold: string) => {
+  const persistToFirestore = async (
+    updatedList: EditableGovernorateShipping[],
+    threshold: string,
+    enabled: boolean = freeShippingEnabled
+  ) => {
     setIsSaving(true);
+    const parsedThreshold = parseFloat(threshold) || 1000;
     try {
       await setDoc(
         doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'shipping'),
         {
-          globalThreshold: parseFloat(threshold) || 1000,
+          freeShippingEnabled: enabled,
+          globalThreshold: parsedThreshold,
           governorates: updatedList,
           updatedAt: new Date().toISOString(),
         },
         { merge: true }
       );
-      setCachedData(CACHE_KEY, { list: updatedList, threshold });
+
+      // Sync to global settings document as well
+      await setDoc(
+        doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'),
+        {
+          freeShippingEnabled: enabled,
+          freeShippingThreshold: parsedThreshold,
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+
+      setCachedData(CACHE_KEY, { list: updatedList, threshold, enabled });
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2500);
     } catch (err) {
@@ -138,11 +163,17 @@ export default function AdminShippingPage() {
     await persistToFirestore(nextList, globalThreshold);
   };
 
+  const handleToggleFreeShipping = async () => {
+    const nextEnabled = !freeShippingEnabled;
+    setFreeShippingEnabled(nextEnabled);
+    await persistToFirestore(shippingList, globalThreshold, nextEnabled);
+  };
+
   const applyGlobalThreshold = async () => {
     const thresholdNum = parseFloat(globalThreshold) || 1000;
     const nextList = shippingList.map((item) => ({ ...item, freeThreshold: thresholdNum }));
     setShippingList(nextList);
-    await persistToFirestore(nextList, globalThreshold);
+    await persistToFirestore(nextList, globalThreshold, freeShippingEnabled);
   };
 
   return (
@@ -155,8 +186,8 @@ export default function AdminShippingPage() {
           </h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             {isAr
-              ? 'تعديل أسعار الشحن ومدة التوصيل وحد الشحن المجاني وحفظها فورياً في قاعدة البيانات'
-              : 'Configure shipping fees, delivery timelines, and free shipping thresholds stored in live database'}
+              ? 'التحكم في تفعيل أو تعطيل عرض الشحن المجاني، تحديد الحد الأدنى لقيمة الطلب، وتعديل أسعار الشحن للمحافظات'
+              : 'Control free shipping promo toggle, set custom order threshold, and configure governorate rates'}
           </p>
         </div>
         {saveSuccess && (
@@ -167,37 +198,77 @@ export default function AdminShippingPage() {
         )}
       </div>
 
-      {/* Global Free Shipping Setting Card */}
-      <div className="bg-white dark:bg-[#1A1A1A] p-5 border border-neutral-200 dark:border-neutral-800 rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-sm bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700">
-            <Truck className="h-5 w-5 text-neutral-900 dark:text-white" />
+      {/* Global Free Shipping Control Card */}
+      <div className="bg-white dark:bg-[#1A1A1A] p-6 border border-neutral-200 dark:border-neutral-800 rounded-sm shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3.5">
+            <div className={`p-3 rounded-sm border shrink-0 ${freeShippingEnabled ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400' : 'bg-neutral-100 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700 text-neutral-500'}`}>
+              <Truck className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2.5">
+                <h3 className="text-sm font-bold text-neutral-900 dark:text-white">
+                  {isAr ? 'عرض الشحن المجاني للعملاء' : 'Free Shipping Promotion'}
+                </h3>
+                <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${freeShippingEnabled ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border-neutral-300 dark:border-neutral-700'}`}>
+                  {freeShippingEnabled ? (isAr ? 'مفعل حالياً' : 'Enabled') : (isAr ? 'معطل حالياً' : 'Disabled')}
+                </span>
+              </div>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+                {freeShippingEnabled
+                  ? (isAr
+                      ? `أي طلب يصل إلى ${globalThreshold} ج.م فأكثر يحصل العميل تلقائياً على شحن مجاني 0 ج.م في السلة وصفحة الدفع.`
+                      : `Orders reaching ${globalThreshold} EGP or more get automatic free shipping.`)
+                  : (isAr
+                      ? 'العرض معطل الآن: يتم احتساب رسوم الشحن المقررة لكل محافظة على جميع الطلبات دون استثناء.'
+                      : 'Promo disabled: Standard shipping fee is charged for all orders.')}
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 className="text-sm font-bold text-neutral-900 dark:text-white">
-              {isAr ? 'حد الشحن المجاني العام في مصر' : 'Global Free Shipping Threshold in Egypt'}
-            </h3>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              {isAr
-                ? 'أي طلب يتجاوز هذا المبلغ يحصل العميل على توصيل مجاني تلقائياً'
-                : 'Any order exceeding this value gets automatic free shipping'}
-            </p>
-          </div>
+
+          {/* Toggle Switch Button */}
+          <button
+            type="button"
+            onClick={handleToggleFreeShipping}
+            disabled={isSaving}
+            className={`px-4 py-2 text-xs font-bold rounded-sm transition-all border shrink-0 flex items-center gap-2 ${
+              freeShippingEnabled
+                ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-xs'
+                : 'bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 border-neutral-300 dark:border-neutral-700'
+            }`}
+          >
+            <span className={`w-2 h-2 rounded-full ${freeShippingEnabled ? 'bg-white animate-pulse' : 'bg-neutral-400'}`} />
+            <span>
+              {freeShippingEnabled
+                ? (isAr ? 'العرض مفعل (اضغط للتعطيل)' : 'Active (Click to Disable)')
+                : (isAr ? 'تفعيل عرض الشحن المجاني' : 'Enable Free Shipping')}
+            </span>
+          </button>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="w-32">
-            <Input
-              type="number"
-              value={globalThreshold}
-              onChange={(e) => setGlobalThreshold(e.target.value)}
-              placeholder="1000"
-            />
+        {/* Threshold Configuration row */}
+        <div className="pt-4 border-t border-neutral-100 dark:border-neutral-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-neutral-600 dark:text-neutral-400">
+            <span className="font-semibold text-neutral-900 dark:text-white">
+              {isAr ? 'تحديد الحد الأدنى لقيمة الطلب (ج.م):' : 'Minimum order threshold (EGP):'}
+            </span>{' '}
+            {isAr ? 'يمكنك تغيير المبلغ بحرية في أي وقت وتطبيقه على الفور' : 'You can adjust and save this amount anytime'}
           </div>
-          <span className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">ج.م</span>
-          <Button onClick={applyGlobalThreshold} size="sm" isLoading={isSaving}>
-            {isAr ? 'تطبيق على كل المحافظات' : 'Apply to All'}
-          </Button>
+
+          <div className="flex items-center gap-2">
+            <div className="w-32">
+              <Input
+                type="number"
+                value={globalThreshold}
+                onChange={(e) => setGlobalThreshold(e.target.value)}
+                placeholder="1000"
+              />
+            </div>
+            <span className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">ج.م</span>
+            <Button onClick={applyGlobalThreshold} size="sm" isLoading={isSaving}>
+              {isAr ? 'حفظ وتطبيق الحد الأدنى' : 'Save & Apply'}
+            </Button>
+          </div>
         </div>
       </div>
 

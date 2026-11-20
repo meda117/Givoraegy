@@ -36,9 +36,22 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, pageSlug } = await params;
   const loc = (locale === 'en' ? 'en' : 'ar') as Locale;
 
-  // 1. Static Informational Page (with aliases support)
+  // 1. Static Informational Page (with aliases and CMS custom titles support)
   const normalizedKey = normalizePageSlug(pageSlug);
   if (normalizedKey && STATIC_TITLES[normalizedKey]) {
+    try {
+      const pageSnap = await getDoc(doc(db, COLLECTIONS.WEBSITE_PAGES, normalizedKey));
+      if (pageSnap.exists()) {
+        const pData = pageSnap.data();
+        const customTitle = loc === 'ar' ? (pData.nameAr || STATIC_TITLES[normalizedKey].ar) : (pData.nameEn || pData.nameAr || STATIC_TITLES[normalizedKey].en);
+        const customDesc = loc === 'ar' ? pData.subtitleAr : (pData.subtitleEn || pData.subtitleAr);
+        return {
+          title: `${customTitle} | Givora`,
+          description: customDesc || undefined,
+        };
+      }
+    } catch (_) {}
+
     return {
       title: `${STATIC_TITLES[normalizedKey][loc]} | Givora`,
     };
@@ -83,8 +96,18 @@ export default async function DynamicSlugPage({ params }: Props) {
   // 1. Static informational pages (about-us, privacy-policy, shipping, returns, terms, faq, contact)
   const normalizedKey = normalizePageSlug(pageSlug);
   if (normalizedKey) {
+    let customTitleAr = '';
+    let customTitleEn = '';
+    let customSubtitleAr = '';
+    let customSubtitleEn = '';
     let customContentAr = '';
     let customContentEn = '';
+
+    let shippingSettings = {
+      freeShippingEnabled: false,
+      freeShippingThreshold: 1000,
+    };
+
     let storeSettings = {
       whatsapp: '01026027582',
       contactPhone: '01026027582',
@@ -97,15 +120,32 @@ export default async function DynamicSlugPage({ params }: Props) {
     };
 
     try {
-      // Check if admin customized page content in Firestore
-      const pageSnap = await getDoc(doc(db, 'website_pages', normalizedKey));
+      // 1. Check if admin customized page in Firestore website_pages
+      const pageSnap = await getDoc(doc(db, COLLECTIONS.WEBSITE_PAGES, normalizedKey));
       if (pageSnap.exists()) {
         const pageData = pageSnap.data();
+        customTitleAr = pageData.nameAr || '';
+        customTitleEn = pageData.nameEn || '';
+        customSubtitleAr = pageData.subtitleAr || '';
+        customSubtitleEn = pageData.subtitleEn || '';
         customContentAr = pageData.contentAr || '';
         customContentEn = pageData.contentEn || '';
       }
 
-      // Load store settings for phone, WhatsApp & social media
+      // 2. Load dynamic free shipping configuration
+      const shippingSnap = await getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'shipping'));
+      if (shippingSnap.exists()) {
+        const shipData = shippingSnap.data();
+        shippingSettings = {
+          freeShippingEnabled: shipData.freeShippingEnabled === true,
+          freeShippingThreshold:
+            typeof shipData.globalThreshold === 'number'
+              ? shipData.globalThreshold
+              : parseFloat(shipData.globalThreshold) || 1000,
+        };
+      }
+
+      // 3. Load store settings for phone, WhatsApp & social media
       const settingsSnap = await getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'));
       if (settingsSnap.exists()) {
         const sData = settingsSnap.data();
@@ -128,8 +168,13 @@ export default async function DynamicSlugPage({ params }: Props) {
       <InfoPageClient
         pageKey={normalizedKey}
         locale={loc}
+        customTitleAr={customTitleAr}
+        customTitleEn={customTitleEn}
+        customSubtitleAr={customSubtitleAr}
+        customSubtitleEn={customSubtitleEn}
         customContentAr={customContentAr}
         customContentEn={customContentEn}
+        shippingSettings={shippingSettings}
         storeSettings={storeSettings}
       />
     );
@@ -179,6 +224,6 @@ export default async function DynamicSlugPage({ params }: Props) {
     }
   }
 
-  // 5. If not found in any static page, main category, or subcategory:
+  // 5. If completely unmapped, 404
   notFound();
 }

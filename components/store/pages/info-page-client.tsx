@@ -20,6 +20,9 @@ import {
   MapPin,
   Heart,
   Gift,
+  Package,
+  Layers,
+  Sparkle,
 } from 'lucide-react';
 import { formatPrice } from '@/lib/utils';
 import type { Locale } from '@/types';
@@ -36,8 +39,16 @@ export type InfoPageSlug =
 interface InfoPageClientProps {
   pageKey: InfoPageSlug;
   locale: Locale;
+  customTitleAr?: string;
+  customTitleEn?: string;
+  customSubtitleAr?: string;
+  customSubtitleEn?: string;
   customContentAr?: string;
   customContentEn?: string;
+  shippingSettings?: {
+    freeShippingEnabled: boolean;
+    freeShippingThreshold: number;
+  };
   storeSettings: {
     whatsapp: string;
     contactPhone: string;
@@ -53,13 +64,18 @@ interface InfoPageClientProps {
 export function InfoPageClient({
   pageKey,
   locale,
+  customTitleAr,
+  customTitleEn,
+  customSubtitleAr,
+  customSubtitleEn,
   customContentAr,
   customContentEn,
+  shippingSettings = { freeShippingEnabled: false, freeShippingThreshold: 1000 },
   storeSettings,
 }: InfoPageClientProps) {
   const isAr = locale === 'ar';
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
-  const [faqCategory, setFaqCategory] = useState<'all' | 'custom' | 'shipping' | 'payment' | 'guarantee'>('all');
+  const [faqCategory, setFaqCategory] = useState<'all' | 'boxes' | 'shipping' | 'payment' | 'guarantee'>('all');
   const [faqSearch, setFaqSearch] = useState('');
 
   // Clean WhatsApp phone
@@ -120,39 +136,39 @@ export function InfoPageClient({
     },
   ];
 
-  // FAQ Items Database
+  // Comprehensive FAQ Database covering all store product categories and services
   const FAQ_ITEMS = [
     {
-      cat: 'custom',
+      cat: 'boxes',
       q: {
-        ar: 'كيف أطلب هدية مخصصة بالاسم أو بالحفر بالليزر؟',
-        en: 'How do I order a personalized or laser-engraved gift?',
+        ar: 'ما هي أنواع وتشكيلات الهدايا المتاحة في جيفورا؟',
+        en: 'What types and collections of gifts are available at Givora?',
       },
       a: {
-        ar: 'بكل بساطة، عند اختيار أي منتج يدعم التخصيص أو الحفر، ستظهر لك خانات مخصصة لكتابة الاسم المطلوب أو العبارة التذكارية واختيار الخط والتاريخ. نقوم بمراجعة الحروف بدقة بالغة وحفرها بالليزر بدقة ميكرونية فائقة لضمان أعلى درجات الإتقان.',
-        en: 'Simply select any customizable product, enter the desired name or message in the dedicated field, and choose your preferred date or font. We meticulously review spelling and laser-engrave with sub-millimeter precision.',
+        ar: 'نقدم في جيفورا تشكيلة شاملة ومتنوعة تلبي كافة الأذواق والمناسبات: بوكسات هدايا متكاملة ومنسقة، هدايا جاهزة للشحن الفوري، إكسسوارات عصرية وتريندي، عطور وساعات، بالإضافة إلى إمكانية التخصيص الراقي ونقش الأسماء والعبارات الخاصة وتجارب الهدايا الرقمية.',
+        en: 'At Givora, we offer an expansive luxury selection: curated multi-item gift boxes, ready-to-ship gifts, trending accessories, elegant watches, perfumes, along with bespoke personalization options and digital memory experiences.',
       },
     },
     {
-      cat: 'custom',
+      cat: 'boxes',
       q: {
-        ar: 'هل الصور المرفوعة للطباعة على الهدايا تكون في سرية تامة؟',
-        en: 'Are uploaded photos for printing kept confidential and secure?',
+        ar: 'هل جميع المنتجات جاهزة للشحن الفوري أم تحتاج وقتاً للتجهيز؟',
+        en: 'Are all products ready for immediate shipping or do they require preparation?',
       },
       a: {
-        ar: 'نعم، سرية صور عملائنا مقدسة لدينا بنسبة 100%. نستخدم خوادم سحابية مشفرة بتشفير كامل (256-bit SSL). لا يطّلع على صوركم إلا الفني المختص بتجهيز الطلب، ويتم حذف كافة الصور التذكارية والشخصية تلقائياً من خوادم التشغيل بعد تأكيد تسليم الهدية ورضاكم التام عنها، ولا تُنشر في أي وسيلة إعلانية نهائياً.',
-        en: 'Yes, client privacy is 100% sacred. Uploaded images are stored on secure encrypted servers accessible exclusively by the production specialist, and are automatically permanently wiped following verified delivery.',
+        ar: 'نوفر مجموعات واسعة من الهدايا والبوكسات والإكسسوارات الجاهزة في المخزون والتي يتم شحنها فوراً خلال 24 ساعة من تأكيد الطلب. أما المنتجات التي تتطلب تخصيصاً خاصاً بالاسم أو تنسيقاً مخصصاً، فيتم تجهيزها بعناية فائقة خلال 24 إلى 48 ساعة فقط.',
+        en: 'We maintain a wide collection of ready-to-ship gifts and accessories that dispatch immediately within 24 hours. Custom curated gifts with personalization are handcrafted within 24-48 business hours.',
       },
     },
     {
-      cat: 'shipping',
+      cat: 'boxes',
       q: {
         ar: 'هل يمكن إرسال الهدية مباشرة للمستلم بدون معرفة السعر؟',
         en: 'Can I send the gift directly to the recipient without showing prices?',
       },
       a: {
-        ar: 'بالتأكيد! نوفر خيار "إخفاء السعر عن المستلم" عند إتمام الطلب. في هذه الحالة، نقوم بتغليف هديتك بأسلوب فاخر وإرفاق كارت الإهداء الأنيق مع رسالتك الخاصة، دون وضع أي فواتير سعرية أو بيانات مالية داخل الطرد، ونقوم بالتواصل مع المستلم بكل لباقة لتسليمه المفاجأة.',
-        en: 'Absolutely! Enable the "Hide Price" toggle at checkout. We will luxury-wrap your gift, include your heartfelt card, and exclude all financial details from the parcel.',
+        ar: 'بالتأكيد! نوفر خيار "إخفاء السعر عن المستلم" عند إتمام الطلب. نقوم بتغليف هديتك بأسلوب ملكي فاخر وإرفاق كارت الإهداء الأنيق مع رسالتك الخاصة، دون وضع أي فواتير سعرية أو إشعارات مالية داخل الطرد، ويتواصل المندوب بلباقة مع المستلم لتسليمه المفاجأة.',
+        en: 'Absolutely! Enable the "Hide Price" toggle at checkout. We package your gift in luxury presentation, include your handwritten-style gift card, and exclude all financial documentation from the parcel.',
       },
     },
     {
@@ -162,8 +178,16 @@ export function InfoPageClient({
         en: 'How long does delivery take? Do you cover all Egyptian governorates?',
       },
       a: {
-        ar: 'نحن نغطي جميع محافظات مصر الـ 27 بلا استثناء. يستغرق تجهيز وحفر الهدايا المخصصة من 24 إلى 48 ساعة كحد أقصى، والتوصيل من 1 إلى 2 يوم عمل للقاهرة والجيزة والإسكندرية، ومن 2 إلى 4 أيام عمل لباقي المحافظات. كما أن الشحن مجاني تماماً لأي طلب بقيمة 1000 ج.م فأكثر.',
-        en: 'We deliver to all 27 governorates in Egypt. Custom crafting takes 24-48 hours, followed by express transit of 1-2 days in Cairo & Alexandria, and 2-4 days for other regions. Free shipping is granted for orders over 1000 EGP.',
+        ar: `نغطي جميع محافظات مصر الـ 27 بلا استثناء. يستغرق التوصيل من 1 إلى 2 يوم عمل للقاهرة والجيزة والإسكندرية، ومن 2 إلى 4 أيام عمل لباقي المحافظات. ${
+          shippingSettings.freeShippingEnabled
+            ? `كما أن الشحن مجاني تماماً لأي طلب بقيمة ${formatPrice(shippingSettings.freeShippingThreshold, 'EGP', locale)} فأكثر.`
+            : 'ونوفر أسعار شحن مخفضة ومحددة بدقة لكل محافظة.'
+        }`,
+        en: `We deliver to all 27 governorates in Egypt. Delivery takes 1-2 business days for Cairo, Giza, and Alexandria, and 2-4 business days for other governorates. ${
+          shippingSettings.freeShippingEnabled
+            ? `Free shipping is automatically applied to orders over ${formatPrice(shippingSettings.freeShippingThreshold, 'EGP', locale)}.`
+            : 'We offer fixed, competitive shipping rates for all destinations.'
+        }`,
       },
     },
     {
@@ -173,30 +197,19 @@ export function InfoPageClient({
         en: 'What payment methods are supported? Why is an advance shipping fee required for COD?',
       },
       a: {
-        ar: 'ندعم الدفع عبر تطبيق انستاباي (InstaPay)، وجميع المحافظ الإلكترونية لكافة شبكات المحمول المصرية (Vodafone Cash، Orange Money، Etisalat Cash، WE Pay)، بالإضافة إلى الدفع عند الاستلام. في حالة الدفع عند الاستلام، نظراً لأن الهدايا تُصنع وتُحفر خصيصاً بالاسم ولا يمكن إعادة بيعها، نطلب فقط سداد رسوم الشحن كعربون تأكيد جدية، ويتم خصمه بالكامل من المبلغ المتبقي للمندوب عند الاستلام.',
-        en: 'We accept InstaPay, mobile wallets (Vodafone, Orange, Etisalat, WE), and Cash on Delivery. For COD, since personalized items are custom engraved and non-resellable, we require prepayment of the shipping fee, which is deducted in full from the courier delivery total.',
+        ar: 'ندعم الدفع عند الاستلام، والتحويل الفوري عبر تطبيق إنستاباي (InstaPay)، وجميع المحافظ الإلكترونية المصرية (Vodafone Cash، Orange Money، Etisalat Cash، WE Pay). في حالة الدفع عند الاستلام، يُطلب سداد رسوم الشحن مسبقاً لجدية تأكيد الحجز، ويتم خصم هذا المبلغ بالكامل من الإجمالي المتبقي للمندوب عند الاستلام.',
+        en: 'We accept Cash on Delivery, InstaPay instant transfers, and all Egyptian mobile wallets. For Cash on Delivery, prepayment of the shipping fee is required to confirm reservation seriousness, which is deducted in full from the balance due upon delivery.',
       },
     },
     {
       cat: 'guarantee',
       q: {
-        ar: 'ماذا لو حدث خطأ في الحفر أو تلف في الهدية أثناء الشحن؟',
-        en: 'What happens if there is an engraving error or shipping damage?',
+        ar: 'ما هو ضمان جيفورا للجودة وسياسة الاسترجاع والاستبدال؟',
+        en: 'What is the Givora Quality Guarantee and Returns Policy?',
       },
       a: {
-        ar: 'مع "ضمان جيفورا الذهبي للجودة"، حقك محفوظ بالكامل وبلا أي نقاش! إذا وُجد أي عيب مصنعي، أو خطأ في الاسم المحفور، أو كسر أثناء النقل، نقوم بتجهيز وشحن بديل جديد فوراً على نفقة المتجر بالكامل دون أن تدفع جنيهاً واحداً إضافياً، أو نقوم برد أموالك كاملة خلال 24 ساعة عبر انستاباي.',
-        en: 'Under our Golden Quality Guarantee, you are fully protected. If there is a manufacturing defect, engraving error, or transit damage, we immediately craft and dispatch a brand new replacement free of charge, or issue a 100% refund within 24 hours.',
-      },
-    },
-    {
-      cat: 'custom',
-      q: {
-        ar: 'هل يمكنني تصميم بوكس هدية مخصص بمحتويات من اختياري؟',
-        en: 'Can I design a custom gift box with items of my choice?',
-      },
-      a: {
-        ar: 'نعم بالتأكيد! يمكنك اختيار تشكيلة من المنتجات المتاحة في المتجر وإضافتها للسلة، وكتابة ملاحظة خاصة بتنسيقها معاً داخل بوكس هدية فاخر. كما يمكنك التواصل المباشر مع فريق التنسيق عبر واتساب لنجهز لك البوكس بالثيم والألوان والمحتويات التي تختارها خطوة بخطوة.',
-        en: 'Yes! Select your items, add special packaging instructions at checkout, or contact our concierge via WhatsApp to tailor the exact box color, contents, and ribbons.',
+        ar: 'حقك محفوظ بالكامل مع جيفورا: المنتجات الجاهزة تخضع لحق الاسترجاع والاستبدال خلال 14 يوماً وفق قانون حماية المستهلك المصري بشرط بقائها بحالتها الأصلية غير المستخدمة. أما المنتجات المجهزة خصيصاً، ففي حال وجود أي عيب مصنعي أو خطأ تنفيذي أو تلف أثناء الشحن، نقوم باستبدالها فوراً ومجاناً 100% مع تحمل مصاريف الشحن بالكامل أو رد أموالكم خلال 24 ساعة.',
+        en: 'Your rights are protected: Standard ready gifts are eligible for return/exchange within 14 days under consumer protection law. For custom items, any manufacturing flaw, execution error, or transit damage is resolved with an immediate 100% free replacement or refund within 24 hours.',
       },
     },
   ];
@@ -207,10 +220,11 @@ export function InfoPageClient({
       const matchCat = faqCategory === 'all' || item.cat === faqCategory;
       const qText = item.q[locale].toLowerCase();
       const aText = item.a[locale].toLowerCase();
-      const matchSearch = !faqSearch.trim() || qText.includes(faqSearch.toLowerCase()) || aText.includes(faqSearch.toLowerCase());
+      const matchSearch =
+        !faqSearch.trim() || qText.includes(faqSearch.toLowerCase()) || aText.includes(faqSearch.toLowerCase());
       return matchCat && matchSearch;
     });
-  }, [faqCategory, faqSearch, locale]);
+  }, [faqCategory, faqSearch, locale, shippingSettings]);
 
   // Page Header Titles & Descriptions
   const pageMeta: Record<
@@ -220,8 +234,8 @@ export function InfoPageClient({
     'about-us': {
       title: { ar: 'عن جيفورا وقصة البراند', en: 'About Givora & Our Story' },
       subtitle: {
-        ar: 'مش مجرد متجر هدايا.. دي دار صياغة المشاعر واللحظات الاستثنائية في مصر',
-        en: 'More than a gift shop — an Egyptian house of sentiment, craft, and timeless moments.',
+        ar: 'دار الهدايا الفاخرة وتنسيق المشاعر واللحظات الاستثنائية في مصر',
+        en: 'The Egyptian house of luxury gifting, curated sentiments, and memorable moments',
       },
       icon: Sparkles,
       badge: { ar: 'قصة البراند', en: 'Brand Story' },
@@ -229,8 +243,8 @@ export function InfoPageClient({
     'privacy-policy': {
       title: { ar: 'سياسة الخصوصية وأمان البيانات', en: 'Privacy & Data Protection Policy' },
       subtitle: {
-        ar: 'نلتزم التزاماً صارماً بأعلى معايير السرية وحماية بياناتك وصورك التذكارية',
-        en: 'Committed to the highest standards of data confidentiality and personal keepsake privacy.',
+        ar: 'التزام تام بأعلى معايير السرية التامة وحماية بياناتك وصورك التذكارية',
+        en: 'Committed to complete confidentiality and data protection',
       },
       icon: Lock,
       badge: { ar: 'سرية وأمان 100%', en: '100% Confidential' },
@@ -238,8 +252,8 @@ export function InfoPageClient({
     'shipping-policy': {
       title: { ar: 'سياسة الشحن والتوصيل في مصر', en: 'Shipping & Delivery in Egypt' },
       subtitle: {
-        ar: 'توصيل فاخر وسريع يغطي جميع محافظات جمهورية مصر العربية الـ 27',
-        en: 'Express delivery covering all 27 Egyptian governorates with utmost care.',
+        ar: 'توصيل موثوق وسريع يغطي جميع محافظات جمهورية مصر العربية الـ 27',
+        en: 'Reliable express delivery covering all 27 Egyptian governorates',
       },
       icon: Truck,
       badge: { ar: 'تغطية شاملة', en: 'Nationwide Delivery' },
@@ -247,8 +261,8 @@ export function InfoPageClient({
     'returns-policy': {
       title: { ar: 'سياسة الاسترجاع والاستبدال والضمان', en: 'Returns, Refunds & Golden Guarantee' },
       subtitle: {
-        ar: 'ضمان جيفورا الذهبي: حقك مضمون 100% مع استبدال فوري مجاني لأي عيب',
-        en: 'Givora Golden Guarantee: 100% peace of mind with instant replacement for any flaw.',
+        ar: 'ضمان جيفورا الذهبي: حقك مضمون 100% ورضاك هو غايتنا الأولى',
+        en: 'Givora Golden Guarantee: 100% peace of mind with instant replacement for any flaw',
       },
       icon: RotateCcw,
       badge: { ar: 'الضمان الذهبي', en: 'Golden Guarantee' },
@@ -257,16 +271,16 @@ export function InfoPageClient({
       title: { ar: 'الشروط والأحكام العامة', en: 'General Terms & Conditions' },
       subtitle: {
         ar: 'المعايير والبنود المنظمة لتجربة تسوق راقية وعادلة تضمن حقوق العميل والمتجر',
-        en: 'Clear and transparent terms ensuring fair, transparent, and luxury e-commerce.',
+        en: 'Clear and transparent terms ensuring fair, transparent, and luxury e-commerce',
       },
       icon: FileText,
       badge: { ar: 'معايير التعامل', en: 'Terms of Service' },
     },
     'faq': {
-      title: { ar: 'الأسئلة الأكثر شيوعاً', en: 'Frequently Asked Questions' },
+      title: { ar: 'الأسئلة الشائعة والأجوبة', en: 'Frequently Asked Questions' },
       subtitle: {
-        ar: 'إجابات واضحة ومفصلة عن كل ما يخص التخصيص، الشحن، الدفع، والضمان',
-        en: 'Comprehensive answers to all questions regarding ordering, engraving, delivery, and warranty.',
+        ar: 'إجابات وافية وشاملة عن كل ما يخص الهدايا، البوكسات، الشحن، الدفع، والضمان',
+        en: 'Comprehensive answers to all questions regarding ordering, products, delivery, and warranty',
       },
       icon: HelpCircle,
       badge: { ar: 'دليل العملاء', en: 'Customer Guide' },
@@ -274,8 +288,8 @@ export function InfoPageClient({
     'contact-us': {
       title: { ar: 'تواصل معنا وخدمة العملاء', en: 'Contact Concierge & Customer Care' },
       subtitle: {
-        ar: 'فريق جيفورا متاح يومياً لتجهيز مفاجآتكم الخاصة ومتابعة خط سير هداياكم',
-        en: 'Our dedicated team is available daily to curate surprises and assist your gifting inquiries.',
+        ar: 'فريق كونسيرج جيفورا متاح يومياً لمساعدتك في اختيار وتجهيز هديتك المثالية',
+        en: 'Our dedicated team is available daily to assist your gifting inquiries',
       },
       icon: Phone,
       badge: { ar: 'دعم مباشر', en: 'Direct Concierge' },
@@ -284,6 +298,13 @@ export function InfoPageClient({
 
   const meta = pageMeta[pageKey];
   const IconComponent = meta.icon;
+
+  // Resolve dynamic titles and subtitles configured in CMS
+  const activeTitle =
+    (isAr ? customTitleAr : customTitleEn) || customTitleAr || meta.title[locale];
+  const activeSubtitle =
+    (isAr ? customSubtitleAr : customSubtitleEn) || customSubtitleAr || meta.subtitle[locale];
+  const activeContent = isAr ? customContentAr : (customContentEn || customContentAr);
 
   return (
     <div className="min-h-screen bg-[var(--bg-main)] text-[var(--text-main)] py-12 px-4 sm:px-6 lg:px-8">
@@ -295,7 +316,7 @@ export function InfoPageClient({
             {isAr ? 'الرئيسية' : 'Home'}
           </Link>
           <span>/</span>
-          <span className="font-semibold text-[var(--text-main)]">{meta.title[locale]}</span>
+          <span className="font-semibold text-[var(--text-main)]">{activeTitle}</span>
         </nav>
 
         {/* Hero Banner Header */}
@@ -313,11 +334,11 @@ export function InfoPageClient({
               className="text-2xl sm:text-4xl font-extrabold tracking-tight text-[var(--text-main)]"
               style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
             >
-              {meta.title[locale]}
+              {activeTitle}
             </h1>
 
             <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
-              {meta.subtitle[locale]}
+              {activeSubtitle}
             </p>
 
             <div className="pt-2 text-[11px] text-[var(--text-secondary)] flex items-center gap-2">
@@ -327,15 +348,16 @@ export function InfoPageClient({
           </div>
         </div>
 
-        {/* Custom Content Banner if added by admin in website_pages */}
-        {(customContentAr || customContentEn) && (
-          <div className="p-5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-xs sm:text-sm text-[var(--text-main)] leading-relaxed space-y-2">
-            <span className="text-xs font-bold text-neutral-500 block uppercase tracking-wider">
-              {isAr ? 'تنويه وتحديث من إدارة جيفورا:' : 'Official Admin Notice:'}
-            </span>
-            <p className="whitespace-pre-line">
-              {isAr ? customContentAr : customContentEn || customContentAr}
-            </p>
+        {/* Custom Content Section if configured by Admin in CMS */}
+        {activeContent && (
+          <div className="p-6 sm:p-8 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] shadow-xs space-y-4">
+            <div className="flex items-center gap-2 text-xs font-bold text-neutral-800 dark:text-neutral-200 uppercase tracking-wider pb-3 border-b border-[var(--border-color)]">
+              <Sparkle className="h-4 w-4 text-amber-500" />
+              <span>{isAr ? 'بيان ومحتوى الصفحة الرسمي' : 'Official Page Content'}</span>
+            </div>
+            <div className="text-xs sm:text-sm text-[var(--text-main)] leading-relaxed whitespace-pre-line space-y-2">
+              {activeContent}
+            </div>
           </div>
         )}
 
@@ -343,20 +365,20 @@ export function InfoPageClient({
         {pageKey === 'about-us' && (
           <div className="space-y-8 text-xs sm:text-sm leading-relaxed">
             {/* Story */}
-            <div className="p-6 sm:p-8 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-4">
+            <div className="p-6 sm:p-8 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-4 shadow-xs">
               <h2 className="text-base sm:text-lg font-bold text-[var(--text-main)] flex items-center gap-2">
                 <Heart className="h-5 w-5 text-rose-500" />
                 <span>{isAr ? 'فلسفة جيفورا: هدايا تليق بأغلى من في حياتك' : 'The Givora Philosophy'}</span>
               </h2>
               <p className="text-[var(--text-secondary)] leading-relaxed">
                 {isAr
-                  ? 'انطلقت جيفورا (Givora) من فكرة أصيلة: أن الهدية ليست مجرد منتج يُشترى ويُهدى، بل هي رسالة محبة، وتخليد للحظة فارقة، وترجمة بصرية لمشاعر لا تصفها الكلمات. لذلك أعدنا ابتكار تجربة الإهداء في مصر بالكامل لنجمع بين الفخامة العالمية والروح المصرية الدافئة.'
-                  : 'Givora was founded on a singular conviction: a gift is not a transaction, but an emotional statement and a timeless memory. We redefined luxury gifting in Egypt by harmonizing world-class design with heartfelt Egyptian warmth.'}
+                  ? 'انطلقت جيفورا (Givora) من رؤية متكاملة لصناعة تجارب الإهداء في مصر. نؤمن بأن الهدية ليست مجرد منتج يُشترى، بل هي ترجمة صادقة لمشاعر التقدير والمحبة ووسيلة لتخليد اللحظات الاستثنائية.'
+                  : 'Givora was founded on a vision to elevate gifting experiences in Egypt. We believe a gift is more than a product—it is an authentic statement of affection, gratitude, and lasting memories.'}
               </p>
               <p className="text-[var(--text-secondary)] leading-relaxed">
                 {isAr
-                  ? 'من خلال ورش تصنيع مجهزة بأحدث ماكينات الحفر بالليزر والطباعة الفوتوغرافية الأرشيفية، نحول كل اسم وصورة وعبارة إلى قطعة فنية باقية مدى الحياة داخل بوكسات تذكارية منسقة بأعلى درجات الذوق والإتقان.'
-                  : 'Equipped with micro-precision laser engraving and archival photographic printing, we turn names, portraits, and heartfelt notes into heirloom pieces presented in bespoke keepsake boxes.'}
+                  ? 'لذلك نوفر تشكيلة فريدة تتنوع بين بوكسات الهدايا المنسقة بعناية فائقة، والهدايا الجاهزة للشحن الفوري، والإكسسوارات الأنيقة، إلى جانب خيارات التخصيص الراقي ونقش الأسماء والعبارات التذكارية، وتجارب الهدايا الرقمية التي تصنع مفاجأة مبهرة.'
+                  : 'We curate a rich selection spanning meticulously coordinated gift boxes, ready-to-ship luxury gifts, trending accessories, as well as bespoke personalized engravings and innovative digital gifting experiences.'}
               </p>
             </div>
 
@@ -367,12 +389,12 @@ export function InfoPageClient({
                   1
                 </div>
                 <h3 className="font-bold text-sm text-[var(--text-main)]">
-                  {isAr ? 'حرفية فائقة ودقة ميكرونية' : 'Uncompromising Craftsmanship'}
+                  {isAr ? 'تنوع راقٍ يلبي كافة المناسبات' : 'Curated Diverse Collections'}
                 </h3>
                 <p className="text-xs text-[var(--text-secondary)]">
                   {isAr
-                    ? 'نستخدم خامات أصلية من الجلود الطبيعية، أخشاب الزان والأرو، والمعادن المقاومة للصدأ، مع حفر ليزر بدقة لا تتأثر بالزمن.'
-                    : 'Crafted from genuine woods, treated leathers, and tarnish-resistant metals engraved with eternal precision.'}
+                    ? 'من البوكسات المتكاملة إلى الهدايا الفردية والإكسسوارات الجاهزة والمخصصة، خيارات مصممة لتبهر من تحب.'
+                    : 'From comprehensive gift sets to standalone accessories, each piece is designed to delight.'}
                 </p>
               </div>
 
@@ -381,12 +403,12 @@ export function InfoPageClient({
                   2
                 </div>
                 <h3 className="font-bold text-sm text-[var(--text-main)]">
-                  {isAr ? 'فن التغليف وفتح الهدية (Unboxing)' : 'Curated Unboxing Experience'}
+                  {isAr ? 'فن التغليف وتجربة فتح الهدية' : 'Signature Unboxing Experience'}
                 </h3>
                 <p className="text-xs text-[var(--text-secondary)]">
                   {isAr
-                    ? 'نهتم بأدق التفاصيل: العلب المخملية، الشرائط الساتان الفاخرة، كروت الإهداء الشمعية، لتكون لحظة فتح الهدية مفاجأة لا تُنسى.'
-                    : 'Signature velvet boxes, silk ribbons, and custom wax-sealed cards ensure a breathtaking reveal.'}
+                    ? 'اهتمام استثنائي بالتفاصيل: علب مخملية، أشرطة ساتان، وكروت إهداء أنيقة تمنح لحظة الفتح فخامة لا تُنسى.'
+                    : 'Exquisite attention to presentation with signature boxes, satin ribbons, and personalized cards.'}
                 </p>
               </div>
 
@@ -399,8 +421,8 @@ export function InfoPageClient({
                 </h3>
                 <p className="text-xs text-[var(--text-secondary)]">
                   {isAr
-                    ? 'نوفر خيار إرسال الهدية مباشرة للمستلم بدون أي فواتير أو أسعار، مع تأمين كامل وحذف دوري للصور الشخصية التذكارية.'
-                    : 'Direct delivery to recipients without pricing, with absolute confidentiality for private portraits and messages.'}
+                    ? 'إمكانية إرسال الهدية مباشرة لباب المستلم خالية من أي فواتير أو إشارات مالية مع كارت إهداء خاص بك.'
+                    : 'Ship directly to recipients with zero financial paperwork, presenting it purely as a surprise.'}
                 </p>
               </div>
 
@@ -409,39 +431,13 @@ export function InfoPageClient({
                   4
                 </div>
                 <h3 className="font-bold text-sm text-[var(--text-main)]">
-                  {isAr ? 'تغطية وضمان شامل في مصر' : 'Egyptian Pride & Warranty'}
+                  {isAr ? 'سرعة التوصيل لجميع المحافظات' : 'Express Nationwide Shipping'}
                 </h3>
                 <p className="text-xs text-[var(--text-secondary)]">
                   {isAr
-                    ? 'توصيل سريع لكافة المحافظات الـ 27 مع ضمان جيفورا الذهبي للاستبدال الفوري المجاني في حالة وجود أي عيب مصنعي.'
-                    : 'Express transit across all 27 governorates, backed by our Golden Guarantee for instant zero-hassle replacement.'}
+                    ? 'شحن سريع ومحمي يغطي 27 محافظة في مصر مع متابعة خطوة بخطوة حتى وصول الهدية لأيدي من تحب.'
+                    : 'Fast and reliable delivery covering all 27 governorates in Egypt with order status updates.'}
                 </p>
-              </div>
-            </div>
-
-            {/* Quick CTA */}
-            <div className="p-6 rounded-sm bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-center space-y-3">
-              <h3 className="text-base font-bold">
-                {isAr ? 'مستعد لصنع ذكرى لا تُنسى اليوم؟' : 'Ready to Create an Unforgettable Memory?'}
-              </h3>
-              <p className="text-xs opacity-80 max-w-md mx-auto">
-                {isAr
-                  ? 'تصفح مجموعات بوكسات الهدايا والهدايا التريندي واختر ما يناسب مناسبتك'
-                  : 'Explore curated gift boxes and trending customizable pieces today'}
-              </p>
-              <div className="flex flex-wrap gap-3 justify-center pt-2">
-                <Link
-                  href={`/${locale}/gift-boxes`}
-                  className="px-5 py-2.5 rounded-sm bg-white text-neutral-900 dark:bg-neutral-900 dark:text-white text-xs font-bold hover:opacity-90 transition-opacity"
-                >
-                  {isAr ? 'بوكسات الهدايا' : 'Gift Boxes'}
-                </Link>
-                <Link
-                  href={`/${locale}/trending-gifts`}
-                  className="px-5 py-2.5 rounded-sm border border-white/30 text-white dark:border-neutral-900/30 dark:text-neutral-900 text-xs font-bold hover:bg-white/10 dark:hover:bg-neutral-900/10 transition-colors"
-                >
-                  {isAr ? 'الهدايا التريندي' : 'Trending Gifts'}
-                </Link>
               </div>
             </div>
           </div>
@@ -450,49 +446,28 @@ export function InfoPageClient({
         {/* PAGE 2: PRIVACY POLICY */}
         {pageKey === 'privacy-policy' && (
           <div className="space-y-6 text-xs sm:text-sm leading-relaxed">
-            <div className="p-6 sm:p-8 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-5">
+            <div className="p-6 sm:p-8 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-6 shadow-xs">
               <div>
                 <h2 className="text-base font-bold text-[var(--text-main)] mb-1">
-                  {isAr ? '1. التزامنا بحماية الخصوصية' : '1. Our Privacy Commitment'}
+                  {isAr ? '1. حماية وتشفير البيانات الشخصية' : '1. Data Security & Encryption'}
                 </h2>
                 <p className="text-[var(--text-secondary)]">
                   {isAr
-                    ? 'في جيفورا، نعتبر خصوصية العميل ومستلم الهدية أولوية قصوى لا تقبل المساومة. تلتزم منصتنا بحماية كافة المعلومات والبيانات الشخصية ومعالجتها وفق أعلى المعايير الأمنية وقوانين حماية البيانات والتجارة الإلكترونية المعمول بها في جمهورية مصر العربية.'
-                    : 'At Givora, safeguarding client and recipient privacy is an uncompromised commitment, adhering to top-tier encryption standards.'}
+                    ? 'نطبق بروتوكولات تشفير متقدمة لحماية كافة البيانات المدخلة، بما يشمل أرقام الهواتف، العناوين، وتفاصيل الطلبات. لا يتم بيع أو مشاركة بياناتك مع أي طرف ثالث لأغراض تسويقية.'
+                    : 'We enforce high-grade encryption for all customer records, including contact numbers, delivery addresses, and order history. Your data is never sold or shared.'}
                 </p>
               </div>
 
               <div className="pt-4 border-t border-[var(--border-color)]">
-                <h2 className="text-base font-bold text-[var(--text-main)] mb-1">
-                  {isAr ? '2. سرية الصور التذكارية المرفوعة للطباعة' : '2. Confidentiality of Uploaded Images'}
+                <h2 className="text-base font-bold text-[var(--text-main)] mb-1 flex items-center gap-2">
+                  <Lock className="h-4 w-4 text-emerald-600" />
+                  <span>{isAr ? '2. سرية الصور التذكارية والرسائل الخاصة' : '2. Keepsake Images & Message Confidentiality'}</span>
                 </h2>
-                <p className="text-[var(--text-secondary)] mb-2">
+                <p className="text-[var(--text-secondary)]">
                   {isAr
-                    ? 'تخضع الصور الشخصية والتذكارية التي يرفعها العميل لسياسة أمان بالغة الصرامة:'
-                    : 'Personal images uploaded for custom printing follow rigorous security protocols:'}
+                    ? 'نولي سرية صور عملائنا ورسائلهم التذكارية قدسية خاصة: أي صور شخصية تُرفع للتخصيص أو الطباعة، أو نصوص تُكتب للإهداء، تخضع لسرية مطلقة ولا يطلع عليها سوى الفني المسؤول عن التجهيز، وتُحذف نهائياً وتلقائياً من خوادمنا فور تأكيد استلام الطلب ورضاكم التام عنه.'
+                    : 'Customer keepsake photos and private notes are handled with absolute confidentiality. They are accessible exclusively by the production technician and permanently purged from active systems upon verified delivery.'}
                 </p>
-                <ul className="list-disc list-inside space-y-1.5 text-[var(--text-secondary)] ps-2">
-                  <li>
-                    {isAr
-                      ? 'تُحفظ الصور على خوادم مشفرة بنظام 256-bit SSL آمن لا يمكن الوصول إليه من أي طرف خارجي.'
-                      : 'Images reside on encrypted 256-bit SSL cloud storage inaccessible to unauthorized third parties.'}
-                  </li>
-                  <li>
-                    {isAr
-                      ? 'تقتصر صلاحية فحص الصور حصرياً على فني الإنتاج المعني بضبط الأبعاد والطباعة.'
-                      : 'Access is strictly limited to the production specialist handling print layout.'}
-                  </li>
-                  <li>
-                    {isAr
-                      ? 'الحذف التلقائي: يتم حذف الصور الشخصية نهائياً من خوادم التشغيل بمجرد اكتمال تسليم الطلب والتأكد من رضا العميل.'
-                      : 'Automatic Deletion: Images are purged permanently following verified delivery and customer satisfaction.'}
-                  </li>
-                  <li>
-                    {isAr
-                      ? 'لا نقوم بمشاركة أو نشر أي صورة شخصية في وسائل التواصل أو الإعلانات إلا بموافقة كتابية مسبقة من العميل.'
-                      : 'Never will personal photos be featured in promotional material without explicit written consent.'}
-                  </li>
-                </ul>
               </div>
 
               <div className="pt-4 border-t border-[var(--border-color)]">
@@ -502,7 +477,7 @@ export function InfoPageClient({
                 <p className="text-[var(--text-secondary)]">
                   {isAr
                     ? 'عند تفعيل خيار إخفاء السعر في سلة الشراء، تضمن جيفورا وصول الهدية للمستلم خالية تماماً من أي فواتير ورقية أو إشعارات مالية، ويتواصل المندوب مع المستلم لتسليم الهدية كـ "مفاجأة خاصة" دون ذكر أي مبالغ.'
-                    : 'When the Hide Price option is active, parcels are delivered free of financial paperwork, presented purely as a surprise.'}
+                    : 'When the Hide Price option is active, parcels are delivered free of financial paperwork, presented purely as an elegant surprise.'}
                 </p>
               </div>
 
@@ -512,19 +487,8 @@ export function InfoPageClient({
                 </h2>
                 <p className="text-[var(--text-secondary)]">
                   {isAr
-                    ? 'لا نقوم بتخزين أو الاحتفاظ بأي بيانات بطاقات ائتمانية. تتم جميع المعاملات عبر المنظومات الرسمية المعتمدة من البنك المركزي المصري (InstaPay) والمحافظ الإلكترونية المرخصة، مما يضمن أماناً مالياً تاماً.'
-                    : 'All transfers occur directly via Central Bank approved networks (InstaPay and telecom mobile wallets).'}
-                </p>
-              </div>
-
-              <div className="pt-4 border-t border-[var(--border-color)]">
-                <h2 className="text-base font-bold text-[var(--text-main)] mb-1">
-                  {isAr ? '5. حقوق العميل وطلب حذف البيانات' : '5. Data Rights & Removal'}
-                </h2>
-                <p className="text-[var(--text-secondary)]">
-                  {isAr
-                    ? `يحق لك في أي وقت مراجعة أو تعديل أو طلب حذف كافة بياناتك المحفوظة عبر مراسلتنا على ${storeSettings.contactEmail} وسيقوم الفريق بمعالجة طلبك خلال 24 ساعة.`
-                    : `You retain full rights to update or delete your profile data by reaching out to ${storeSettings.contactEmail}.`}
+                    ? 'لا نقوم بتخزين أو الاحتفاظ بأي بيانات بطاقات بنكية. تتم كافة المعاملات عبر المنظومات الرسمية المعتمدة من البنك المركزي المصري (InstaPay) والمحافظ الإلكترونية المرخصة لشبكات المحمول المصرية.'
+                    : 'We do not store card details. All transactions occur via Central Bank-approved channels (InstaPay) and authorized Egyptian telecom mobile wallets.'}
                 </p>
               </div>
             </div>
@@ -534,7 +498,7 @@ export function InfoPageClient({
         {/* PAGE 3: SHIPPING & DELIVERY */}
         {pageKey === 'shipping-policy' && (
           <div className="space-y-6 text-xs sm:text-sm leading-relaxed">
-            <div className="p-6 sm:p-8 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-6">
+            <div className="p-6 sm:p-8 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-6 shadow-xs">
               {/* Coverage */}
               <div>
                 <h2 className="text-base font-bold text-[var(--text-main)] mb-2 flex items-center gap-2">
@@ -552,16 +516,16 @@ export function InfoPageClient({
                     <span className="text-[11px] text-[var(--text-secondary)]">{isAr ? 'القاهرة، الجيزة، القليوبية' : 'Cairo, Giza, Qalyubia'}</span>
                   </div>
                   <div className="p-2.5 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-                    <strong className="block text-[var(--text-main)]">{isAr ? 'الإسكندرية والساحل' : 'Alex & North Coast'}</strong>
+                    <strong className="block text-[var(--text-main)]">{isAr ? 'الإسكندرية والساحل' : 'Alex & Coast'}</strong>
                     <span className="text-[11px] text-[var(--text-secondary)]">{isAr ? 'الإسكندرية، مطروح' : 'Alexandria, Matrouh'}</span>
                   </div>
                   <div className="p-2.5 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-                    <strong className="block text-[var(--text-main)]">{isAr ? 'محافظات الدلتا والقناة' : 'Delta & Canal'}</strong>
-                    <span className="text-[11px] text-[var(--text-secondary)]">{isAr ? 'الدقهلية، الغربية، الشرقية، بورسعيد..' : 'Mansoura, Tanta, Ismailia..'}</span>
+                    <strong className="block text-[var(--text-main)]">{isAr ? 'الدلتا والقناة' : 'Delta & Canal'}</strong>
+                    <span className="text-[11px] text-[var(--text-secondary)]">{isAr ? 'الدقهلية، الغربية، بورسعيد..' : 'Mansoura, Tanta, Suez..'}</span>
                   </div>
                   <div className="p-2.5 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)]">
                     <strong className="block text-[var(--text-main)]">{isAr ? 'محافظات الصعيد' : 'Upper Egypt'}</strong>
-                    <span className="text-[11px] text-[var(--text-secondary)]">{isAr ? 'الفيوم، بني سويف، المنيا، أسيوط..' : 'Fayoum, Minya, Asyut, Luxor..'}</span>
+                    <span className="text-[11px] text-[var(--text-secondary)]">{isAr ? 'الفيوم، بني سويف، المنيا..' : 'Fayoum, Minya, Asyut..'}</span>
                   </div>
                 </div>
               </div>
@@ -575,8 +539,13 @@ export function InfoPageClient({
                 <ul className="list-disc list-inside space-y-1.5 text-[var(--text-secondary)] ps-2">
                   <li>
                     {isAr
-                      ? 'مدة التصنيع والتجهيز: 24 إلى 48 ساعة فقط للهدايا المخصصة بالاسم والحفر والطباعة.'
-                      : 'Crafting Time: 24 to 48 hours for personalized laser engraved and photo-printed gifts.'}
+                      ? 'المنتجات والهدايا الجاهزة: يتم تجهيزها وشحنها خلال 24 ساعة من تأكيد الطلب.'
+                      : 'Ready Gifts: Packaged and dispatched within 24 hours of order confirmation.'}
+                  </li>
+                  <li>
+                    {isAr
+                      ? 'الهدايا المخصصة أو المنسقة حسب الطلب: تستغرق من 24 إلى 48 ساعة للتجهيز والإتقان.'
+                      : 'Custom-curated & Personalized Gifts: Take 24-48 business hours for crafting.'}
                   </li>
                   <li>
                     {isAr
@@ -586,28 +555,42 @@ export function InfoPageClient({
                   <li>
                     {isAr
                       ? 'باقي المحافظات: التوصيل خلال 2 إلى 4 أيام عمل.'
-                      : 'Delta, Canal & Upper Egypt: Delivered within 2-4 business days.'}
-                  </li>
-                  <li>
-                    {isAr
-                      ? 'الهدايا الرقمية: تسليم فوري إلكتروني عبر رابط خلال ثوانٍ معدودة.'
-                      : 'Digital Gifts: Delivered instantaneously via private link.'}
+                      : 'Other Governorates: Delivered within 2-4 business days.'}
                   </li>
                 </ul>
               </div>
 
               {/* Free Shipping & Advance Shipping */}
               <div className="pt-4 border-t border-[var(--border-color)] space-y-3">
-                <div className="p-4 rounded-sm bg-emerald-500/10 border border-emerald-500/30 text-emerald-900 dark:text-emerald-200">
-                  <h3 className="font-bold text-xs sm:text-sm mb-1">
-                    {isAr ? 'شحن مجاني للطلبات فوق 1000 ج.م' : 'Free Shipping Over 1000 EGP'}
-                  </h3>
-                  <p className="text-xs opacity-90">
-                    {isAr
-                      ? 'احصل على شحن وتوصيل مجاني بالكامل لأي طلب تتجاوز قيمته 1000 جنيه مصري في القاهرة والجيزة.'
-                      : 'Enjoy complimentary express shipping on all orders totaling 1000 EGP or more in Cairo & Giza.'}
-                  </p>
-                </div>
+                {shippingSettings.freeShippingEnabled ? (
+                  <div className="p-4 rounded-sm bg-emerald-500/10 border border-emerald-500/30 text-emerald-900 dark:text-emerald-200">
+                    <h3 className="font-bold text-xs sm:text-sm mb-1 flex items-center gap-2">
+                      <Truck className="h-4 w-4" />
+                      <span>
+                        {isAr
+                          ? `عرض الشحن المجاني للطلبات فوق ${formatPrice(shippingSettings.freeShippingThreshold, 'EGP', locale)}`
+                          : `Free Shipping on Orders Over ${formatPrice(shippingSettings.freeShippingThreshold, 'EGP', locale)}`}
+                      </span>
+                    </h3>
+                    <p className="text-xs opacity-90 leading-relaxed">
+                      {isAr
+                        ? `احصل على توصيل مجاني بالكامل لأي طلب تصل قيمته إلى ${formatPrice(shippingSettings.freeShippingThreshold, 'EGP', locale)} فأكثر لكافة المحافظات.`
+                        : `Enjoy complimentary shipping across Egypt on any order totaling ${formatPrice(shippingSettings.freeShippingThreshold, 'EGP', locale)} or more.`}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-main)]">
+                    <h3 className="font-bold text-xs sm:text-sm mb-1 flex items-center gap-2">
+                      <Truck className="h-4 w-4 text-[var(--text-secondary)]" />
+                      <span>{isAr ? 'أسعار شحن تنافسية وثابتة' : 'Competitive Fixed Shipping Rates'}</span>
+                    </h3>
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                      {isAr
+                        ? 'تُحدد أسعار الشحن بدقة بحسب المحافظة والمدينة لضمان أفضل تكلفة وأسرع وصول، مع عروض ترويجية للشحن المجاني تُعلن دورياً بالمتجر.'
+                        : 'Shipping fees are accurately computed per governorate for optimal speed and reliability, with seasonal free shipping promotions announced periodically.'}
+                    </p>
+                  </div>
+                )}
 
                 <div className="p-4 rounded-sm bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200">
                   <h3 className="font-bold text-xs sm:text-sm mb-1">
@@ -615,8 +598,8 @@ export function InfoPageClient({
                   </h3>
                   <p className="text-xs opacity-90 leading-relaxed">
                     {isAr
-                      ? 'نظراً لأن هدايانا تُصنع وتُنقش خصيصاً بالاسم ولا يمكن إعادة بيعها لشخص آخر، يتم سداد مصاريف الشحن مسبقاً كعربون تأكيد جدية عبر انستاباي أو المحفظة الإلكترونية، ويتم خصم هذا المبلغ بالكامل من الإجمالي المطلوب سداده للمندوب عند الاستلام.'
-                      : 'Because customized gifts are engraved with unique names and non-resellable, shipping fee prepayment is required for COD orders and is fully deducted from the courier delivery balance.'}
+                      ? 'لضمان جدية الطلبات وتفادي المرتجعات المهدرة، يُطلب سداد مصاريف الشحن مسبقاً كعربون تأكيد حجز عبر انستاباي أو المحفظة الإلكترونية، ويتم خصم هذا المبلغ بالكامل من الإجمالي المطلوب سداده للمندوب عند الاستلام.'
+                      : 'To confirm reservation seriousness and prevent parcel losses, shipping fee prepayment is required for COD orders and is fully deducted from the final courier balance.'}
                   </p>
                 </div>
               </div>
@@ -628,14 +611,14 @@ export function InfoPageClient({
         {pageKey === 'returns-policy' && (
           <div className="space-y-6 text-xs sm:text-sm leading-relaxed">
             {/* Golden Guarantee Card */}
-            <div className="p-6 sm:p-8 rounded-sm border-2 border-amber-500/40 bg-gradient-to-br from-amber-500/5 via-[var(--card-bg)] to-[var(--bg-secondary)] space-y-4">
+            <div className="p-6 sm:p-8 rounded-sm border-2 border-amber-500/40 bg-gradient-to-br from-amber-500/5 via-[var(--card-bg)] to-[var(--bg-secondary)] space-y-4 shadow-xs">
               <div className="flex items-center gap-2.5 text-amber-700 dark:text-amber-400 font-bold text-base sm:text-lg">
                 <Sparkles className="h-6 w-6" />
                 <span>{isAr ? 'ضمان جيفورا الذهبي للجودة (Givora Golden Guarantee)' : 'Givora Golden Quality Guarantee'}</span>
               </div>
               <p className="text-[var(--text-main)] font-medium leading-relaxed">
                 {isAr
-                  ? 'راحتك ورضاك التام هما مقياس نجاحنا. في حال وجود أي من الحالات التالية، نلتزم باستبدال هديتك فوراً وبشكل مجاني 100% دون أي تكلفة إضافية عليك، أو استرداد كامل أموالك:'
+                  ? 'حقك ورضاك التام هما أولويتنا القصوى. يشمل ضمان جيفورا الذهبي استبدالاً فورياً مجانياً 100% دون أي تكلفة إضافية عليك في الحالات التالية:'
                   : 'Your complete delight is our sole metric. We guarantee instant 100% free replacement or full refund under the following conditions:'}
               </p>
 
@@ -645,7 +628,7 @@ export function InfoPageClient({
                     {isAr ? '1. عيب مصنعي' : '1. Manufacturing Defect'}
                   </strong>
                   <span className="text-[var(--text-secondary)]">
-                    {isAr ? 'أي عيب في خامة المنتج، الإطار، أو علبة الهدية' : 'Any flaw in materials, frames, or box finishes'}
+                    {isAr ? 'أي عيب في خامة المنتج أو العلبة أو التغليف' : 'Any flaw in product materials, frames, or boxes'}
                   </span>
                 </div>
                 <div className="p-3 rounded-xs border border-[var(--border-color)] bg-[var(--card-bg)] space-y-1">
@@ -653,7 +636,7 @@ export function InfoPageClient({
                     {isAr ? '2. خطأ في التنفيذ' : '2. Execution Error'}
                   </strong>
                   <span className="text-[var(--text-secondary)]">
-                    {isAr ? 'أي خطأ إملائي أو حفر مختلف عما حدده العميل' : 'Spelling or design mismatch from order details'}
+                    {isAr ? 'أي اختلاف في المواصفات أو المحتويات المطلوبة' : 'Any discrepancy from the approved order'}
                   </span>
                 </div>
                 <div className="p-3 rounded-xs border border-[var(--border-color)] bg-[var(--card-bg)] space-y-1">
@@ -661,32 +644,45 @@ export function InfoPageClient({
                     {isAr ? '3. تلف أثناء الشحن' : '3. Transit Damage'}
                   </strong>
                   <span className="text-[var(--text-secondary)]">
-                    {isAr ? 'أي كسر أو تلف ناتج عن نقل الشحنة وتوصيلها' : 'Any breakage or damage occurred during transit'}
+                    {isAr ? 'أي كسر أو ضرر ناتج عن النقل والتوصيل' : 'Any breakage or damage occurring during transit'}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Custom Goods Clarification */}
-            <div className="p-6 sm:p-8 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-4">
+            {/* Standard vs Custom Policy */}
+            <div className="p-6 sm:p-8 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-4 shadow-xs">
               <h2 className="text-base font-bold text-[var(--text-main)]">
-                {isAr ? 'طبيعة المنتجات المخصصة وفقاً لقانون حماية المستهلك' : 'Personalized Items & Consumer Protection'}
+                {isAr ? 'سياسة الإرجاع والاستبدال طبقاً لقانون حماية المستهلك' : 'Returns & Consumer Protection Guidelines'}
               </h2>
-              <p className="text-[var(--text-secondary)] leading-relaxed">
-                {isAr
-                  ? 'بموجب قانون حماية المستهلك المصري، فإن السلع المصنوعة خصيصاً بناءً على مواصفات حددها العميل (كالنقش بالاسم، الصور الشخصية، والتواريخ الخاصة) لا تخضع للإرجاع لمجرد تغيير الرأي بعد بدء التصنيع الفعلي، إلا في حالة وجود عيب أو خطأ تنفيذي، حيث نتحمل في هذه الحالة تكلفة الاستبدال وإعادة الشحن بالكامل.'
-                  : 'In compliance with Egyptian e-commerce regulations, personalized bespoke goods crafted to custom specifications cannot be returned solely for change of mind, unless a flaw or manufacturing defect is present.'}
-              </p>
-              <p className="text-[var(--text-secondary)] leading-relaxed">
-                {isAr
-                  ? 'أما المنتجات القياسية غير المخصصة، فيمكن إرجاعها خلال 14 يوماً من الاستلام بشرط أن تكون بحالتها الأصلية غير المفتوحة داخل التغليف الأصلي.'
-                  : 'Standard non-personalized goods may be returned within 14 days if unused and sealed in original packaging.'}
-              </p>
+              <div className="space-y-3">
+                <div className="p-3.5 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)]">
+                  <h3 className="font-bold text-xs text-[var(--text-main)] mb-1">
+                    {isAr ? 'أولاً: المنتجات والهدايا العامة والجاهزة' : '1. Standard Ready-to-Ship Gifts'}
+                  </h3>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {isAr
+                      ? 'يحق للعميل طلب استرجاعها أو استبدالها خلال 14 يوماً من تاريخ الاستلام، بشرط أن تكون بحالتها الأصلية غير المستخدمة وبتغليفها الكامل غير المفتوح.'
+                      : 'Eligible for return or exchange within 14 days of receipt, provided items remain completely unused in original sealed packaging.'}
+                  </p>
+                </div>
+
+                <div className="p-3.5 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)]">
+                  <h3 className="font-bold text-xs text-[var(--text-main)] mb-1">
+                    {isAr ? 'ثانياً: المنتجات المجهزة أو المصنعة خصيصاً بالاسم' : '2. Bespoke & Personalized Gifts'}
+                  </h3>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {isAr
+                      ? 'نظراً لأنها تُجهز أو تُنقش خصيصاً لمشتري محدد، لا تخضع للإرجاع لمجرد تغيير الرأي وفقاً للمادة 17 من قانون حماية المستهلك المصري، ويُضمن حق العميل بالاستبدال الفوري المجاني أو الاسترداد في حال وجود أي عيب مصنعي أو خطأ تنفيذي أو تلف شحن.'
+                      : 'In accordance with Article 17 of Egyptian Consumer Protection Law, custom bespoke goods prepared to specific instructions cannot be returned for change of mind, but are 100% guaranteed for replacement or refund if defective or damaged.'}
+                  </p>
+                </div>
+              </div>
 
               {/* 3 Step Process */}
               <div className="pt-4 border-t border-[var(--border-color)]">
                 <h3 className="font-bold text-xs uppercase tracking-wider text-[var(--text-main)] mb-3">
-                  {isAr ? 'خطوات تقديم طلب الاستبدال (في دقائق):' : '3-Step Replacement Process:'}
+                  {isAr ? 'خطوات الاستبدال الفوري (في دقائق):' : '3-Step Immediate Resolution:'}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div className="p-3 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)]">
@@ -694,23 +690,23 @@ export function InfoPageClient({
                       {isAr ? '1. إرسال صورة المشكلة' : '1. Send Photo'}
                     </span>
                     <span className="text-[11px] text-[var(--text-secondary)]">
-                      {isAr ? `تواصل معنا واتساب على ${storeSettings.whatsapp} مع رقم الطلب وصورة المشكلة.` : 'WhatsApp us with your order number and photo.'}
+                      {isAr ? `تواصل معنا عبر واتساب ${storeSettings.whatsapp} مع رقم الطلب.` : 'WhatsApp us with order number & details.'}
                     </span>
                   </div>
                   <div className="p-3 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)]">
                     <span className="font-bold block text-[var(--text-main)] mb-1">
-                      {isAr ? '2. اعتماد فوري' : '2. Instant Approval'}
+                      {isAr ? '2. اعتماد سريع' : '2. Rapid Approval'}
                     </span>
                     <span className="text-[11px] text-[var(--text-secondary)]">
-                      {isAr ? 'يقوم فريق الجودة باعتماد الاستبدال خلال ساعتين عمل دون أي تعقيد.' : 'Our quality team approves replacement within 2 hours.'}
+                      {isAr ? 'يقوم فريق الدعم باعتماد الاستبدال خلال ساعتين عمل.' : 'Support approves resolution within 2 hours.'}
                     </span>
                   </div>
                   <div className="p-3 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)]">
                     <span className="font-bold block text-[var(--text-main)] mb-1">
-                      {isAr ? '3. شحن البديل مجاناً' : '3. Free Express Delivery'}
+                      {isAr ? '3. تجهيز وشحن مجاني' : '3. Free Express Delivery'}
                     </span>
                     <span className="text-[11px] text-[var(--text-secondary)]">
-                      {isAr ? 'يتم تصنيع وشحن القطعة الجديدة لباب بيتك مجاناً بالكامل.' : 'Brand new piece dispatched directly to your doorstep.'}
+                      {isAr ? 'شحن البديل لباب بيتك مجاناً أو استرداد المبلغ خلال 24 ساعة.' : 'Dispatched to your door or refunded in 24h.'}
                     </span>
                   </div>
                 </div>
@@ -722,100 +718,89 @@ export function InfoPageClient({
         {/* PAGE 5: TERMS & CONDITIONS */}
         {pageKey === 'terms-and-conditions' && (
           <div className="space-y-6 text-xs sm:text-sm leading-relaxed">
-            <div className="p-6 sm:p-8 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-5">
+            <div className="p-6 sm:p-8 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-5 shadow-xs">
               <div>
                 <h2 className="text-base font-bold text-[var(--text-main)] mb-1">
-                  {isAr ? '1. أحكام عامة وأهلية الاستخدام' : '1. General Provisions & Eligibility'}
+                  {isAr ? '1. نطاق الشروط والأحكام' : '1. Scope of Terms'}
                 </h2>
                 <p className="text-[var(--text-secondary)]">
                   {isAr
-                    ? 'تحكم هذه الشروط والأحكام كافة المعاملات والطلبات المقدمة عبر موقع وتطبيقات جيفورا داخل جمهورية مصر العربية. يُعد استخدامك للموقع وإتمام أي طلب موافقة صريحة وكاملة على هذه الشروط.'
-                    : 'These terms govern all transactions on Givora within Egypt. Placing an order constitutes full agreement to these terms.'}
+                    ? 'تسري هذه الشروط على جميع عمليات الشراء والخدمات المقدمة عبر متجر جيفورا الإلكتروني داخل جمهورية مصر العربية، وتعد بمثابة عقد قانوني ملزم بين المتجر والمشتري.'
+                    : 'These terms apply to all orders and services rendered via Givora within the Arab Republic of Egypt, forming a binding agreement.'}
                 </p>
               </div>
 
               <div className="pt-4 border-t border-[var(--border-color)]">
                 <h2 className="text-base font-bold text-[var(--text-main)] mb-1">
-                  {isAr ? '2. دقة بيانات التخصيص والمسؤولية' : '2. Accuracy of Customization Details'}
+                  {isAr ? '2. دقة بيانات الطلب والتعديلات' : '2. Order Information Accuracy'}
                 </h2>
                 <p className="text-[var(--text-secondary)]">
                   {isAr
-                    ? 'يتحمل العميل كامل المسؤولية عن صحة الحروف والأسماء والتواريخ المدخلة في خانات التخصيص. نحن نقوم بالحفر والطباعة طبقاً لما تم إدخاله في النظام، ويُرجى مراجعة التهجئة بدقة قبل تأكيد الطلب.'
-                    : 'Clients are responsible for spelling accuracy and character details entered in customization fields.'}
+                    ? 'يتحمل العميل مسؤولية التأكد من صحة أرقام الهواتف وعناوين التوصيل، بالإضافة إلى دقة نصوص وأسماء التخصيص. يُسمح بإجراء أي تعديلات خلال ساعتين فقط من إتمام الطلب عبر خدمة العملاء قبل دخول الطلب في مرحلة التجهيز الفعلي.'
+                    : 'Customers are responsible for accurate delivery and contact data. Edits or modifications must be submitted within 2 hours of placement before preparation begins.'}
                 </p>
               </div>
 
               <div className="pt-4 border-t border-[var(--border-color)]">
                 <h2 className="text-base font-bold text-[var(--text-main)] mb-1">
-                  {isAr ? '3. تعديل وإلغاء الطلبات' : '3. Order Modifications & Cancellations'}
+                  {isAr ? '3. الأسعار والعروض الترويجية' : '3. Pricing & Promotions'}
                 </h2>
                 <p className="text-[var(--text-secondary)]">
                   {isAr
-                    ? 'يمكن طلب تعديل تفاصيل الحفر أو إلغاء الطلب خلال ساعتين فقط من إرساله، أو طالما أن حالة الطلب لا تزال "جديد" ولم يدخل مرحلة التجهيز والحفر الفعلي في الورش.'
-                    : 'Modifications or cancellations are permitted within 2 hours of order placement, prior to physical workshop production.'}
+                    ? 'جميع الأسعار معلنة بالجنيه المصري (ج.م) وتكون سارية وقت تأكيد الطلب. يحتفظ المتجر بحق تحديث الأسعار أو إطلاق أو إنهاء العروض الترويجية وعروض الشحن المجاني في أي وقت وفقاً لتقدير الإدارة.'
+                    : 'All prices are in Egyptian Pounds (EGP). The store reserves the right to introduce or terminate seasonal promotional campaigns and free shipping offers at its discretion.'}
                 </p>
               </div>
 
               <div className="pt-4 border-t border-[var(--border-color)]">
                 <h2 className="text-base font-bold text-[var(--text-main)] mb-1">
-                  {isAr ? '4. الملكية الفكرية والعلامة التجارية' : '4. Intellectual Property'}
+                  {isAr ? '4. حقوق الملكية الفكرية' : '4. Intellectual Property'}
                 </h2>
                 <p className="text-[var(--text-secondary)]">
                   {isAr
-                    ? 'العلامة التجارية جيفورا (GIVORA)، وشعارها، وكافة الصور وتصاميم البوكسات والمحتوى المعروض هي ملكية حصرية ومحمية بموجب قوانين حماية الملكية الفكرية المصرية والدولية، ويحظر نسخها أو استخدامها تجارياً دون إذن مسبق.'
-                    : 'All trademarks, logos, photography, and bespoke box designs are proprietary assets protected under intellectual property laws.'}
-                </p>
-              </div>
-
-              <div className="pt-4 border-t border-[var(--border-color)]">
-                <h2 className="text-base font-bold text-[var(--text-main)] mb-1">
-                  {isAr ? '5. القانون الواجب التطبيق وفض النزاعات' : '5. Governing Law & Jurisdiction'}
-                </h2>
-                <p className="text-[var(--text-secondary)]">
-                  {isAr
-                    ? 'تخضع هذه الاتفاقية وتفسر وفقاً للقوانين واللوائح السارية في جمهورية مصر العربية، وتختص المحاكم المصرية المختصة بالقاهرة بأي نزاع لا يمكن حله ودياً.'
-                    : 'These terms are governed by the laws of the Arab Republic of Egypt, with Cairo courts holding exclusive jurisdiction.'}
+                    ? 'جميع تصاميم البوكسات، الصور الفوتوغرافية، والشعارات المعروضة هي ملكية حصرية لعلامة جيفورا (Givora)، ويُحظر نسخها أو استخدامها تجارياً دون تصريح كتابي مسبق.'
+                    : 'All box compositions, artwork, brand assets, and photography are proprietary to Givora and protected under copyright laws.'}
                 </p>
               </div>
             </div>
           </div>
         )}
 
-        {/* PAGE 6: FAQ */}
+        {/* PAGE 6: FAQ ACCORDION */}
         {pageKey === 'faq' && (
           <div className="space-y-6">
-            {/* Search and Category Filters */}
-            <div className="p-4 sm:p-6 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-4">
+            {/* Search & Tabs */}
+            <div className="bg-[var(--card-bg)] p-4 sm:p-6 rounded-sm border border-[var(--border-color)] space-y-4 shadow-xs">
               <div className="relative">
                 <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-secondary)]" />
                 <input
                   type="text"
-                  placeholder={isAr ? 'ابحث عن إجابة لسؤالك (مثلاً: الشحن، التخصيص، عربون، الصور)...' : 'Search questions (e.g. shipping, engraving, payment)...'}
                   value={faqSearch}
                   onChange={(e) => setFaqSearch(e.target.value)}
-                  className="w-full h-11 ps-9 pe-4 rounded-sm border border-[var(--border-color)] bg-[var(--bg-main)] text-xs sm:text-sm text-[var(--text-main)] focus:outline-none focus:ring-1 focus:ring-neutral-900 dark:focus:ring-white transition-all"
+                  placeholder={isAr ? 'ابحث عن سؤالك هنا (توصيل، دفع، بوكسات، استرجاع...)' : 'Search FAQs...'}
+                  className="w-full h-11 ps-9 pe-4 rounded-sm border border-[var(--border-color)] bg-[var(--bg-main)] text-xs sm:text-sm text-[var(--text-main)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-1 focus:ring-black dark:focus:ring-white"
                 />
               </div>
 
+              {/* Categories */}
               <div className="flex flex-wrap gap-2 text-xs">
                 {[
-                  { id: 'all', label: isAr ? 'الكل' : 'All' },
-                  { id: 'custom', label: isAr ? 'التخصيص والحفر' : 'Customization' },
-                  { id: 'shipping', label: isAr ? 'الشحن والتوصيل' : 'Shipping' },
-                  { id: 'payment', label: isAr ? 'طرق الدفع' : 'Payment' },
-                  { id: 'guarantee', label: isAr ? 'الضمان والاستبدال' : 'Guarantee' },
+                  { id: 'all', label: { ar: 'الكل', en: 'All' } },
+                  { id: 'boxes', label: { ar: 'الهدايا والبوكسات', en: 'Gifts & Boxes' } },
+                  { id: 'shipping', label: { ar: 'الشحن والتوصيل', en: 'Shipping' } },
+                  { id: 'payment', label: { ar: 'طرق الدفع', en: 'Payment' } },
+                  { id: 'guarantee', label: { ar: 'الضمان والاستبدال', en: 'Guarantee' } },
                 ].map((cat) => (
                   <button
                     key={cat.id}
-                    type="button"
                     onClick={() => setFaqCategory(cat.id as any)}
-                    className={`px-3 py-1.5 rounded-xs transition-colors cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-sm transition-colors font-medium ${
                       faqCategory === cat.id
-                        ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 font-bold'
-                        : 'border border-[var(--border-color)] bg-[var(--card-bg)] text-[var(--text-secondary)] hover:text-[var(--text-main)]'
+                        ? 'bg-black text-white dark:bg-white dark:text-black font-semibold'
+                        : 'border border-[var(--border-color)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]'
                     }`}
                   >
-                    {cat.label}
+                    {cat.label[locale]}
                   </button>
                 ))}
               </div>
@@ -824,11 +809,11 @@ export function InfoPageClient({
             {/* Accordion List */}
             <div className="space-y-3">
               {filteredFaqs.length === 0 ? (
-                <div className="p-8 text-center text-xs text-[var(--text-secondary)] border border-[var(--border-color)] rounded-sm bg-[var(--card-bg)]">
-                  {isAr ? 'لم نعثر على نتائج مطابقة لبحثك. تواصل معنا مباشرة عبر واتساب!' : 'No matching questions found. Chat with our concierge!'}
+                <div className="p-8 text-center border border-[var(--border-color)] rounded-sm bg-[var(--card-bg)] text-xs sm:text-sm text-[var(--text-secondary)]">
+                  {isAr ? 'لم يتم العثور على نتائج تطابق بحثك. تواصل معنا مباشرة لمساعدتك.' : 'No matching questions found.'}
                 </div>
               ) : (
-                filteredFaqs.map((item, idx) => {
+                filteredFaqs.map((faq, idx) => {
                   const isOpen = openFaqIndex === idx;
                   return (
                     <div
@@ -838,22 +823,18 @@ export function InfoPageClient({
                       <button
                         type="button"
                         onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
-                        className="w-full flex items-center justify-between p-4 sm:p-5 text-start cursor-pointer hover:bg-[var(--bg-secondary)]/50 transition-colors"
+                        className="w-full p-4 sm:p-5 text-start flex items-center justify-between gap-4 font-bold text-xs sm:text-sm text-[var(--text-main)] hover:bg-[var(--bg-secondary)] transition-colors"
                       >
-                        <span className="font-bold text-xs sm:text-sm text-[var(--text-main)] flex items-center gap-2.5">
-                          <HelpCircle className="h-4 w-4 text-neutral-400 shrink-0" />
-                          <span>{item.q[locale]}</span>
-                        </span>
+                        <span>{faq.q[locale]}</span>
                         <ChevronDown
-                          className={`h-4 w-4 text-[var(--text-secondary)] transition-transform duration-200 shrink-0 ${
-                            isOpen ? 'rotate-180' : ''
+                          className={`h-4 w-4 shrink-0 transition-transform duration-200 text-[var(--text-secondary)] ${
+                            isOpen ? 'rotate-180 text-[var(--text-main)]' : ''
                           }`}
                         />
                       </button>
-
                       {isOpen && (
-                        <div className="px-5 pb-5 pt-1 text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed border-t border-[var(--border-color)] bg-[var(--bg-secondary)]/30">
-                          <p>{item.a[locale]}</p>
+                        <div className="px-4 sm:px-5 pb-5 pt-1 text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed border-t border-[var(--border-color)]/60 bg-[var(--bg-main)]/30">
+                          {faq.a[locale]}
                         </div>
                       )}
                     </div>
@@ -866,7 +847,7 @@ export function InfoPageClient({
 
         {/* PAGE 7: CONTACT US */}
         {pageKey === 'contact-us' && (
-          <div className="space-y-6 text-xs sm:text-sm leading-relaxed">
+          <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* WhatsApp Card */}
               <a
@@ -879,19 +860,26 @@ export function InfoPageClient({
                   <MessageCircle className="h-6 w-6" />
                 </div>
                 <div className="space-y-1">
-                  <h3 className="font-bold text-sm text-[var(--text-main)] group-hover:text-emerald-700 dark:group-hover:text-emerald-400 transition-colors">
-                    {isAr ? 'محادثة مباشرة عبر واتساب' : 'Live WhatsApp Concierge'}
-                  </h3>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-bold text-sm text-[var(--text-main)]">
+                      {isAr ? 'واتساب كونسيرج جيفورا' : 'Givora WhatsApp Concierge'}
+                    </h3>
+                    <span className="text-[10px] bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-bold px-2 py-0.5 rounded-full">
+                      {isAr ? 'الأسرع رداً' : 'Fastest'}
+                    </span>
+                  </div>
                   <p className="text-xs text-[var(--text-secondary)]">
-                    {isAr ? 'أسرع طريقة للتواصل ومتابعة الهدايا والتفاصيل' : 'Instant response for customization and order tracking'}
+                    {isAr
+                      ? 'محادثة فورية للمساعدة في اختيار وتنسيق الهدايا ومتابعة الطلبات'
+                      : 'Instant chat for gift curation and quick assistance'}
                   </p>
-                  <p className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 dir-ltr pt-1">
+                  <p className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400 dir-ltr pt-1">
                     {storeSettings.whatsapp}
                   </p>
                 </div>
               </a>
 
-              {/* Phone Card */}
+              {/* Direct Phone Card */}
               {storeSettings.contactPhone && (
                 <a
                   href={`tel:${storeSettings.contactPhone}`}
@@ -955,14 +943,14 @@ export function InfoPageClient({
             </div>
 
             {/* Social Media Profiles Section */}
-            <div className="p-6 sm:p-8 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-4">
+            <div className="p-6 sm:p-8 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-4 shadow-xs">
               <h3 className="font-bold text-sm text-[var(--text-main)]">
                 {isAr ? 'منصات التواصل الاجتماعي الرسمية' : 'Official Social Media Channels'}
               </h3>
               <p className="text-xs text-[var(--text-secondary)]">
                 {isAr
-                  ? 'تابعونا لمشاهدة أحدث تصاميم بوكسات الهدايا، مقاطع حفر الليزر، وأفكار المفاجآت اليومية:'
-                  : 'Follow us to explore our latest box designs, laser workshops, and surprise inspiration:'}
+                  ? 'تابعونا لمشاهدة أحدث تصاميم بوكسات الهدايا، والمجموعات الحصرية، وأفكار المفاجآت اليومية:'
+                  : 'Follow us to explore our latest gift box collections, signature packaging, and inspiration:'}
               </p>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {socialList.map((platform) => (
@@ -989,10 +977,10 @@ export function InfoPageClient({
         <div className="p-6 sm:p-8 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="text-center sm:text-start space-y-1">
             <h3 className="font-bold text-sm text-[var(--text-main)]">
-              {isAr ? 'هل لديك أي استفسار عن هديتك أو ترغب في تعديل تفاصيل؟' : 'Have a Question or Need Help with a Gift?'}
+              {isAr ? 'هل لديك أي استفسار أو ترغب في تنسيق هدية خاصة؟' : 'Have a Question or Need Help with a Gift?'}
             </h3>
             <p className="text-xs text-[var(--text-secondary)]">
-              {isAr ? 'فريق خدمة عملاء جيفورا متواجد لخدمتك ومساعدتك في أي لحظة' : 'The Givora concierge is always delighted to assist you'}
+              {isAr ? 'فريق خدمة عملاء جيفورا متواجد لمساعدتك واختيار هديتك المثالية' : 'The Givora concierge is always delighted to assist you'}
             </p>
           </div>
 

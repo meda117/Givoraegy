@@ -26,27 +26,27 @@ const DEFAULT_CONFIG: AnnouncementBarConfig = {
     en: 'Season Special Offer',
   },
   subText: {
-    ar: 'شحن مجاني لكافة محافظات مصر للطلبات فوق 1000 ج.م مع كارت إهداء مجاني',
-    en: 'Free shipping across Egypt on orders over 1000 EGP + complimentary gift card',
+    ar: 'توصيل فاخر لكافة محافظات مصر مع تغليف ملكي وكارت إهداء مجاني',
+    en: 'Luxury nationwide delivery across Egypt with complimentary gift wrapping & card',
   },
   badge: {
-    ar: 'لفترة محدودة',
-    en: 'Limited Time',
+    ar: 'عروض جيفورا',
+    en: 'Givora Specials',
   },
   link: '/gift-boxes',
   countdownEndDate: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
   messages: [
     {
-      ar: 'شحن مجاني وتوصيل سريع لكافة محافظات ومراكز مصر',
-      en: 'Free shipping & fast delivery across all Egypt governorates',
+      ar: 'شحن سريع ومحمي لكافة محافظات ومراكز جمهورية مصر العربية',
+      en: 'Fast, secure shipping across all Egyptian governorates',
     },
     {
-      ar: 'مش مجرد هدية.. لحظة تذكارية تدوم بتغليف أنيق',
+      ar: 'مش مجرد هدية.. لحظة تذكارية تدوم بتغليف ملكي أنيق',
       en: 'More than a gift — an unforgettable memorable moment',
     },
     {
-      ar: 'تخصيص فوري بالاسم وحفر ليزر عالي الدقة على هداياك',
-      en: 'Instant personalization with precision laser engraving',
+      ar: 'تشكيلة استثنائية من البوكسات والهدايا الجاهزة والمخصصة لكافة المناسبات',
+      en: 'Exceptional collection of ready and bespoke gifts for all occasions',
     },
   ],
 };

@@ -183,6 +183,14 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
     siteNameEn: 'Givora',
   });
 
+  const [shippingPromo, setShippingPromo] = useState<{
+    enabled: boolean;
+    threshold: number;
+  }>({
+    enabled: false,
+    threshold: 1000,
+  });
+
   // Advance shipping transfer choice for COD
   const [codAdvanceMethod, setCodAdvanceMethod] = useState<'instapay' | 'wallet'>('instapay');
   const [selectedWalletId, setSelectedWalletId] = useState<string>('w1');
@@ -229,7 +237,27 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
         console.warn('Failed to fetch store settings:', err);
       }
     };
+
+    const fetchShippingSettings = async () => {
+      try {
+        const snap = await getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'shipping'));
+        if (snap.exists()) {
+          const data = snap.data();
+          setShippingPromo({
+            enabled: data.freeShippingEnabled === true,
+            threshold:
+              typeof data.globalThreshold === 'number'
+                ? data.globalThreshold
+                : parseFloat(data.globalThreshold) || 1000,
+          });
+        }
+      } catch (err) {
+        console.warn('Failed to fetch shipping settings in checkout:', err);
+      }
+    };
+
     fetchStoreSettings();
+    fetchShippingSettings();
   }, []);
 
   const {
@@ -332,7 +360,7 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
     );
   }, [cartItems]);
 
-  const isFreeShipping = subtotal >= 1000;
+  const isFreeShipping = shippingPromo.enabled && subtotal >= shippingPromo.threshold;
   const shippingFee = isFreeShipping ? 0 : (activeGovernorate?.shippingFee || 50);
   const total = Math.max(0, subtotal + shippingFee - (discountAmount || 0));
 
