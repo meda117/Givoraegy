@@ -217,6 +217,7 @@ export interface Product {
   
   basePrice: number;
   discountedPrice?: number;
+  costPrice?: number;
   discountPercent?: number;
   currency: string;
   
@@ -244,6 +245,7 @@ export interface Product {
   hasMaterials?: boolean;
   materials?: ProductVariationItem[];
   hasCustomOptions?: boolean;
+  customOptionsLabel?: string;
   customOptions?: ProductVariationItem[];
 
   // Customization Capabilities (Printable & Engravable)

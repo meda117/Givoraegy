@@ -37,81 +37,81 @@ export interface AdminPageEntry {
 export const DEFAULT_ADMIN_PAGES: AdminPageEntry[] = [
   {
     slug: 'about-us',
-    nameAr: 'عن جيفورا وقصة البراند',
+    nameAr: 'احنا مين؟ قصة جيفورا',
     nameEn: 'About Givora & Our Story',
-    subtitleAr: 'دار الهدايا الفاخرة وتنسيق المشاعر واللحظات الاستثنائية في مصر',
-    subtitleEn: 'The Egyptian house of luxury gifting, curated sentiments, and memorable moments',
+    subtitleAr: 'هدايا وبوكسات متنسقة بذوق عالي تفرّح اللي بتحبهم في كل مناسبة',
+    subtitleEn: 'The Egyptian house of luxury gifting, curated boxes, and memorable moments',
     contentAr:
-      'جيفورا (Givora) هي دار مصرية راقية متخصصة في صناعة وتقديم تجارب الإهداء المتكاملة. نؤمن بأن الهدية ليست مجرد منتج، بل هي رسالة محبة وتقدير وتخليد للحظات السعيدة.\n\nنقدم تشكيلة استثنائية ومتنوعة تشمل:\n• بوكسات الهدايا المنسقة والفاخرة لمختلف المناسبات.\n• إكسسوارات عصرية وهدايا تريندي جاهزة للشحن الفوري.\n• خيارات التخصيص الراقي ونقش الأسماء والرسائل التذكارية لمن يرغب في لمسة خاصة.\n• تجارب وهدايا رقمية مبتكرة تصنع لحظة لا تُنسى.\n\nنجمع في جيفورا بين أرقى الخامات، والتغليف الملكي الأنيق، والسرعة الفائقة في التوصيل لكافة محافظات مصر.',
+      'جيفورا (Givora) براند مصري راقي هدفه يسهّل عليك اختيار أحلى هدية تشرّفك قدام اللي بتحبهم. مؤمنين إن الهدية مش مجرد منتج، دي رسالة محبة وتقدير ولحظة حلوة بتفضل في البال.\n\nعندنا تشكيلة متنوعة تناسب كل الأذواق:\n• بوكسات هدايا متنسقة وشيك لكل المناسبات.\n• إكسسوارات عصرية وهدايا تريندي جاهزة للشحن الفوري.\n• منتجات تقدر تخصصها بالاسم أو الصورة لو حابب تضيف لمسة خاصة.\n\nبنجمعلك بين الخامات الحلوة، والتغليف الشيك اللي يفتح النفس، والتوصيل السريع لكل محافظات مصر.',
     contentEn:
-      'Givora is an upscale Egyptian luxury gifting brand dedicated to crafting timeless gifting experiences. We believe a gift is a profound statement of appreciation and affection.\n\nOur diverse collection features:\n• Curated luxury gift boxes for every celebration.\n• Trending gifts and accessories ready for immediate delivery.\n• Bespoke personalized items with custom names and heartfelt inscriptions.\n• Innovative digital memory gifts.\n\nWe unite exquisite craftsmanship, signature royal wrapping, and fast nationwide delivery across Egypt.',
+      'Givora is an upscale Egyptian luxury gifting brand dedicated to crafting timeless gifting experiences. We believe a gift is a profound statement of appreciation and affection.\n\nOur diverse collection features:\n• Curated luxury gift boxes for every celebration.\n• Trending gifts and accessories ready for immediate delivery.\n• Bespoke personalized items with custom names and heartfelt inscriptions.\n\nWe unite exquisite craftsmanship, signature royal wrapping, and fast nationwide delivery across Egypt.',
     iconName: 'Heart',
   },
   {
     slug: 'privacy-policy',
-    nameAr: 'سياسة الخصوصية وأمان البيانات',
+    nameAr: 'خصوصيتك وأمان بياناتك',
     nameEn: 'Privacy & Data Protection Policy',
-    subtitleAr: 'التزام تام بأعلى معايير السرية التامة وحماية بياناتك وصورك التذكارية',
+    subtitleAr: 'بياناتك وصورك في أمان تام وبأعلى درجات الخصوصية والسرية',
     subtitleEn: 'Committed to complete confidentiality and data protection',
     contentAr:
-      'نلتزم في جيفورا بأعلى معايير الأمان وحماية خصوصية عملائنا ومستلمي الهدايا:\n\n1. حماية وتشفير البيانات: كافة المعاملات والبيانات الشخصية مشفرة بتقنيات أمان متطورة.\n2. سرية الصور والرسائل التذكارية: أي صور شخصية أو نصوص خاصة تُرفع للتخصيص أو الطباعة تخضع لسرية تامة، ولا يطلع عليها سوى الفني المختص بتجهيز الطلب، ويتم حذفها نهائياً من خوادمنا فور تأكيد استلام الهدية ورضاكم عنها.\n3. خصوصية الإهداء وإخفاء السعر: نوفر خيار إخفاء تفاصيل السعر والفاتورة عند الرغبة في إرسال الهدية مباشرة للمستلم بكل خصوصية ورقي.',
+      'في جيفورا، راحتك وخصوصيتك عندنا رقم واحد:\n\n1. أمان بياناتك: كل بيانات طلبك وعنوانك محمية ومشفرة ومحدش بيشوفها غير فريق التجهيز والشحن عشان طلبك يوصلك مظبوط.\n2. سرية الصور والرسائل: أي صور شخصية أو كلام خاص بترفعه للطباعة أو التخصيص بيكون في سرية تامة، ومحدش بيطلع عليه غير المختص بتجهيز هديتك، وبيتمسح نهائياً بعد ما تستلم طلبك وتطمن عليه.\n3. خصوصية الإهداء (إخفاء السعر): لو بتبعت الهدية مباشرة للشخص اللي بتحبه، تقدر تفعل خيار إخفاء السعر وقت الطلب وهنغلفها بشكل شيك جداً من غير أي فاتورة أو أسعار.',
     contentEn:
       'At Givora, customer and recipient privacy is held to the highest international standards:\n\n1. Data Security & Encryption: All transactions and personal data are strictly encrypted.\n2. Confidentiality of Photos & Keepsakes: Uploaded personal photos and messages for gift customization are kept strictly private and permanently wiped from our systems following verified delivery.\n3. Discreet Gifting: We offer full price-hiding on parcels shipped directly to gift recipients.',
     iconName: 'Lock',
   },
   {
     slug: 'shipping-policy',
-    nameAr: 'سياسة الشحن والتوصيل',
+    nameAr: 'الشحن والتوصيل',
     nameEn: 'Shipping & Delivery Policy',
-    subtitleAr: 'توصيل موثوق وسريع يغطي جميع محافظات جمهورية مصر العربية الـ 27',
+    subtitleAr: 'بنوصّلك هديتك لحد باب البيت في كل محافظات مصر بأمان وسرعة',
     subtitleEn: 'Reliable express delivery across all 27 Egyptian governorates',
     contentAr:
-      'تغطي خدمات الشحن في جيفورا كافة محافظات ومراكز جمهورية مصر العربية الـ 27:\n\n• سرعة التجهيز: يتم شحن الهدايا الجاهزة خلال 24 ساعة، بينما تستغرق الهدايا التي تتطلب تخصيصاً أو تنسيقاً خاصاً من 24 إلى 48 ساعة عمل.\n• مدة التوصيل: من 1 إلى 2 يوم عمل للقاهرة والجيزة والإسكندرية، ومن 2 إلى 4 أيام عمل لباقي المحافظات.\n• التغليف المحمي: تُغلف الهدايا بحماية ثلاثية الطبقات تضمن وصول العلب وكروت الإهداء بحالتها الفاخرة دون أي خدش.\n• الشحن المجاني: يُطبق الشحن المجاني التلقائي وفق العروض الترويجية والحدود المحددة في المتجر.',
+      'خدمة الشحن في جيفورا بتغطي كل محافظات ومراكز مصر:\n\n• سرعة التجهيز: الهدايا الجاهزة بتتشحن خلال 24 ساعة، والهدايا اللي فيها تخصيص أو تجهيز خاص بتاخد من 24 لـ 48 ساعة عمل.\n• مدة التوصيل: من 1 لـ 2 يوم عمل للقاهرة والجيزة والإسكندرية، ومن 2 لـ 4 أيام عمل لباقي المحافظات.\n• تغليف آمن وشيك: بنغلف كل هدية بحماية ممتازة عشان العلب وكروت الإهداء توصلك زي الفل من غير أي خدش.\n• عروض الشحن المجاني: بتتطبق أوتوماتيك في السلة لما يكون في عرض شحن مجاني شغال على المتجر.',
     contentEn:
       'Givora delivers across all 27 Egyptian governorates with dedicated care:\n\n• Preparation Time: Ready gifts dispatch within 24 hours; custom-curated or personalized items take 24-48 business hours.\n• Delivery Duration: 1-2 business days for Cairo, Giza, and Alexandria; 2-4 business days for other governorates.\n• Protective Packaging: Triple-layer protective packaging ensures gifts arrive in pristine condition.\n• Free Shipping: Applied automatically in accordance with store promotions and thresholds.',
     iconName: 'Truck',
   },
   {
     slug: 'returns-policy',
-    nameAr: 'سياسة الاسترجاع والاستبدال والضمان',
+    nameAr: 'الاستبدال والضمان',
     nameEn: 'Returns, Refunds & Golden Guarantee',
-    subtitleAr: 'ضمان جيفورا الذهبي للجودة: حقك مضمون 100% مع استبدال فوري مجاني لأي عيب',
+    subtitleAr: 'ضمان جيفورا: حقك مضمون 100% واستبدال فوري مجاني لأي مشكلة',
     subtitleEn: 'Givora Golden Guarantee: 100% satisfaction and customer protection',
     contentAr:
-      'حقك محفوظ دائماً مع جيفورا وفقاً لقانون حماية المستهلك المصري:\n\n• المنتجات والهدايا الجاهزة: يحق للعميل طلب استرجاعها أو استبدالها خلال 14 يوماً من تاريخ الاستلام، بشرط أن تكون بحالتها الأصلية غير المستخدمة وبتغليفها الكامل.\n• المنتجات المصنعة أو المخصصة بناءً على طلب خاص (كالنقش بالاسم أو طباعة صور خاصة): نظراً لتصنيعها خصيصاً لمشتري محدد، لا تُسترجع إلا في حالة وجود عيب مصنعي أو خطأ في التنفيذ أو تلف أثناء النقل.\n• ضمان جيفورا الذهبي: في حال حدوث أي خطأ من طرفنا أو تلف أثناء الشحن، نتكفل باستبدال فوري مجاني وشامل لمصاريف الشحن، أو استرداد كامل للمبلغ خلال 24 ساعة عبر إنستاباي أو المحافظ الإلكترونية.',
+      'مع جيفورا اطمن خالص، حقك محفوظ دايماً:\n\n• الهدايا والمنتجات الجاهزة: تقدر تستبدلها أو ترجعها خلال 14 يوم من الاستلام طالما لسه بحالتها الأصلية وبتغليفها.\n• الهدايا المخصصة بالاسم أو الصورة: لأنها بتتعمل مخصوص ليك، مش بتترجع إلا لو فيها أي عيب صناعة أو غلطة في التنفيذ أو تلف حصل في الشحن — وساعتها بنستبدلها فوراً على حسابنا.\n• ضمان جيفورا الذهبي: لو حصل أي خطأ من ناحيتنا أو حاجة وصلت مش مظبوطة، بنبعتلك بديل جديد فوراً ومجاناً، أو بنرجّعلك فلوسك كاملة خلال 24 ساعة على إنستاباي أو المحفظة.',
     contentEn:
       'Your rights are fully protected under Egyptian Consumer Protection regulations:\n\n• Standard Ready Gifts: Eligible for return or exchange within 14 days of receipt, provided items are unused in original packaging.\n• Custom & Personalized Items: Since they are crafted specifically for a designated recipient, they are eligible for instant replacement or refund in case of manufacturing flaws, personalization errors, or shipping damage.\n• Givora Golden Guarantee: In the event of any defect or transit issue, we provide a 100% free immediate replacement or full refund within 24 hours via InstaPay or mobile wallets.',
     iconName: 'RotateCcw',
   },
   {
     slug: 'terms-and-conditions',
-    nameAr: 'الشروط والأحكام العامة',
+    nameAr: 'الشروط والأحكام',
     nameEn: 'Terms & Conditions',
-    subtitleAr: 'القواعد والسياسات المنظمة لخدمات ومشتريات متجر جيفورا',
+    subtitleAr: 'قواعد واضحة وبسيطة تضمن حقك وحقنا وتخليك مرتاح وانت بتطلب',
     subtitleEn: 'Rules and regulations governing Givora products and services',
     contentAr:
-      'الشروط والأحكام المنظمة للتعامل عبر متجر جيفورا الإلكتروني:\n\n• صحة البيانات: يتحمل العميل مسؤولية دقة أرقام الهواتف وعناوين التسليم المكتوبة.\n• تدقيق الطلبات المخصصة: يرجى مراجعة تهجئة الأسماء أو النصوص المطلوب نقشها بعناية، مع إمكانية تعديل أي تفاصيل بالتواصل مع خدمة العملاء خلال ساعتين من تقديم الطلب قبل بدء مرحلة التنفيذ.\n• إلغاء الطلبات: يمكن إلغاء الطلبات الجاهزة قبل شحنها، بينما تبدأ ورش العمل في تجهيز الطلبات الخاصة فور تأكيدها.\n• الملكية الفكرية: جميع التصاميم، الصور، والنصوص المعروضة على المتجر محمية بحقوق الملكية الفكرية لعلامة جيفورا.',
+      'عشان تجربتك معانا تكون سلسة ومريحة:\n\n• بيانات التوصيل: ياريت تتأكد من رقم الموبايل والعنوان صح وقت الطلب عشان المندوب يوصلك بسهولة من غير تأخير.\n• مراجعة التخصيص: لو بتطلب حفر اسم أو عبارة، راجع الحروف كويس، ولو حبيت تعدل أي حاجة كلمنا خلال ساعتين من الطلب قبل ما نبدأ التجهيز.\n• إلغاء الطلب: تقدر تلغي أي طلب جاهز قبل ما يخرج للشحن، والطلبات المخصصة بنبدأ تنفيذها فور التأكيد.\n• حقوق التصميم: كل الصور والتصاميم المعروضة على المتجر خاصة بعلامة جيفورا.',
     contentEn:
       'Terms and conditions governing purchases on Givora:\n\n• Accurate Information: Customers are responsible for providing correct contact and delivery address details.\n• Personalized Orders: Please verify text and spelling carefully. Edits are accommodated within 2 hours of placement before production begins.\n• Cancellations: Ready orders may be cancelled prior to dispatch. Custom orders enter active preparation upon confirmation.\n• Intellectual Property: All designs, branding, and imagery are proprietary assets of Givora.',
     iconName: 'ShieldCheck',
   },
   {
     slug: 'faq',
-    nameAr: 'الأسئلة الشائعة والأجوبة',
+    nameAr: 'أسئلة كتير بتتسأل',
     nameEn: 'Frequently Asked Questions',
-    subtitleAr: 'إجابات وافية وشاملة على جميع استفساراتكم حول المنتجات والطلب والتوصيل',
+    subtitleAr: 'إجابات سريعة وواضحة على كل الأسئلة اللي ممكن تيجي في بالك',
     subtitleEn: 'Comprehensive answers to all your questions about orders, products, and delivery',
     contentAr:
-      'إجابات أهم الأسئلة الشائعة لدى عملاء جيفورا:\n\n• ما هي أنواع الهدايا المتوفرة في المتجر؟\nنوفر بوكسات هدايا متكاملة، إكسسوارات راقية، عطور وساعات، ورود، هدايا جاهزة للشحن الفوري، بالإضافة إلى منتجات قابلة للتخصيص بالاسم والصورة وهدايا رقمية مبتكرة.\n\n• هل يمكن إرسال الهدية للمستلم مباشرة بدون معرفة السعر؟\nنعم بكل تأكيد! يمكنك تفعيل خيار "إخفاء السعر عن المستلم" عند الدفع، وسنقوم بتغليف الهدية وإرفاق كارت إهداء خاص دون وضع أي فواتير سعرية.\n\n• كم يستغرق تجهيز وتوصيل الطلبات؟\nالهدايا الجاهزة تُشحن خلال 24 ساعة، والهدايا المخصصة خلال 24-48 ساعة، والتوصيل يستغرق 1-2 يوم للقاهرة والإسكندرية و2-4 أيام لباقي المحافظات.\n\n• ما هي طرق الدفع المتاحة؟\nندعم الدفع عند الاستلام، التحويل الفوري عبر إنستاباي (InstaPay)، وكافة المحافظ الإلكترونية المصرية (فودافون كاش، أورنج، اتصالات، وي باي).',
+      'إجابات أكتر الأسئلة اللي عملاء جيفورا بيسألوها:\n\n• إيه أنواع الهدايا الموجودة في المتجر؟\nعندنا بوكسات هدايا متنسقة وشيك، إكسسوارات وهدايا تريندي، عطور وساعات، هدايا جاهزة للشحن الفوري، وكمان منتجات تقدر تخصصها بالاسم أو الصورة.\n\n• ينفع أبعت الهدية للشخص مباشرة من غير ما يعرف سعرها؟\nأكيد طبعاً! فعّل خيار "إخفاء السعر" وقت إتمام الطلب وهنغلفها بشكل فخم مع كارت إهداء برسالتك ومن غير أي أسعار.\n\n• الطلب بياخد وقت قد إيه عشان يوصل؟\nالهدايا الجاهزة بتتشحن خلال 24 ساعة، والمخصصة خلال 24-48 ساعة، والتوصيل بياخد 1-2 يوم للقاهرة والجيزة وإسكندرية و2-4 أيام لباقي المحافظات.\n\n• إيه طرق الدفع المتاحة؟\nمتاح الدفع عند الاستلام، والتحويل الفوري على إنستاباي (InstaPay)، وكل المحافظ الإلكترونية (فودافون كاش، أورنج، اتصالات، وي باي).',
     contentEn:
-      'Frequently Asked Questions at Givora:\n\n• What types of gifts do you offer?\nWe provide curated gift boxes, trending accessories, ready-to-ship gifts, bespoke personalized items, and digital keepsakes.\n\n• Can the gift be sent directly to the recipient without pricing?\nAbsolutely. Select "Hide Price" at checkout and we will package the gift with a custom card without any financial invoices.\n\n• How long does preparation and shipping take?\nReady gifts dispatch within 24 hours, custom items in 24-48 hours. Delivery takes 1-2 days for Cairo/Alexandria, and 2-4 days for other regions.\n\n• What payment methods are supported?\nWe accept Cash on Delivery, InstaPay instant transfers, and all Egyptian mobile wallets.',
+      'Frequently Asked Questions at Givora:\n\n• What types of gifts do you offer?\nWe provide curated gift boxes, trending accessories, ready-to-ship gifts, and bespoke personalized items.\n\n• Can the gift be sent directly to the recipient without pricing?\nAbsolutely. Select "Hide Price" at checkout and we will package the gift with a custom card without any financial invoices.\n\n• How long does preparation and shipping take?\nReady gifts dispatch within 24 hours, custom items in 24-48 hours. Delivery takes 1-2 days for Cairo/Alexandria, and 2-4 days for other regions.\n\n• What payment methods are supported?\nWe accept Cash on Delivery, InstaPay instant transfers, and all Egyptian mobile wallets.',
     iconName: 'HelpCircle',
   },
   {
     slug: 'contact-us',
-    nameAr: 'تواصل معنا وخدمة العملاء',
+    nameAr: 'تواصل معنا',
     nameEn: 'Contact Us & Concierge',
-    subtitleAr: 'فريق كونسيرج جيفورا متاح يومياً لمساعدتك في اختيار وتجهيز هديتك المثالية',
+    subtitleAr: 'فريق جيفورا معاك كل يوم عشان نساعدك تختار وتجهز أحلى هدية',
     subtitleEn: 'The Givora concierge team is available daily to assist with gift curation',
     contentAr:
       'فريق خدمة عملاء وكونسيرج جيفورا يسعد دائماً بالتواصل معكم وتقديم المساعدة في كل ما يخص هداياكم:\n\n• واتساب مباشر: متاح يومياً على مدار الأسبوع للرد السريع وتنسيق الطلبات الخاصة.\n• اتصال هاتفي: للتواصل المباشر والاستفسارات العاجلة.\n• البريد الإلكتروني: لاستفسارات الهدايا المؤسسية والشركات والمناسبات الكبرى.\n• مواعيد العمل: يومياً من الساعة 10:00 صباحاً حتى 11:00 مساءً بتوقيت القاهرة.',

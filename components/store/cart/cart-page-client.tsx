@@ -213,9 +213,60 @@ export function CartPageClient({ locale }: CartPageClientProps) {
                       </button>
                     </div>
 
-                    {/* Customization Snapshot Details */}
+                    {/* Selected Variants & Customization Snapshot Details */}
                     {snap && (
-                      <div className="mt-2.5 p-2.5 rounded-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] text-xs text-[var(--text-secondary)] space-y-1">
+                      snap.selectedAttributes ||
+                      snap.selectedColor ||
+                      snap.selectedSize ||
+                      snap.selectedMaterial ||
+                      snap.selectedShape ||
+                      snap.nameToEngrave ||
+                      snap.engravingDate ||
+                      snap.fontStyle ||
+                      snap.customerText ||
+                      (snap.uploadedImages && snap.uploadedImages.length > 0) ||
+                      snap.specialInstructions
+                    ) && (
+                      <div className="mt-2.5 p-2.5 rounded-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] text-xs text-[var(--text-secondary)] space-y-1.5">
+                        {/* Selected Variants Badges */}
+                        {(snap.selectedAttributes && Object.keys(snap.selectedAttributes).length > 0) ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {Object.entries(snap.selectedAttributes).map(([k, v]) => (
+                              <span
+                                key={k}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xs bg-[var(--card-bg)] border border-[var(--border-color)] text-[11px]"
+                              >
+                                <span className="text-[var(--text-secondary)]">{k}:</span>
+                                <strong className="text-[var(--text-main)]">{v}</strong>
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          (snap.selectedColor || snap.selectedSize || snap.selectedMaterial || snap.selectedShape) && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {snap.selectedColor && (
+                                <span className="px-2 py-0.5 rounded-xs bg-[var(--card-bg)] border border-[var(--border-color)] text-[11px]">
+                                  {isAr ? 'اللون:' : 'Color:'} <strong className="text-[var(--text-main)]">{snap.selectedColor}</strong>
+                                </span>
+                              )}
+                              {snap.selectedSize && (
+                                <span className="px-2 py-0.5 rounded-xs bg-[var(--card-bg)] border border-[var(--border-color)] text-[11px]">
+                                  {isAr ? 'المقاس:' : 'Size:'} <strong className="text-[var(--text-main)]">{snap.selectedSize}</strong>
+                                </span>
+                              )}
+                              {snap.selectedMaterial && (
+                                <span className="px-2 py-0.5 rounded-xs bg-[var(--card-bg)] border border-[var(--border-color)] text-[11px]">
+                                  {isAr ? 'الخامة:' : 'Material:'} <strong className="text-[var(--text-main)]">{snap.selectedMaterial}</strong>
+                                </span>
+                              )}
+                              {snap.selectedShape && (
+                                <span className="px-2 py-0.5 rounded-xs bg-[var(--card-bg)] border border-[var(--border-color)] text-[11px]">
+                                  {isAr ? 'الشكل:' : 'Shape:'} <strong className="text-[var(--text-main)]">{snap.selectedShape}</strong>
+                                </span>
+                              )}
+                            </div>
+                          )
+                        )}
                         {snap.nameToEngrave && (
                           <div className="flex items-center gap-1.5">
                             <Type className="h-3.5 w-3.5 text-[var(--text-main)]" />

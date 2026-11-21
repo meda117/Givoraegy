@@ -6,15 +6,13 @@ import {
   Plus,
   Search,
   Eye,
+  Pencil,
   Trash2,
   Gift,
   Package,
-  Printer,
-  Sparkles,
   ToggleLeft,
   ToggleRight,
   RefreshCw,
-  AlertTriangle,
 } from 'lucide-react';
 import { collection, getDocs, deleteDoc, doc, updateDoc, query, orderBy } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
@@ -22,8 +20,8 @@ import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { formatPrice } from '@/lib/utils';
-import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
+import { formatPrice, calculateDiscount } from '@/lib/utils';
+import { getCachedData, setCachedData } from '@/lib/cache/admin-cache';
 import type { Locale, ProductType } from '@/types';
 
 interface RealProductItem {
@@ -35,6 +33,7 @@ interface RealProductItem {
   basePrice?: number;
   price?: number;
   discountedPrice?: number;
+  costPrice?: number;
   inventory?: number;
   mainCategory?: string;
   updatedAt?: string;
@@ -47,17 +46,17 @@ const TYPE_ICONS: Record<string, any> = {
   'gift-box': Gift,
   standard: Package,
   physical: Package,
-  printed: Printer,
-  engraved: Sparkles,
+  printed: Package,
+  engraved: Package,
 };
 
 const TYPE_LABELS: Record<string, { ar: string; en: string }> = {
   gift_box: { ar: 'بوكس هدايا', en: 'Gift Box' },
   'gift-box': { ar: 'بوكس هدايا', en: 'Gift Box' },
-  standard: { ar: 'منتج قياسي', en: 'Standard' },
-  physical: { ar: 'منتج قياسي', en: 'Standard' },
-  printed: { ar: 'منتج مطبوع', en: 'Printed' },
-  engraved: { ar: 'منتج محفور', en: 'Engraved' },
+  standard: { ar: 'منتج عادي', en: 'Standard' },
+  physical: { ar: 'منتج عادي', en: 'Standard' },
+  printed: { ar: 'منتج عادي (طباعة)', en: 'Standard (Printed)' },
+  engraved: { ar: 'منتج عادي (حفر)', en: 'Standard (Engraved)' },
 };
 
 const STATUS_LABELS: Record<string, { ar: string; en: string }> = {
@@ -97,6 +96,7 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
           status: data.status || 'draft',
           basePrice: data.basePrice ?? data.price ?? 0,
           discountedPrice: data.discountedPrice,
+          costPrice: data.costPrice,
           inventory: data.inventory ?? 0,
           mainCategory: data.mainCategory || 'general',
           updatedAt: data.updatedAt ? new Date(data.updatedAt).toLocaleDateString('ar-EG') : '—',
@@ -121,6 +121,7 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
             status: data.status || 'draft',
             basePrice: data.basePrice ?? data.price ?? 0,
             discountedPrice: data.discountedPrice,
+            costPrice: data.costPrice,
             inventory: data.inventory ?? 0,
             mainCategory: data.mainCategory || 'general',
             updatedAt: data.updatedAt ? new Date(data.updatedAt).toLocaleDateString('ar-EG') : '—',
@@ -439,10 +440,31 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
                         </button>
                       </td>
                       <td className="font-bold text-sm sm:text-base text-neutral-900 dark:text-white">
-                        {formatPrice(product.basePrice || 0, 'EGP', locale)}
-                        {product.discountedPrice && product.discountedPrice < (product.basePrice || 0) && (
-                          <span className="block text-xs text-neutral-400 line-through font-normal">
-                            {formatPrice(product.discountedPrice, 'EGP', locale)}
+                        {product.discountedPrice && product.discountedPrice < (product.basePrice || 0) ? (
+                          <div>
+                            <div className="flex items-center gap-1.5">
+                              <span>{formatPrice(product.discountedPrice, 'EGP', locale)}</span>
+                              <span className="text-[10px] font-black px-1.5 py-0.5 rounded-xs bg-red-600 text-white">
+                                -{calculateDiscount(product.basePrice || 0, product.discountedPrice)}%
+                              </span>
+                            </div>
+                            <span className="block text-xs text-neutral-400 line-through font-normal">
+                              {formatPrice(product.basePrice || 0, 'EGP', locale)}
+                            </span>
+                          </div>
+                        ) : (
+                          <span>{formatPrice(product.basePrice || 0, 'EGP', locale)}</span>
+                        )}
+                        {product.costPrice && product.costPrice > 0 && (
+                          <span className="block text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                            {isAr ? 'ربح:' : 'Profit:'}{' '}
+                            {formatPrice(
+                              ((product.discountedPrice && product.discountedPrice < (product.basePrice || 0)
+                                ? product.discountedPrice
+                                : product.basePrice || 0) - product.costPrice),
+                              'EGP',
+                              locale
+                            )}
                           </span>
                         )}
                       </td>
@@ -462,6 +484,15 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
                       </td>
                       <td className="text-end">
                         <div className="inline-flex items-center gap-1">
+                          <Link href={`/${locale}/admin/products/new?edit=${product.id}`}>
+                            <button
+                              className="p-1.5 text-neutral-500 hover:text-black dark:hover:text-white rounded-xs transition-colors"
+                              title={isAr ? 'تعديل المنتج' : 'Edit Product'}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          </Link>
+
                           <Link href={`/${locale}/products/${product.id}`} target="_blank">
                             <button
                               className="p-1.5 text-neutral-400 hover:text-black dark:hover:text-white rounded-xs transition-colors"

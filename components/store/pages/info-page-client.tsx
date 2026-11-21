@@ -141,12 +141,12 @@ export function InfoPageClient({
     {
       cat: 'boxes',
       q: {
-        ar: 'ما هي أنواع وتشكيلات الهدايا المتاحة في جيفورا؟',
+        ar: 'إيه أنواع الهدايا الموجودة في جيفورا؟',
         en: 'What types and collections of gifts are available at Givora?',
       },
       a: {
-        ar: 'نقدم في جيفورا تشكيلة شاملة ومتنوعة تلبي كافة الأذواق والمناسبات: بوكسات هدايا متكاملة ومنسقة، هدايا جاهزة للشحن الفوري، إكسسوارات عصرية وتريندي، عطور وساعات، بالإضافة إلى إمكانية التخصيص الراقي ونقش الأسماء والعبارات الخاصة وتجارب الهدايا الرقمية.',
-        en: 'At Givora, we offer an expansive luxury selection: curated multi-item gift boxes, ready-to-ship gifts, trending accessories, elegant watches, perfumes, along with bespoke personalization options and digital memory experiences.',
+        ar: 'في جيفورا هتلاقي تشكيلة كبيرة ومتنوعة تناسب كل الأذواق والمناسبات: بوكسات هدايا متنسقة وجاهزة، هدايا تريندي وإكسسوارات شيك جاهزة للشحن الفوري، عطور وساعات، وكمان منتجات تقدر تخصصها بالاسم أو الصورة عشان هديتك تكون مختلفة ومميزة.',
+        en: 'At Givora, we offer a curated luxury selection: coordinated gift boxes, ready-to-ship gifts, trending accessories, elegant watches, perfumes, along with bespoke personalization options.',
       },
     },
     {
@@ -372,13 +372,13 @@ export function InfoPageClient({
               </h2>
               <p className="text-[var(--text-secondary)] leading-relaxed">
                 {isAr
-                  ? 'انطلقت جيفورا (Givora) من رؤية متكاملة لصناعة تجارب الإهداء في مصر. نؤمن بأن الهدية ليست مجرد منتج يُشترى، بل هي ترجمة صادقة لمشاعر التقدير والمحبة ووسيلة لتخليد اللحظات الاستثنائية.'
+                  ? 'بدأنا جيفورا (Givora) عشان نغيّر فكرة اختيار الهدية في مصر؛ مؤمنين إن الهدية مش مجرد حاجة بتتجاب، دي إحساس حلو ولحظة بتفضل مع اللي بتحبه طول العمر.'
                   : 'Givora was founded on a vision to elevate gifting experiences in Egypt. We believe a gift is more than a product—it is an authentic statement of affection, gratitude, and lasting memories.'}
               </p>
               <p className="text-[var(--text-secondary)] leading-relaxed">
                 {isAr
-                  ? 'لذلك نوفر تشكيلة فريدة تتنوع بين بوكسات الهدايا المنسقة بعناية فائقة، والهدايا الجاهزة للشحن الفوري، والإكسسوارات الأنيقة، إلى جانب خيارات التخصيص الراقي ونقش الأسماء والعبارات التذكارية، وتجارب الهدايا الرقمية التي تصنع مفاجأة مبهرة.'
-                  : 'We curate a rich selection spanning meticulously coordinated gift boxes, ready-to-ship luxury gifts, trending accessories, as well as bespoke personalized engravings and innovative digital gifting experiences.'}
+                  ? 'عشان كده جمعنالك في مكان واحد بوكسات هدايا متنسقة بذوق عالي، وهدايا تريندي وإكسسوارات جاهزة للشحن الفوري، وكمان خيارات تخصيص بالاسم أو الصورة للي حابب يضيف لمسته الخاصة.'
+                  : 'We curate a rich selection spanning meticulously coordinated gift boxes, ready-to-ship luxury gifts, trending accessories, as well as bespoke personalized keepsakes crafted with care.'}
               </p>
             </div>
 

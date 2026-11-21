@@ -155,10 +155,10 @@ export function StoreFooter() {
               </div>
               <div>
                 <p className="text-xs font-bold text-white tracking-wide">
-                  {isAr ? 'هدايا فاخرة وبوكسات استثنائية' : 'Curated Luxury Gifts'}
+                  {isAr ? 'هدايا شيك وبوكسات معموله بحب' : 'Curated Luxury Gifts'}
                 </p>
                 <p className="text-[11px] text-neutral-500">
-                  {isAr ? 'تشكيلة واسعة من الهدايا الجاهزة والمخصصة المنسقة بأعلى معايير الرقي' : 'Diverse collection of ready and bespoke gifts'}
+                  {isAr ? 'تشكيلة مميزة من الهدايا الجاهزة والمخصصة بذوق عالي وتغليف يشرّفك' : 'Diverse collection of ready and bespoke gifts'}
                 </p>
               </div>
             </div>
@@ -169,10 +169,10 @@ export function StoreFooter() {
               </div>
               <div>
                 <p className="text-xs font-bold text-white tracking-wide">
-                  {isAr ? 'شحن لجميع المحافظات الـ 27' : 'Express Delivery in Egypt'}
+                  {isAr ? 'بنوصل لكل محافظات مصر' : 'Express Delivery in Egypt'}
                 </p>
                 <p className="text-[11px] text-neutral-500">
-                  {isAr ? 'توصيل سريع للقاهرة والدلتا والصعيد ومدن القناة' : 'Fast and reliable delivery across Egypt'}
+                  {isAr ? 'توصيل سريع وآمن للقاهرة والجيزة وإسكندرية وكل المحافظات' : 'Fast and reliable delivery across Egypt'}
                 </p>
               </div>
             </div>
@@ -183,10 +183,10 @@ export function StoreFooter() {
               </div>
               <div>
                 <p className="text-xs font-bold text-white tracking-wide">
-                  {isAr ? 'سرية تامة وضمان الاستبدال' : 'Discreet Gifting & Guarantee'}
+                  {isAr ? 'خصوصية كاملة وضمان حقك' : 'Discreet Gifting & Guarantee'}
                 </p>
                 <p className="text-[11px] text-neutral-500">
-                  {isAr ? 'إخفاء الأسعار عند الإهداء وضمان استبدال فوري' : 'Hide prices toggle & 100% defect guarantee'}
+                  {isAr ? 'تقدر تخفي السعر لو هتبعتها هدية، وضمان استبدال فوري لأي مشكلة' : 'Hide prices toggle & 100% defect guarantee'}
                 </p>
               </div>
             </div>
@@ -213,14 +213,14 @@ export function StoreFooter() {
                 GIVORA
               </span>
               <p className="text-[11px] text-neutral-500 tracking-wider mt-0.5 uppercase">
-                {isAr ? 'براند الهدايا الفاخرة والمفاجآت التذكارية' : 'Luxury Gifting & Experiences'}
+                {isAr ? 'هدايا وبوكسات تفرّح اللي بتحبهم' : 'Luxury Gifting & Curated Boxes'}
               </p>
             </div>
 
             <p className="text-xs text-neutral-400 leading-relaxed">
               {isAr
-                ? 'جيفورا هو براند مصري راقٍ متخصص في تصميم أرقى بوكسات الهدايا، والمصنوعات المخصصة بالاسم والصورة، والتجارب الرقمية التذكارية المخلدة لأهم لحظاتكم.'
-                : 'Givora is an upscale Egyptian gifting brand dedicated to curated boxes, personalized keepsakes, and memorable digital gift experiences.'}
+                ? 'جيفورا براند مصري معمول عشان يسهّل عليك اختيار أحلى هدية؛ بوكسات متنسقة بذوق عالي، هدايا تريندي جاهزة ومخصصة بالاسم والصورة، بتغليف شيك يوصل لحد باب البيت.'
+                : 'Givora is an upscale Egyptian gifting brand dedicated to curated gift boxes, trending gifts, and personalized keepsakes crafted with care.'}
             </p>
 
             <div className="text-[11px] text-neutral-500 space-y-1.5 pt-2 border-t border-neutral-900">

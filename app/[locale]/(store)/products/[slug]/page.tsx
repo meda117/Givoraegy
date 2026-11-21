@@ -1,4 +1,3 @@
-import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { getProductBySlugRest, getRelatedProductsRest } from '@/lib/firebase/rest';
 import { ProductDetailClient } from '@/components/store/product/product-detail-client';
@@ -9,42 +8,150 @@ export const dynamic = 'force-dynamic';
 
 type Props = { params: Promise<{ locale: string; slug: string }> };
 
+function resolveLocalized(val: any, locale: Locale): string {
+  if (!val) return '';
+  if (typeof val === 'string') return val;
+  return val[locale] || val.ar || val.en || '';
+}
+
+function getBaseUrl(): string {
+  return (process.env.NEXT_PUBLIC_APP_URL || 'https://givora.vercel.app').replace(/\/$/, '');
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, slug } = await params;
+  const loc = locale as Locale;
   const product = await getProductBySlugRest(slug);
 
   if (!product) {
     return {
-      title: locale === 'ar' ? 'الهدية غير موجودة | Givora' : 'Product Not Found | Givora',
+      title: loc === 'ar' ? 'الهدية غير موجودة | جيفورا' : 'Product Not Found | Givora',
+      robots: { index: false, follow: false },
     };
   }
 
-  const productName = t(product.name, locale as Locale);
-  const productDesc = t(product.shortDescription || product.description, locale as Locale);
-  const coverImage = product.images?.find((img) => img.isCover)?.url || product.images?.[0]?.url;
+  const productName = t(product.name, loc);
+  const fallbackDesc = t(product.shortDescription || product.description, loc);
+  const seoTitle = resolveLocalized(product.seo?.title, loc) || `${productName} | ${loc === 'ar' ? 'جيفورا' : 'Givora'}`;
+  const seoDesc = (resolveLocalized(product.seo?.description, loc) || fallbackDesc || productName).slice(0, 160);
+  const coverImage =
+    product.seo?.ogImage ||
+    product.images?.find((img) => img.isCover)?.url ||
+    product.images?.[0]?.url;
+
+  const keywords = Array.isArray(product.seo?.keywords) && product.seo.keywords.length > 0
+    ? product.seo.keywords
+    : [productName, loc === 'ar' ? 'جيفورا' : 'Givora', loc === 'ar' ? 'هدايا مصر' : 'Egypt Gifts'];
+
+  const canonicalUrl = `${getBaseUrl()}/${loc}/products/${encodeURIComponent(slug)}`;
 
   return {
-    title: `${productName} | Givora`,
-    description: productDesc,
+    title: seoTitle,
+    description: seoDesc,
+    keywords,
+    alternates: {
+      canonical: canonicalUrl,
+    },
+    robots: {
+      index: !product.seo?.noIndex,
+      follow: !product.seo?.noIndex,
+    },
     openGraph: {
-      title: `${productName} | Givora`,
-      description: productDesc,
+      title: seoTitle,
+      description: seoDesc,
+      url: canonicalUrl,
+      siteName: loc === 'ar' ? 'جيفورا | Givora' : 'Givora',
+      locale: loc === 'ar' ? 'ar_EG' : 'en_US',
+      type: 'website',
+      images: coverImage
+        ? [
+            {
+              url: coverImage,
+              width: 1200,
+              height: 630,
+              alt: productName,
+            },
+          ]
+        : [],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: seoTitle,
+      description: seoDesc,
       images: coverImage ? [coverImage] : [],
     },
   };
 }
 
+function buildProductJsonLd(product: Product, locale: Locale, slug: string) {
+  const name = t(product.name, locale);
+  const description =
+    resolveLocalized(product.seo?.description, locale) ||
+    t(product.shortDescription || product.description, locale) ||
+    name;
+  const images = (product.images || [])
+    .map((img: any) => (typeof img === 'string' ? img : img?.url))
+    .filter(Boolean);
+  const hasDiscount = !!product.discountedPrice && product.discountedPrice < product.basePrice;
+  const finalPrice = hasDiscount ? product.discountedPrice! : product.basePrice;
+  const url = `${getBaseUrl()}/${locale}/products/${encodeURIComponent(slug)}`;
+
+  const schema: Record<string, any> = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name,
+    description,
+    image: images,
+    sku: product.sku || product.id,
+    brand: {
+      '@type': 'Brand',
+      name: 'Givora',
+    },
+    offers: {
+      '@type': 'Offer',
+      url,
+      priceCurrency: 'EGP',
+      price: finalPrice,
+      availability:
+        product.inventory !== undefined && product.inventory <= 0
+          ? 'https://schema.org/OutOfStock'
+          : 'https://schema.org/InStock',
+      itemCondition: 'https://schema.org/NewCondition',
+    },
+  };
+
+  if (product.ratings?.count && product.ratings.count > 0) {
+    schema.aggregateRating = {
+      '@type': 'AggregateRating',
+      ratingValue: product.ratings.average,
+      reviewCount: product.ratings.count,
+    };
+  }
+
+  return schema;
+}
+
 export default async function ProductDetailPage({ params }: Props) {
   const { locale, slug } = await params;
+  const loc = locale as Locale;
   const product = await getProductBySlugRest(slug);
   const relatedProducts = product ? await getRelatedProductsRest(product, 4) : [];
+  const jsonLd = product ? buildProductJsonLd(product, loc, slug) : null;
 
   return (
-    <ProductDetailClient
-      product={product}
-      slug={slug}
-      locale={locale as Locale}
-      relatedProducts={relatedProducts}
-    />
+    <>
+      {jsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
+      )}
+      <ProductDetailClient
+        product={product}
+        slug={slug}
+        locale={loc}
+        relatedProducts={relatedProducts}
+      />
+    </>
   );
 }

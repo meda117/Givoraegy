@@ -42,7 +42,6 @@
     "home": "Home",
     "giftBoxes": "Gift Boxes",
     "trendingGifts": "Trending Gifts",
-    "digitalGifts": "Digital Gifts",
     "account": "My Account",
     "cart": "Cart",
     "wishlist": "Wishlist",
@@ -55,7 +54,7 @@
   },
   "home": {
     "heroTitle": "The Most Beautiful Gifts, Delivered with Luxury",
-    "heroSubtitle": "Discover our curated collection of gift boxes, personalized gifts, and digital experiences",
+    "heroSubtitle": "Discover our curated collection of luxury gift boxes, trending gifts, and personalized keepsakes",
     "heroCta": "Shop Now",
     "heroCtaSecondary": "Explore Collections",
     "trendingTitle": "Trending Now",
@@ -63,19 +62,16 @@
     "newArrivalsTitle": "New Arrivals",
     "featuredBoxesTitle": "Featured Gift Boxes",
     "personalizedTitle": "Personalized Gifts",
-    "digitalTitle": "Digital Experiences",
     "offersTitle": "Special Offers",
     "reviewsTitle": "What Our Customers Say",
     "categoryGiftBoxes": "Gift Boxes",
     "categoryGiftBoxesDesc": "Carefully curated luxury gift collections",
     "categoryTrending": "Trending Gifts",
-    "categoryTrendingDesc": "The latest creative gift trends",
-    "categoryDigital": "Digital Gifts",
-    "categoryDigitalDesc": "Unforgettable digital experiences"
+    "categoryTrendingDesc": "The latest creative gift trends"
   },
   "product": {
     "addToCart": "Add to Cart",
-    "buyNow": "Buy Now",
+    "buyNow": "Order Now",
     "addToWishlist": "Add to Wishlist",
     "removeFromWishlist": "Remove from Wishlist",
     "inWishlist": "In Wishlist",
@@ -100,9 +96,7 @@
     "uploadImage": "Upload Image",
     "variants": "Options",
     "selectVariant": "Select",
-    "boxContents": "Box Contents",
-    "digitalDelivery": "Digital Delivery",
-    "digitalDeliveryInfo": "A delivery link will be sent after your order is confirmed"
+    "boxContents": "Box Contents"
   },
   "cart": {
     "title": "Shopping Cart",

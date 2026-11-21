@@ -1169,29 +1169,42 @@ I would like to follow up on order status and delivery.`
                       </div>
 
                       {/* Selected Variants */}
-                      {(snap?.selectedColor || snap?.selectedSize || snap?.selectedMaterial || snap?.selectedShape) && (
+                      {((snap as any)?.selectedAttributes && Object.keys((snap as any).selectedAttributes).length > 0) ? (
                         <div className="flex flex-wrap gap-1.5 pt-1 text-[11px]">
-                          {snap.selectedColor && (
-                            <span className="px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-[var(--text-main)] border border-[var(--border-color)]">
-                              {isAr ? 'اللون:' : 'Color:'} {snap.selectedColor}
+                          {Object.entries((snap as any).selectedAttributes as Record<string, string>).map(([k, v]) => (
+                            <span
+                              key={k}
+                              className="px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-[var(--text-main)] border border-[var(--border-color)]"
+                            >
+                              {k}: <strong>{v}</strong>
                             </span>
-                          )}
-                          {snap.selectedSize && (
-                            <span className="px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-[var(--text-main)] border border-[var(--border-color)]">
-                              {isAr ? 'المقاس:' : 'Size:'} {snap.selectedSize}
-                            </span>
-                          )}
-                          {snap.selectedMaterial && (
-                            <span className="px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-[var(--text-main)] border border-[var(--border-color)]">
-                              {isAr ? 'الخامة:' : 'Material:'} {snap.selectedMaterial}
-                            </span>
-                          )}
-                          {snap.selectedShape && (
-                            <span className="px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-[var(--text-main)] border border-[var(--border-color)]">
-                              {isAr ? 'الشكل:' : 'Shape:'} {snap.selectedShape}
-                            </span>
-                          )}
+                          ))}
                         </div>
+                      ) : (
+                        (snap?.selectedColor || snap?.selectedSize || snap?.selectedMaterial || snap?.selectedShape) && (
+                          <div className="flex flex-wrap gap-1.5 pt-1 text-[11px]">
+                            {snap.selectedColor && (
+                              <span className="px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-[var(--text-main)] border border-[var(--border-color)]">
+                                {isAr ? 'اللون:' : 'Color:'} {snap.selectedColor}
+                              </span>
+                            )}
+                            {snap.selectedSize && (
+                              <span className="px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-[var(--text-main)] border border-[var(--border-color)]">
+                                {isAr ? 'المقاس:' : 'Size:'} {snap.selectedSize}
+                              </span>
+                            )}
+                            {snap.selectedMaterial && (
+                              <span className="px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-[var(--text-main)] border border-[var(--border-color)]">
+                                {isAr ? 'الخامة:' : 'Material:'} {snap.selectedMaterial}
+                              </span>
+                            )}
+                            {snap.selectedShape && (
+                              <span className="px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-[var(--text-main)] border border-[var(--border-color)]">
+                                {isAr ? 'الشكل:' : 'Shape:'} {snap.selectedShape}
+                              </span>
+                            )}
+                          </div>
+                        )
                       )}
 
                       {/* Engraving / Custom Text */}

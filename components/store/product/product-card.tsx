@@ -82,7 +82,7 @@ export function ProductCard({ product, locale }: ProductCardProps) {
           <div className="absolute top-2.5 start-2.5 flex flex-col gap-1.5 z-10 pointer-events-none">
             {hasDiscount && (
               <span className="bg-red-600 text-white text-xs font-black px-2.5 py-0.5 rounded-xs tracking-wider shadow-xs">
-                {discountPercent}% {locale === 'ar' ? 'خصم' : 'OFF'}
+                SALE -{discountPercent}%
               </span>
             )}
             {product.isNewArrival && (
@@ -142,7 +142,7 @@ export function ProductCard({ product, locale }: ProductCardProps) {
             )}
           >
             <ShoppingBag className="h-4 w-4" />
-            <span>{locale === 'ar' ? 'تخصيص وطلب الهدية' : 'Customize & Order'}</span>
+            <span>{locale === 'ar' ? 'شوف التفاصيل واطلب' : 'View & Order'}</span>
           </Link>
         </div>
 
