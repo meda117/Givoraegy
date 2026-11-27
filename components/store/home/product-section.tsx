@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
-import { collection, getDocs, query, where, limit } from 'firebase/firestore';
+import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { ProductCard } from '@/components/store/product/product-card';
 import { ProductGridSkeleton } from '@/components/ui/skeleton';
@@ -21,58 +21,42 @@ export function ProductSection({ title, source, locale, mainCategory, viewAllHre
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    let isSubscribed = true;
+    setIsLoading(true);
+    const unsubscribe = onSnapshot(
+      collection(db, 'products'),
+      (snap) => {
+        const live: Product[] = [];
+        snap.forEach((docSnap) => {
+          const data = docSnap.data() as Product;
+          if (data.status === 'published' || !data.status) {
+            const matchesCategory =
+              !mainCategory ||
+              data.mainCategory === mainCategory ||
+              (mainCategory === 'gift-boxes' && (data.type === 'gift_box' || data.type === 'gift-box')) ||
+              (mainCategory === 'trending-gifts' && data.type !== 'gift_box' && data.type !== 'gift-box');
 
-    async function loadProducts() {
-      setIsLoading(true);
-      try {
-        const snap = await getDocs(collection(db, 'products'));
-        if (!isSubscribed) return;
+            const matchesSource =
+              source === 'trending' ? true :
+              source === 'best_sellers' ? Boolean(data.isBestSeller || (data.badges && data.badges.includes('best_seller'))) :
+              source === 'new_arrivals' ? Boolean(data.isNewArrival || (data.badges && data.badges.includes('new'))) :
+              source === 'featured' ? Boolean(data.isFeatured || (data.badges && data.badges.includes('featured'))) : true;
 
-        if (!snap.empty) {
-          const live: Product[] = [];
-          snap.forEach((docSnap) => {
-            const data = docSnap.data() as Product;
-            if (data.status === 'published' || !data.status) {
-              const matchesCategory =
-                !mainCategory ||
-                data.mainCategory === mainCategory ||
-                (mainCategory === 'gift-boxes' && (data.type === 'gift_box' || data.type === 'gift-box')) ||
-                (mainCategory === 'trending-gifts' && data.type !== 'gift_box' && data.type !== 'gift-box');
-
-              const matchesSource =
-                source === 'trending' ? true :
-                source === 'best_sellers' ? Boolean(data.isBestSeller || (data.badges && data.badges.includes('best_seller'))) :
-                source === 'new_arrivals' ? Boolean(data.isNewArrival || (data.badges && data.badges.includes('new'))) :
-                source === 'featured' ? Boolean(data.isFeatured || (data.badges && data.badges.includes('featured'))) : true;
-
-              if (matchesCategory && matchesSource) {
-                live.push({ ...(data as object), id: docSnap.id } as Product);
-              }
+            if (matchesCategory && matchesSource) {
+              live.push({ ...(data as object), id: docSnap.id } as Product);
             }
-          });
-
-          if (live.length > 0) {
-            setProducts(live.slice(0, 4));
-            setIsLoading(false);
-            return;
           }
-        }
-      } catch (err) {
-        console.warn('Error fetching products:', err);
-      }
-
-      if (isSubscribed) {
+        });
+        setProducts(live.slice(0, 4));
+        setIsLoading(false);
+      },
+      (err) => {
+        console.warn('Error listening to products:', err);
         setProducts([]);
         setIsLoading(false);
       }
-    }
+    );
 
-    loadProducts();
-
-    return () => {
-      isSubscribed = false;
-    };
+    return () => unsubscribe();
   }, [source, mainCategory]);
 
   if (!isLoading && products.length === 0) {

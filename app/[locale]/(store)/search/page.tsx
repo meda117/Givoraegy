@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { Search as SearchIcon } from 'lucide-react';
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { Input } from '@/components/ui/input';
 import { ProductCard } from '@/components/store/product/product-card';
@@ -16,10 +16,10 @@ export default function SearchPage() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    async function fetchProducts() {
-      setIsLoading(true);
-      try {
-        const snap = await getDocs(collection(db, 'products'));
+    setIsLoading(true);
+    const unsubscribe = onSnapshot(
+      collection(db, 'products'),
+      (snap) => {
         const loaded: Product[] = [];
         snap.forEach((docSnap) => {
           const data = docSnap.data() as Product;
@@ -28,14 +28,15 @@ export default function SearchPage() {
           }
         });
         setAllProducts(loaded);
-      } catch (err) {
-        console.error('Failed to load products for search:', err);
-      } finally {
+        setIsLoading(false);
+      },
+      (err) => {
+        console.error('Failed to listen products for search:', err);
         setIsLoading(false);
       }
-    }
+    );
 
-    fetchProducts();
+    return () => unsubscribe();
   }, []);
 
   const cleanQuery = query.trim().toLowerCase();

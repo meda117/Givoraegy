@@ -15,7 +15,7 @@ import {
   ChevronRight,
   Package,
 } from 'lucide-react';
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { ProductCard } from '@/components/store/product/product-card';
 import { ProductGridSkeleton } from '@/components/ui/skeleton';
@@ -146,35 +146,27 @@ function CategoryPageInner({
   const [rawProducts, setRawProducts] = useState<Product[]>(products || []);
   const [isLoading, setIsLoading] = useState<boolean>(products.length === 0);
 
-  // Fetch live products from Firestore
+  // Subscribe live to published products from Firestore (deleted/draft items disappear immediately)
   useEffect(() => {
-    let mounted = true;
-    async function loadLiveProducts() {
-      try {
-        const snap = await getDocs(collection(db, 'products'));
-        if (!mounted) return;
-        if (!snap.empty) {
-          const live: Product[] = [];
-          snap.forEach((docSnap) => {
-            const data = docSnap.data() as Product;
-            if (data.status === 'published' || !data.status) {
-              live.push({ ...(data as object), id: docSnap.id } as Product);
-            }
-          });
-          if (live.length > 0) {
-            setRawProducts(live);
+    const unsubscribe = onSnapshot(
+      collection(db, 'products'),
+      (snap) => {
+        const live: Product[] = [];
+        snap.forEach((docSnap) => {
+          const data = docSnap.data() as Product;
+          if (data.status === 'published' || !data.status) {
+            live.push({ ...(data as object), id: docSnap.id } as Product);
           }
-        }
-      } catch (err) {
-        console.warn('Error fetching category products:', err);
-      } finally {
-        if (mounted) setIsLoading(false);
+        });
+        setRawProducts(live);
+        setIsLoading(false);
+      },
+      (err) => {
+        console.warn('Error listening to category products:', err);
+        setIsLoading(false);
       }
-    }
-    loadLiveProducts();
-    return () => {
-      mounted = false;
-    };
+    );
+    return () => unsubscribe();
   }, []);
 
   // Filter products by Main Category first

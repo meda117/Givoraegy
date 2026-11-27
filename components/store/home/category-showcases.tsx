@@ -14,7 +14,7 @@ import {
   CheckCircle,
   Package,
 } from 'lucide-react';
-import { collection, getDocs, query, where, limit } from 'firebase/firestore';
+import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { ProductCard } from '@/components/store/product/product-card';
 import { Button } from '@/components/ui/button';
@@ -36,12 +36,15 @@ export function CategoryShowcases({ locale }: CategoryShowcasesProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    async function loadShowcaseData() {
-      try {
-        const snap = await getDocs(collection(db, 'products'));
+    const unsubscribe = onSnapshot(
+      collection(db, 'products'),
+      (snap) => {
         const all: Product[] = [];
         snap.forEach((d) => {
-          all.push({ ...(d.data() as Product), id: d.id });
+          const data = d.data() as Product;
+          if (!data.status || data.status === 'published') {
+            all.push({ ...(data as object), id: d.id } as Product);
+          }
         });
 
         // 1. Gift boxes
@@ -57,6 +60,8 @@ export function CategoryShowcases({ locale }: CategoryShowcasesProps) {
         // 2. Personalized / Engraved / Printed
         const personalized = all.filter(
           (p) =>
+            p.isPrintable ||
+            p.isEngravable ||
             p.type === 'engraved' ||
             p.type === 'printed' ||
             p.mainCategory === 'trending-gifts' ||
@@ -68,14 +73,15 @@ export function CategoryShowcases({ locale }: CategoryShowcasesProps) {
         // 3. Trending / Best Sellers
         const trending = all.filter((p) => p.isBestSeller || p.isNewArrival || p.isFeatured);
         setTrendingProducts(trending.length > 0 ? trending.slice(0, 8) : all.slice(0, 8));
-      } catch (err) {
-        console.warn('Failed to load showcase products from Firestore:', err);
-      } finally {
+        setIsLoading(false);
+      },
+      (err) => {
+        console.warn('Failed to listen showcase products from Firestore:', err);
         setIsLoading(false);
       }
-    }
+    );
 
-    loadShowcaseData();
+    return () => unsubscribe();
   }, []);
 
   const handleScroll = (direction: 'left' | 'right') => {

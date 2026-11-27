@@ -30,6 +30,8 @@ export const adminAuth = getAuth(adminApp);
 
 // 3. High-performance non-blocking Firestore
 export const db = getFirestore(app);
+// Dedicated Firestore bound to the authenticated admin app so admin writes/deletes carry adminAuth credentials
+export const adminClientDb = getFirestore(adminApp);
 
 // Analytics — safe for Next.js browser SSR
 export const getFirebaseAnalytics = async () => {

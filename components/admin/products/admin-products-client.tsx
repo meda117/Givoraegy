@@ -14,19 +14,20 @@ import {
   ToggleRight,
   RefreshCw,
 } from 'lucide-react';
-import { collection, getDocs, deleteDoc, doc, updateDoc, query, orderBy } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
+import { collection, getDocs, deleteDoc, doc, updateDoc, query, orderBy, getDoc } from 'firebase/firestore';
+import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { formatPrice, calculateDiscount } from '@/lib/utils';
-import { getCachedData, setCachedData } from '@/lib/cache/admin-cache';
+import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
 import type { Locale, ProductType } from '@/types';
 
 interface RealProductItem {
   id: string;
   name: { ar: string; en: string };
+  slug?: { ar?: string; en?: string };
   productType?: ProductType;
   type?: string;
   status: 'published' | 'draft' | 'hidden' | 'out_of_stock';
@@ -91,6 +92,7 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
         return {
           id: d.id,
           name: typeof data.name === 'object' ? data.name : { ar: data.name || '', en: data.name || '' },
+          slug: typeof data.slug === 'object' ? data.slug : { ar: data.slug || '', en: data.slug || '' },
           productType: data.productType || (data.type === 'gift-box' ? 'gift_box' : 'standard'),
           type: data.type || 'standard',
           status: data.status || 'draft',
@@ -144,33 +146,104 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
     fetchProducts(!!cached);
   }, []);
 
+  const revalidateStoreProducts = async (productId: string, slug?: { ar?: string; en?: string }) => {
+    try {
+      await fetch('/api/admin/products/revalidate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productId,
+          slugAr: slug?.ar || '',
+          slugEn: slug?.en || '',
+        }),
+      });
+    } catch (_) {}
+  };
+
   const handleDelete = async (id: string) => {
     setIsDeleting(id);
+    const targetProduct = products.find((p) => p.id === id);
+    const writeDb = adminAuth.currentUser ? adminClientDb : db;
+    let deletedOk = false;
+    let errorMessage = '';
+
     try {
-      await deleteDoc(doc(db, COLLECTIONS.PRODUCTS, id));
-      setProducts((prev) => prev.filter((p) => p.id !== id));
+      // 1. Primary delete using admin-authenticated Firestore client
+      await deleteDoc(doc(writeDb, COLLECTIONS.PRODUCTS, id));
+      // Verify the document is actually gone on Firestore
+      const checkSnap = await getDoc(doc(writeDb, COLLECTIONS.PRODUCTS, id));
+      if (!checkSnap.exists()) {
+        deletedOk = true;
+      }
+    } catch (clientErr: any) {
+      console.warn('Primary client delete failed, trying server delete fallback:', clientErr);
+      errorMessage = clientErr?.message || '';
+    }
+
+    // 2. Fallback: Server-side delete (Admin SDK or REST DELETE with admin ID token)
+    if (!deletedOk) {
+      try {
+        const idToken = adminAuth.currentUser ? await adminAuth.currentUser.getIdToken(true) : '';
+        const res = await fetch('/api/admin/products/revalidate', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ productId: id, idToken }),
+        });
+        if (res.ok) {
+          deletedOk = true;
+        } else {
+          const errJson = await res.json().catch(() => ({}));
+          errorMessage = errJson?.error || errorMessage || 'تعذر حذف المنتج من قاعدة البيانات';
+        }
+      } catch (serverErr: any) {
+        errorMessage = serverErr?.message || errorMessage;
+      }
+    }
+
+    if (deletedOk) {
+      setProducts((prev) => {
+        const next = prev.filter((p) => p.id !== id);
+        setCachedData(CACHE_KEY, next);
+        return next;
+      });
+      invalidateCache(CACHE_KEY);
       setSelectedIds((prev) => prev.filter((x) => x !== id));
       setDeleteConfirmId(null);
-    } catch (err) {
-      console.error('Failed to delete product from Firestore:', err);
-    } finally {
-      setIsDeleting(null);
+      await revalidateStoreProducts(id, targetProduct?.slug);
+    } else {
+      alert(
+        isAr
+          ? `فشل حذف المنتج من قاعدة البيانات. تأكد من تسجيل الدخول بحساب المشرف وحاول مرة أخرى.\n(${errorMessage})`
+          : `Failed to delete product: ${errorMessage}`
+      );
     }
+
+    setIsDeleting(null);
   };
 
   const handleToggleStatus = async (product: RealProductItem) => {
-    const nextStatus = product.status === 'published' ? 'draft' : 'published';
+    const nextStatus: RealProductItem['status'] = product.status === 'published' ? 'draft' : 'published';
     setIsToggling(product.id);
+    const writeDb = adminAuth.currentUser ? adminClientDb : db;
     try {
-      await updateDoc(doc(db, COLLECTIONS.PRODUCTS, product.id), {
+      await updateDoc(doc(writeDb, COLLECTIONS.PRODUCTS, product.id), {
         status: nextStatus,
         updatedAt: new Date().toISOString(),
       });
-      setProducts((prev) =>
-        prev.map((p) => (p.id === product.id ? { ...p, status: nextStatus } : p))
-      );
-    } catch (err) {
+      setProducts((prev) => {
+        const next = prev.map((p) => (p.id === product.id ? { ...p, status: nextStatus } : p));
+        setCachedData(CACHE_KEY, next);
+        return next;
+      });
+      invalidateCache(CACHE_KEY);
+      await revalidateStoreProducts(product.id, product.slug);
+    } catch (err: any) {
       console.error('Failed to toggle product status:', err);
+      alert(
+        isAr
+          ? `تعذر تحديث حالة المنتج. تأكد من صلاحيات المشرف.\n(${err?.message || ''})`
+          : `Failed to update status: ${err?.message || ''}`
+      );
     } finally {
       setIsToggling(null);
     }

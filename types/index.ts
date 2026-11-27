@@ -200,6 +200,14 @@ export interface ProductVariationItem {
   fileId?: string;
 }
 
+export type SocialVideoPlatform = 'facebook' | 'instagram' | 'tiktok';
+
+export interface ProductSocialVideo {
+  id: string;
+  platform: SocialVideoPlatform;
+  url: string;
+}
+
 export interface Product {
   id: string;
   slug: LocalizedString;
@@ -274,7 +282,10 @@ export interface Product {
   
   // Related
   relatedProductIds: string[];
-  
+
+  // Social Media Real-Life Video Links ("شوف المنتج على الطبيعة")
+  socialVideos?: ProductSocialVideo[];
+
   ratings: RatingSummary;
   
   seo: SEOFields;

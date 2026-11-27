@@ -10,9 +10,9 @@ import type { Product } from '@/types';
 const PROJECT_ID = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'givora-11820';
 const FIRESTORE_BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
 
-// In-memory catalog cache with 60-second TTL for blazing-fast responses
+// Short-lived in-memory catalog cache (cleared immediately on admin mutations via /api/admin/products/revalidate)
 let productsCache: { data: Product[]; timestamp: number } | null = null;
-const CACHE_TTL_MS = 60 * 1000;
+const CACHE_TTL_MS = 5 * 1000;
 
 export function clearProductsRestCache(): void {
   productsCache = null;
@@ -71,11 +71,14 @@ export function parseFirestoreDocument(doc: any): Product | null {
 export async function getProductByIdRest(id: string): Promise<Product | null> {
   try {
     const res = await fetch(`${FIRESTORE_BASE}/products/${encodeURIComponent(id)}`, {
-      next: { revalidate: 60 },
+      cache: 'no-store',
     });
     if (!res.ok) return null;
     const json = await res.json();
-    return parseFirestoreDocument(json);
+    const parsed = parseFirestoreDocument(json);
+    if (!parsed) return null;
+    if (parsed.status && parsed.status !== 'published') return null;
+    return parsed;
   } catch (err) {
     console.error(`[Firestore REST] Error fetching product by ID (${id}):`, err);
     return null;
@@ -83,7 +86,7 @@ export async function getProductByIdRest(id: string): Promise<Product | null> {
 }
 
 /**
- * Fetch all published products from Firestore REST API with smart memory caching.
+ * Fetch all published products from Firestore REST API with instant cache invalidation support.
  */
 export async function getAllProductsRest(forceFresh = false): Promise<Product[]> {
   const now = Date.now();
@@ -92,8 +95,8 @@ export async function getAllProductsRest(forceFresh = false): Promise<Product[]>
   }
 
   try {
-    const res = await fetch(`${FIRESTORE_BASE}/products?pageSize=100`, {
-      next: { revalidate: 60 },
+    const res = await fetch(`${FIRESTORE_BASE}/products?pageSize=200`, {
+      cache: 'no-store',
     });
     if (!res.ok) {
       if (productsCache?.data) return productsCache.data;
@@ -104,7 +107,9 @@ export async function getAllProductsRest(forceFresh = false): Promise<Product[]>
     const products: Product[] = [];
     for (const d of docs) {
       const p = parseFirestoreDocument(d);
-      if (p) products.push(p);
+      if (p && (!p.status || p.status === 'published')) {
+        products.push(p);
+      }
     }
 
     productsCache = { data: products, timestamp: now };
