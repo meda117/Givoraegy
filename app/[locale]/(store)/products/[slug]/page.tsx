@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   if (!product) {
     return {
-      title: loc === 'ar' ? 'الهدية غير موجودة | جيفورا' : 'Product Not Found | Givora',
+      title: loc === 'ar' ? 'المنتج غير موجود | جيفورا' : 'Product Not Found | Givora',
       robots: { index: false, follow: false },
     };
   }
@@ -41,7 +41,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   const keywords = Array.isArray(product.seo?.keywords) && product.seo.keywords.length > 0
     ? product.seo.keywords
-    : [productName, loc === 'ar' ? 'جيفورا' : 'Givora', loc === 'ar' ? 'هدايا مصر' : 'Egypt Gifts'];
+    : [productName, loc === 'ar' ? 'جيفورا' : 'Givora', loc === 'ar' ? 'منتجات تريندي مصر' : 'Trendy Products Egypt', loc === 'ar' ? 'تسوق أونلاين مصر' : 'Egypt Online Store'];
 
   const canonicalUrl = `${getBaseUrl()}/${loc}/products/${encodeURIComponent(slug)}`;
 

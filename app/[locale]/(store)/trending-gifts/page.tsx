@@ -16,7 +16,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description:
       trendingCat.description?.[loc] ||
       trendingCat.description?.ar ||
-      (loc === 'ar' ? 'أجدد أفكار الهدايا الإبداعية اللي طالعة تريند' : 'The latest creative and personalized gift trends'),
+      (loc === 'ar' ? 'أجدد المنتجات التريندي والإكسسوارات والمجّات والطرح في جيفورا' : 'The latest trendy lifestyle products, accessories, mugs & scarves at Givora'),
   };
 }
 
@@ -34,8 +34,8 @@ export default async function TrendingGiftsPage({ params }: Props) {
         trendingCat.description?.[loc] ||
         trendingCat.description?.ar ||
         (loc === 'ar'
-          ? 'أجدد أفكار الهدايا الإبداعية اللي طالعة تريند، تقدّر تخصصها بالاسم والصور عشان تفرح اللي بتحبهم'
-          : 'Discover the latest creative, personalized gift ideas that express your sentiments with modern flair')
+          ? 'أجدد المنتجات التريندي والإكسسوارات والمجّات والطرح اللي تكمّل ذوقك كل يوم'
+          : 'Discover the latest trendy accessories, mugs, scarves, and stylish everyday essentials')
       }
       badge={trendingCat.badge?.[loc] || trendingCat.badge?.ar}
       mainCategory="trending-gifts"

@@ -141,12 +141,12 @@ export function InfoPageClient({
     {
       cat: 'boxes',
       q: {
-        ar: 'إيه أنواع الهدايا الموجودة في جيفورا؟',
-        en: 'What types and collections of gifts are available at Givora?',
+        ar: 'إيه أنواع المنتجات الموجودة في جيفورا؟',
+        en: 'What types of products are available at Givora?',
       },
       a: {
-        ar: 'في جيفورا هتلاقي تشكيلة كبيرة ومتنوعة تناسب كل الأذواق والمناسبات: بوكسات هدايا متنسقة وجاهزة، هدايا تريندي وإكسسوارات شيك جاهزة للشحن الفوري، عطور وساعات، وكمان منتجات تقدر تخصصها بالاسم أو الصورة عشان هديتك تكون مختلفة ومميزة.',
-        en: 'At Givora, we offer a curated luxury selection: coordinated gift boxes, ready-to-ship gifts, trending accessories, elegant watches, perfumes, along with bespoke personalization options.',
+        ar: 'جيفورا متجر متنوع فيه كل الحاجات التريندي اللي ممكن تشتريها لنفسك أو تهدي بيها غيرك: إكسسوارات شيك، مجّات، طرح وسكارفات، منتجات يومية عصرية، منتجات قابلة للتخصيص بالاسم أو الصورة، وكمان قسم خاص ببوكسات الهدايا المتنسقة.',
+        en: 'Givora is a versatile lifestyle store offering trendy everyday finds for yourself or loved ones: accessories, mugs, scarves, stylish daily essentials, optional custom pieces, plus a curated gift boxes department.',
       },
     },
     {
@@ -368,17 +368,17 @@ export function InfoPageClient({
             <div className="p-6 sm:p-8 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-4 shadow-xs">
               <h2 className="text-base sm:text-lg font-bold text-[var(--text-main)] flex items-center gap-2">
                 <Heart className="h-5 w-5 text-rose-500" />
-                <span>{isAr ? 'فلسفة جيفورا: هدايا تليق بأغلى من في حياتك' : 'The Givora Philosophy'}</span>
+                <span>{isAr ? 'قصة جيفورا: كل المنتجات التريندي في مكان واحد' : 'The Givora Story'}</span>
               </h2>
               <p className="text-[var(--text-secondary)] leading-relaxed">
                 {isAr
-                  ? 'بدأنا جيفورا (Givora) عشان نغيّر فكرة اختيار الهدية في مصر؛ مؤمنين إن الهدية مش مجرد حاجة بتتجاب، دي إحساس حلو ولحظة بتفضل مع اللي بتحبه طول العمر.'
-                  : 'Givora was founded on a vision to elevate gifting experiences in Egypt. We believe a gift is more than a product—it is an authentic statement of affection, gratitude, and lasting memories.'}
+                  ? 'بدأنا جيفورا (Givora) عشان يكون مكانك المفضل للتسوق أونلاين في مصر؛ سواء بتدور على حاجة شيك لنفسك أو بتختار هدية لحد عزيز عليك.'
+                  : 'Givora was created to be your favorite Egyptian online store for stylish everyday finds—whether you are treating yourself or picking a special gift.'}
               </p>
               <p className="text-[var(--text-secondary)] leading-relaxed">
                 {isAr
-                  ? 'عشان كده جمعنالك في مكان واحد بوكسات هدايا متنسقة بذوق عالي، وهدايا تريندي وإكسسوارات جاهزة للشحن الفوري، وكمان خيارات تخصيص بالاسم أو الصورة للي حابب يضيف لمسته الخاصة.'
-                  : 'We curate a rich selection spanning meticulously coordinated gift boxes, ready-to-ship luxury gifts, trending accessories, as well as bespoke personalized keepsakes crafted with care.'}
+                  ? 'عشان كده جمعنالك تشكيلة متجددة من الإكسسوارات، المجّات، الطرح، والمنتجات التريندي اللي بتدور عليها كل يوم، بالإضافة لقسم خاص ببوكسات الهدايا المتنسقة وخيارات التخصيص بالاسم أو الصورة للي يحب.'
+                  : 'We curate an ever-evolving selection of accessories, mugs, scarves, and trendy lifestyle products, alongside a dedicated gift boxes department and optional personalization.'}
               </p>
             </div>
 

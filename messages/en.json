@@ -41,7 +41,7 @@
   "nav": {
     "home": "Home",
     "giftBoxes": "Gift Boxes",
-    "trendingGifts": "Trending Gifts",
+    "trendingGifts": "Trending Products",
     "account": "My Account",
     "cart": "Cart",
     "wishlist": "Wishlist",
@@ -53,21 +53,21 @@
     "trackOrder": "Track Order"
   },
   "home": {
-    "heroTitle": "The Most Beautiful Gifts, Delivered with Luxury",
-    "heroSubtitle": "Discover our curated collection of luxury gift boxes, trending gifts, and personalized keepsakes",
+    "heroTitle": "Trendy Finds & Curated Pieces, Delivered with Style",
+    "heroSubtitle": "Discover our curated store of trendy accessories, mugs, scarves, everyday lifestyle essentials, and signature gift boxes",
     "heroCta": "Shop Now",
     "heroCtaSecondary": "Explore Collections",
     "trendingTitle": "Trending Now",
     "bestSellersTitle": "Best Sellers",
     "newArrivalsTitle": "New Arrivals",
     "featuredBoxesTitle": "Featured Gift Boxes",
-    "personalizedTitle": "Personalized Gifts",
+    "personalizedTitle": "Custom & Personalized",
     "offersTitle": "Special Offers",
     "reviewsTitle": "What Our Customers Say",
     "categoryGiftBoxes": "Gift Boxes",
     "categoryGiftBoxesDesc": "Carefully curated luxury gift collections",
-    "categoryTrending": "Trending Gifts",
-    "categoryTrendingDesc": "The latest creative gift trends"
+    "categoryTrending": "Trending Products",
+    "categoryTrendingDesc": "Trendy accessories, mugs, scarves & lifestyle finds"
   },
   "product": {
     "addToCart": "Add to Cart",

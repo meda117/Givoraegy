@@ -22,31 +22,31 @@ const DEFAULT_CONFIG: AnnouncementBarConfig = {
   isVisible: true,
   mode: 'countdown',
   boldText: {
-    ar: 'عروض الموسم الحصرية',
-    en: 'Season Special Offer',
+    ar: 'عروض جيفورا المميزة',
+    en: 'Givora Special Offers',
   },
   subText: {
-    ar: 'توصيل فاخر لكافة محافظات مصر مع تغليف ملكي وكارت إهداء مجاني',
-    en: 'Luxury nationwide delivery across Egypt with complimentary gift wrapping & card',
+    ar: 'توصيل سريع وآمن لكل محافظات مصر وتغليف شيك يوصلك لحد باب البيت',
+    en: 'Fast nationwide delivery across Egypt with stylish, protective packaging',
   },
   badge: {
     ar: 'عروض جيفورا',
     en: 'Givora Specials',
   },
-  link: '/gift-boxes',
+  link: '/trending-gifts',
   countdownEndDate: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
   messages: [
     {
-      ar: 'شحن سريع ومحمي لكافة محافظات ومراكز جمهورية مصر العربية',
+      ar: 'شحن سريع وآمن لكل محافظات ومراكز مصر لحد باب البيت',
       en: 'Fast, secure shipping across all Egyptian governorates',
     },
     {
-      ar: 'مش مجرد هدية.. لحظة تذكارية تدوم بتغليف ملكي أنيق',
-      en: 'More than a gift — an unforgettable memorable moment',
+      ar: 'منتجات تريندي، إكسسوارات، مجّات، طرح، وبوكسات هدايا في مكان واحد',
+      en: 'Trendy lifestyle finds, accessories, mugs, scarves & gift boxes in one store',
     },
     {
-      ar: 'تشكيلة استثنائية من البوكسات والهدايا الجاهزة والمخصصة لكافة المناسبات',
-      en: 'Exceptional collection of ready and bespoke gifts for all occasions',
+      ar: 'جودة مضمونة وتغليف شيك مع إمكانية الدفع عند الاستلام أو إنستاباي',
+      en: 'Guaranteed quality, stylish packaging & flexible payment options',
     },
   ],
 };

@@ -30,10 +30,11 @@ import {
 import { Button } from '@/components/ui/button';
 import { useCartStore } from '@/lib/store/cart';
 import { useWishlistStore } from '@/lib/store/wishlist';
+import { getMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
 import { cn, formatPrice, calculateDiscount, t } from '@/lib/utils';
 import { ProductReviews } from './product-reviews';
 import { RelatedProducts } from './related-products';
-import type { Locale, Product, OrderCustomizationSnapshot, ProductVariationItem } from '@/types';
+import type { Locale, Product, OrderCustomizationSnapshot, ProductVariationItem, MainCategoryConfig } from '@/types';
 
 interface ProductDetailProps {
   product: Product | null;
@@ -104,7 +105,7 @@ export function ProductDetailClient({
       <div className="max-w-7xl mx-auto px-4 py-28 flex flex-col items-center justify-center gap-3">
         <div className="w-8 h-8 border-2 border-black dark:border-white border-t-transparent animate-spin rounded-full" />
         <p className="text-xs text-neutral-500">
-          {isAr ? 'ثواني وبنجهزلك تفاصيل الهدية...' : 'Loading product details...'}
+          {isAr ? 'ثواني وبنجهزلك تفاصيل المنتج...' : 'Loading product details...'}
         </p>
       </div>
     );
@@ -117,7 +118,7 @@ export function ProductDetailClient({
           {isAr ? 'المنتج ده مش موجود أو الرابط اتغير' : 'The requested product was not found'}
         </h1>
         <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-6">
-          {isAr ? 'تقدر تتصفح أحدث البوكسات والهدايا الموجودة في المتجر دلوقتي' : 'Browse our active collections'}
+          {isAr ? 'تقدر تتصفح أحدث المنتجات والأقسام الموجودة في المتجر دلوقتي' : 'Browse our active collections'}
         </p>
         <Link href={`/${locale}`}>
           <Button variant="outline">{isAr ? 'ارجع للرئيسية' : 'Back to Home'}</Button>
@@ -164,6 +165,18 @@ function ProductDetailView({
   const [activeTab, setActiveTab] = useState<'details' | 'contents'>('details');
   const [addedToCart, setAddedToCart] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [mainCats, setMainCats] = useState<MainCategoryConfig[]>(DEFAULT_MAIN_CATEGORIES);
+
+  useEffect(() => {
+    getMainCategories().then((cats) => {
+      if (cats && cats.length > 0) setMainCats(cats);
+    }).catch(() => {});
+  }, []);
+
+  const matchedMainCat = useMemo(() => {
+    const slugTarget = product.mainCategory || (product.type === 'gift_box' || product.type === 'gift-box' ? 'gift-boxes' : 'trending-gifts');
+    return mainCats.find((c) => c.slug === slugTarget || c.id === slugTarget);
+  }, [mainCats, product.mainCategory, product.type]);
 
   // IMPORTANT: Start empty so the customer MUST explicitly choose before adding to cart!
   const [selectedColor, setSelectedColor] = useState('');
@@ -432,12 +445,14 @@ function ProductDetailView({
         </Link>
         <span>/</span>
         <Link
-          href={`/${locale}/${product.mainCategory || 'trending-gifts'}`}
+          href={`/${locale}/${matchedMainCat?.slug || product.mainCategory || 'trending-gifts'}`}
           className="hover:text-black dark:hover:text-white transition-colors font-semibold"
         >
-          {product.mainCategory === 'gift-boxes' || product.type === 'gift_box'
-            ? isAr ? 'بوكسات الهدايا' : 'Gift Boxes'
-            : isAr ? 'هدايا تريندي' : 'Trending Gifts'}
+          {matchedMainCat?.name?.[locale] ||
+            matchedMainCat?.name?.ar ||
+            (product.mainCategory === 'gift-boxes' || product.type === 'gift_box'
+              ? isAr ? 'بوكسات الهدايا' : 'Gift Boxes'
+              : isAr ? 'منتجات تريندي' : 'Trending Products')}
         </Link>
         <span>/</span>
         <span className="text-neutral-900 dark:text-white font-bold truncate max-w-[200px] sm:max-w-xs">
@@ -470,7 +485,7 @@ function ProductDetailView({
                 <span className="text-xs font-bold tracking-wider uppercase">
                   {product.type === 'gift_box' || product.type === 'gift-box'
                     ? isAr ? 'بوكس هدايا جيفورا' : 'Givora Gift Box'
-                    : isAr ? 'هدية مميزة' : 'Signature Gift'}
+                    : isAr ? 'منتج مميز' : 'Featured Product'}
                 </span>
               </div>
             )}
@@ -613,7 +628,7 @@ function ProductDetailView({
               </>
             )}
             <span className="text-xs text-neutral-500 dark:text-neutral-400 ms-auto font-medium">
-              {isAr ? 'شامل التغليف الشيك' : 'Includes luxury wrapping'}
+              {isAr ? 'جودة مضمونة وتغليف شيك' : 'Guaranteed quality & stylish packaging'}
             </span>
           </div>
 
@@ -698,7 +713,7 @@ function ProductDetailView({
             <div className="p-4 rounded-md border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#161616] space-y-1.5">
               <div className="flex items-center gap-2 text-xs font-extrabold text-neutral-900 dark:text-white">
                 <Info className="h-4 w-4" />
-                <span>{isAr ? 'الهدية دي بتتخصص على ذوقك' : 'Personalized Just for You'}</span>
+                <span>{isAr ? 'المنتج ده تقدر تخصصه على ذوقك' : 'Customizable to Your Taste'}</span>
               </div>
               <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
                 {isAr
@@ -916,7 +931,7 @@ function ProductDetailView({
             {addedToCart && (
               <div className="p-3.5 rounded-sm bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between gap-3 animate-in fade-in">
                 <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                  {isAr ? 'هديتك بقت في السلة وجاهزة للطلب!' : 'Item added to your shopping bag!'}
+                  {isAr ? 'المنتج اتضاف للسلة وجاهز للطلب!' : 'Item added to your shopping bag!'}
                 </span>
                 <Link
                   href={`/${locale}/cart`}
@@ -954,7 +969,7 @@ function ProductDetailView({
                     : 'border-transparent text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200'
                 )}
               >
-                {isAr ? 'تفاصيل الهدية' : 'Details'}
+                {isAr ? 'تفاصيل المنتج' : 'Product Details'}
               </button>
               {hasBoxContents && (
                 <button
@@ -974,7 +989,7 @@ function ProductDetailView({
 
             {activeTab === 'details' && (
               <div className="text-sm text-neutral-700 dark:text-neutral-300 leading-relaxed whitespace-pre-line">
-                {description || (isAr ? 'هدية مميزة متجهزة ومتغلفة بكل حب وعناية عشان تشرّفك قدام اللي بتحبهم.' : 'Crafted with premium materials and exquisite attention to detail.')}
+                {description || (isAr ? 'منتج مميز بخامة ممتازة وتغليف شيك يوصلك لحد باب البيت.' : 'Crafted with premium materials and attention to detail.')}
               </div>
             )}
 

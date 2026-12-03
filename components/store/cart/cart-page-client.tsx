@@ -108,7 +108,7 @@ export function CartPageClient({ locale }: CartPageClientProps) {
         <EmptyState
           icon={<ShoppingBag className="h-8 w-8 text-[var(--text-secondary)]" />}
           title={isAr ? 'سلة المشتريات فاضية' : 'Your cart is empty'}
-          description={isAr ? 'لسة ما ضفتش أي هدايا لسلتك، استكشف مجموعاتنا المميزة دلوقتي' : 'You have not added any gifts yet. Explore our curated collections.'}
+          description={isAr ? 'لسه ما ضفتش أي منتجات لسلتك — اتصفح أقسامنا واختار اللي يعجبك دلوقتي' : 'You have not added any items yet. Explore our curated collections.'}
           action={
             <Link href={`/${locale}`}>
               <Button>{isAr ? 'اتسوق دلوقتي' : 'Start Shopping'}</Button>

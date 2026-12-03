@@ -1,5 +1,5 @@
 import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
-import { db } from './client';
+import { db, adminClientDb, adminAuth } from './client';
 import { COLLECTIONS } from './collections';
 import type { MainCategoryConfig } from '@/types';
 
@@ -9,33 +9,33 @@ export const DEFAULT_MAIN_CATEGORIES: MainCategoryConfig[] = [
     slug: 'gift-boxes',
     name: { ar: 'بوكسات الهدايا', en: 'Gift Boxes' },
     description: {
-      ar: 'بوكسات هدايا متكاملة منسقة بعناية لمختلف المناسبات السعيدة',
+      ar: 'بوكسات هدايا متكاملة ومتنسقة بذوق عالي لكل المناسبات',
       en: 'Curated luxury gift boxes crafted for all special occasions',
     },
-    badge: { ar: 'الأكثر طلباً', en: 'Best Seller' },
+    badge: { ar: 'قسم البوكسات', en: 'Gift Boxes' },
     order: 1,
     isVisible: true,
     subcategories: [
-      { id: 'sub-boxes-men', slug: 'men-boxes', name: { ar: 'بوكسات رجالية', en: "Men's Boxes" }, order: 1, isVisible: true },
-      { id: 'sub-boxes-women', slug: 'women-boxes', name: { ar: 'بوكسات نسائية', en: "Women's Boxes" }, order: 2, isVisible: true },
-      { id: 'sub-boxes-couples', slug: 'couples-boxes', name: { ar: 'بوكسات رومانسية للأزواج', en: "Couples & Romantic Boxes" }, order: 3, isVisible: true },
+      { id: 'sub-boxes-men', slug: 'men-boxes', name: { ar: 'بوكسات رجالي', en: "Men's Boxes" }, order: 1, isVisible: true },
+      { id: 'sub-boxes-women', slug: 'women-boxes', name: { ar: 'بوكسات حريمي', en: "Women's Boxes" }, order: 2, isVisible: true },
+      { id: 'sub-boxes-couples', slug: 'couples-boxes', name: { ar: 'بوكسات كابلز', en: 'Couples Boxes' }, order: 3, isVisible: true },
     ],
   },
   {
     id: 'trending-gifts',
     slug: 'trending-gifts',
-    name: { ar: 'هدايا تريندي ومخصصة', en: 'Trending & Custom Gifts' },
+    name: { ar: 'منتجات تريندي', en: 'Trending Products' },
     description: {
-      ar: 'هدايا مميزة تُصنع خصيصاً بالاسم والصور مع حفر ليزر عالي الدقة',
-      en: 'Personalized gifts laser engraved with names and special memories',
+      ar: 'أجدد المنتجات التريندي والإكسسوارات والمجّات والطرح اللي تكمّل ذوقك كل يوم',
+      en: 'Trendy accessories, mugs, scarves, and stylish everyday lifestyle essentials',
     },
-    badge: { ar: 'تخصيص بالاسم', en: 'Custom Engraved' },
+    badge: { ar: 'تريندي', en: 'Trending' },
     order: 2,
     isVisible: true,
     subcategories: [
-      { id: 'sub-engraved-necklaces', slug: 'engraved-necklaces', name: { ar: 'سلاسل وإكسسوارات بالاسم', en: 'Personalized Jewelry' }, order: 1, isVisible: true },
-      { id: 'sub-acrylic-plaques', slug: 'acrylic-plaques', name: { ar: 'أباجورات وإضاءات الصور المخصصة', en: 'Custom Photo Lamps' }, order: 2, isVisible: true },
-      { id: 'sub-custom-keychains', slug: 'custom-keychains', name: { ar: 'ميداليات وحفر ليزر تذكاري', en: 'Engraved Keychains' }, order: 3, isVisible: true },
+      { id: 'sub-accessories', slug: 'accessories', name: { ar: 'إكسسوارات', en: 'Accessories' }, order: 1, isVisible: true },
+      { id: 'sub-mugs', slug: 'mugs', name: { ar: 'مجّات وأكواب', en: 'Mugs & Drinkware' }, order: 2, isVisible: true },
+      { id: 'sub-scarves', slug: 'scarves', name: { ar: 'طرح وسكارفات', en: 'Scarves & Wraps' }, order: 3, isVisible: true },
     ],
   },
 ];
@@ -68,8 +68,9 @@ export async function getMainCategories(forceRefresh = false): Promise<MainCateg
 
 export async function saveMainCategories(items: MainCategoryConfig[]): Promise<void> {
   const sorted = [...items].sort((a, b) => (a.order || 0) - (b.order || 0));
+  const writeDb = adminAuth.currentUser ? adminClientDb : db;
   await setDoc(
-    doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'main_categories'),
+    doc(writeDb, COLLECTIONS.WEBSITE_SETTINGS, 'main_categories'),
     {
       items: sorted,
       updatedAt: new Date().toISOString(),

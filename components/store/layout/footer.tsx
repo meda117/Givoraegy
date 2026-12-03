@@ -6,6 +6,8 @@ import { Phone, Mail, MapPin, ShieldCheck, Truck, Sparkles } from 'lucide-react'
 import { doc, getDoc, collection, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { listenMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
+import type { MainCategoryConfig } from '@/types';
 import { useTranslations } from 'next-intl';
 
 // Warm Egyptian colloquial defaults — used when Firestore hasn't loaded yet
@@ -35,6 +37,16 @@ export function StoreFooter() {
 
   // Dynamic page names from /admin/pages
   const [pageNames, setPageNames] = useState<Record<string, { ar: string; en: string }>>(PAGE_DEFAULTS);
+  // Dynamic main categories from /admin/categories
+  const [mainCategories, setMainCategories] = useState<MainCategoryConfig[]>(DEFAULT_MAIN_CATEGORIES);
+
+  useEffect(() => {
+    const unsubCats = listenMainCategories((cats) => {
+      const visible = cats.filter((c) => c.isVisible !== false);
+      if (visible.length > 0) setMainCategories(visible);
+    });
+    return () => unsubCats();
+  }, []);
 
   useEffect(() => {
     async function loadFooterData() {
@@ -155,10 +167,10 @@ export function StoreFooter() {
               </div>
               <div>
                 <p className="text-xs font-bold text-white tracking-wide">
-                  {isAr ? 'هدايا شيك وبوكسات معموله بحب' : 'Curated Luxury Gifts'}
+                  {isAr ? 'منتجات تريندي وبوكسات شيك' : 'Trendy Finds & Curated Boxes'}
                 </p>
                 <p className="text-[11px] text-neutral-500">
-                  {isAr ? 'تشكيلة مميزة من الهدايا الجاهزة والمخصصة بذوق عالي وتغليف يشرّفك' : 'Diverse collection of ready and bespoke gifts'}
+                  {isAr ? 'تشكيلة متنوعة من الإكسسوارات والمجّات والطرح والمنتجات اليومية وبوكسات الهدايا' : 'Accessories, mugs, scarves, lifestyle picks & gift boxes'}
                 </p>
               </div>
             </div>
@@ -213,14 +225,14 @@ export function StoreFooter() {
                 GIVORA
               </span>
               <p className="text-[11px] text-neutral-500 tracking-wider mt-0.5 uppercase">
-                {isAr ? 'هدايا وبوكسات تفرّح اللي بتحبهم' : 'Luxury Gifting & Curated Boxes'}
+                {isAr ? 'متجر المنتجات التريندي وبوكسات الهدايا' : 'Trendy Lifestyle & Gift Boxes Store'}
               </p>
             </div>
 
             <p className="text-xs text-neutral-400 leading-relaxed">
               {isAr
-                ? 'جيفورا براند مصري معمول عشان يسهّل عليك اختيار أحلى هدية؛ بوكسات متنسقة بذوق عالي، هدايا تريندي جاهزة ومخصصة بالاسم والصورة، بتغليف شيك يوصل لحد باب البيت.'
-                : 'Givora is an upscale Egyptian gifting brand dedicated to curated gift boxes, trending gifts, and personalized keepsakes crafted with care.'}
+                ? 'جيفورا متجر مصري عصري يجمعلك أجدد المنتجات التريندي — من الإكسسوارات والمجّات والطرح والقطع اليومية الشيك، لحد قسم بوكسات الهدايا المتنسقة، بتغليف مميز وتوصيل سريع لكل مصر.'
+                : 'Givora is a modern Egyptian online store offering curated trendy lifestyle products—accessories, mugs, scarves, personalized items—plus a signature gift boxes section.'}
             </p>
 
             <div className="text-[11px] text-neutral-500 space-y-1.5 pt-2 border-t border-neutral-900">
@@ -231,31 +243,28 @@ export function StoreFooter() {
             </div>
           </div>
 
-          {/* Col 2: Shop & Collections */}
+          {/* Col 2: Dynamic Shop & Store Categories */}
           <div>
             <h4 className="text-xs font-bold text-white mb-4 tracking-wider uppercase flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-neutral-600" />
-              <span>{isAr ? 'أقسام وهدايا جيفورا' : 'Shop Collections'}</span>
+              <span>{isAr ? 'أقسام المتجر' : 'Shop Categories'}</span>
             </h4>
             <ul className="space-y-3 text-xs">
-              <li>
-                <Link href={`/${locale}/gift-boxes`} className="hover:text-white transition-colors block">
-                  {isAr ? 'بوكسات الهدايا الجاهزة' : 'Curated Gift Boxes'}
-                </Link>
-              </li>
-              <li>
-                <Link href={`/${locale}/trending-gifts`} className="hover:text-white transition-colors block">
-                  {isAr ? 'هدايا تريندي وتخصيص بالاسم' : 'Personalized & Trending Gifts'}
-                </Link>
-              </li>
+              {mainCategories.map((cat) => (
+                <li key={cat.id}>
+                  <Link href={`/${locale}/${cat.slug || cat.id}`} className="hover:text-white transition-colors block">
+                    {cat.name?.[locale as 'ar' | 'en'] || cat.name?.ar}
+                  </Link>
+                </li>
+              ))}
               <li>
                 <Link href={`/${locale}/search`} className="hover:text-white transition-colors block">
-                  {isAr ? 'البحث عن هدية محددة' : 'Search Gift Catalog'}
+                  {isAr ? 'ابحث في كل المنتجات' : 'Search All Products'}
                 </Link>
               </li>
               <li>
                 <Link href={`/${locale}/cart`} className="hover:text-white transition-colors block">
-                  {isAr ? 'سلة الهدايا والمشتريات' : 'Shopping Cart'}
+                  {isAr ? 'سلة المشتريات' : 'Shopping Cart'}
                 </Link>
               </li>
               <li>

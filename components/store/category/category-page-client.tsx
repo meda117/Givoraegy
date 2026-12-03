@@ -53,12 +53,14 @@ function matchesMainCategory(p: any, mainSlug: string, mainId?: string): boolean
   // Explicit mainCategory match
   if (pMain === mSlug || (mainId && pMain === mainId.toLowerCase())) return true;
 
-  // Semantic fallback for signature default categories
-  if (mSlug === 'gift-boxes') {
-    return pType === 'gift_box' || pType === 'gift-box';
-  }
-  if (mSlug === 'trending-gifts') {
-    return pType !== 'gift_box' && pType !== 'gift-box';
+  // Semantic fallback ONLY when product has no explicit mainCategory assigned
+  if (!pMain) {
+    if (mSlug === 'gift-boxes') {
+      return pType === 'gift_box' || pType === 'gift-box';
+    }
+    if (mSlug === 'trending-gifts') {
+      return pType !== 'gift_box' && pType !== 'gift-box';
+    }
   }
 
   return false;
@@ -480,7 +482,7 @@ function CategoryPageInner({
                   )}
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>{isAr ? 'هدايا قابلة للطباعة أو الحفر' : 'Printable or Engravable'}</span>
+                  <span>{isAr ? 'منتجات قابلة للطباعة أو الحفر' : 'Printable or Engravable'}</span>
                   {filterCustomizable && <Check className="h-3 w-3" />}
                 </button>
               )}
@@ -565,12 +567,12 @@ function CategoryPageInner({
           <div className="py-24 text-center border border-dashed border-neutral-200 dark:border-neutral-800 rounded-sm bg-neutral-50/50 dark:bg-[#161616]">
             <Package className="h-12 w-12 text-neutral-400 dark:text-neutral-600 mx-auto mb-3 stroke-[1.25]" />
             <h3 className="text-lg font-bold text-neutral-900 dark:text-white mb-1">
-              {isAr ? 'لا توجد هدايا مطابقة للفلاتر المحددة' : 'No gifts found matching your filters'}
+              {isAr ? 'مفيش منتجات مطابقة للفلاتر اللي اخترتها' : 'No products found matching your filters'}
             </h3>
             <p className="text-xs text-neutral-500 dark:text-neutral-400 max-w-sm mx-auto mb-6">
               {isAr
-                ? 'جرب اختيار قسم فرعي آخر أو إعادة ضبط الفلاتر لاستعراض جميع التشكيلات المتاحة'
-                : 'Try choosing another subcategory or reset active filters to view all available gifts.'}
+                ? 'جرب تختار قسم فرعي تاني أو تلغي الفلاتر عشان تشوف كل المنتجات المتاحة'
+                : 'Try choosing another subcategory or reset active filters to view all available products.'}
             </p>
             <button
               type="button"

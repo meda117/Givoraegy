@@ -8,6 +8,8 @@ import { CategoryPageClient } from '@/components/store/category/category-page-cl
 import { InfoPageClient, type InfoPageSlug } from '@/components/store/pages/info-page-client';
 import type { Locale } from '@/types';
 
+export const dynamic = 'force-dynamic';
+
 type Props = { params: Promise<{ locale: string; pageSlug: string }> };
 
 function normalizePageSlug(slug: string): InfoPageSlug | null {
@@ -64,10 +66,21 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   );
   if (matchedMain) {
     const title = matchedMain.name?.[loc] || matchedMain.name?.ar;
-    const desc = matchedMain.description?.[loc] || matchedMain.description?.ar;
+    const desc =
+      matchedMain.description?.[loc] ||
+      matchedMain.description?.ar ||
+      (loc === 'ar'
+        ? `تسوق أجدد منتجات ${title} من جيفورا بأفضل جودة وتوصيل سريع لكل محافظات مصر.`
+        : `Shop ${title} at Givora with fast delivery across Egypt.`);
     return {
-      title: `${title} | Givora`,
+      title: `${title} | ${loc === 'ar' ? 'جيفورا' : 'Givora'}`,
       description: desc,
+      openGraph: {
+        title: `${title} | ${loc === 'ar' ? 'جيفورا' : 'Givora'}`,
+        description: desc,
+        siteName: loc === 'ar' ? 'جيفورا | Givora' : 'Givora',
+        type: 'website',
+      },
     };
   }
 

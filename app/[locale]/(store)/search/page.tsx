@@ -60,15 +60,15 @@ export default function SearchPage() {
           className="text-3xl sm:text-4xl font-light text-[var(--text-main)] mb-3"
           style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
         >
-          {locale === 'ar' ? 'البحث عن الهدايا' : 'Search Gifts'}
+          {locale === 'ar' ? 'ابحث في منتجات جيفورا' : 'Search Store Products'}
         </h1>
         <p className="text-xs text-[var(--text-secondary)] mb-6">
           {locale === 'ar'
-            ? 'ابحث بالاسم أو الفئة أو نوع التخصيص عشان تلاقي هديتك المفضلة'
-            : 'Search by title, occasion, or customization type'}
+            ? 'ابحث باسم المنتج أو القسم عشان تلاقي اللي بتدور عليه بسرعة'
+            : 'Search by product name, category, or style to find what you need'}
         </p>
         <Input
-          placeholder={locale === 'ar' ? 'اكتب اسم المنتج أو الهدية...' : 'Search for gifts...'}
+          placeholder={locale === 'ar' ? 'ابحث عن مج، طرحة، إكسسوار، بوكس...' : 'Search for products...'}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           leftElement={<SearchIcon className="h-4 w-4" />}
@@ -92,8 +92,8 @@ export default function SearchPage() {
           title={locale === 'ar' ? 'مفيش نتائج مطابقة لبحثك' : 'No results found'}
           description={
             locale === 'ar'
-              ? 'جرّب البحث بكلمة تانية أو استكشف أقسام بوكسات الهدايا والهدايا المميزة'
-              : 'Try different search keywords or browse our signature collections'
+              ? 'جرّب البحث بكلمة تانية أو اتصفح أقسام المتجر عشان تلاقي اللي يعجبك'
+              : 'Try different search keywords or browse our store categories'
           }
         />
       )}

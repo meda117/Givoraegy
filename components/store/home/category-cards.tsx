@@ -23,22 +23,24 @@ export function CategoryCards({ locale }: { locale: Locale }) {
     <div>
       <div className="text-center max-w-xl mx-auto mb-10">
         <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-neutral-950 dark:text-white mb-2">
-          {isAr ? 'أقسام الهدايا' : 'Gift Collections'}
+          {isAr ? 'تسوق حسب القسم' : 'Shop by Category'}
         </h2>
         <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400">
-          {isAr ? 'اختار الفئة المناسبة لهديتك وخلي الباقي علينا' : 'Explore our signature physical gift collections'}
+          {isAr
+            ? 'اكتشف تشكيلتنا المتنوعة من المنتجات التريندي، الإكسسوارات، المجّات، الطرح، وبوكسات الهدايا'
+            : 'Explore our curated collection of trendy lifestyle products, accessories, and gift boxes'}
         </p>
       </div>
 
       <div className={`grid grid-cols-1 ${categories.length === 1 ? 'max-w-xl mx-auto' : categories.length === 2 ? 'md:grid-cols-2' : 'md:grid-cols-3'} gap-6`}>
         {categories.map((cat, idx) => {
           const title = cat.name?.[locale] || cat.name?.ar;
-          const desc = cat.description?.[locale] || cat.description?.ar || (isAr ? 'تشكيلة مميزة من الهدايا الراقية لكل مناسبة' : 'Curated premium gifts');
-          const badge = cat.badge?.[locale] || cat.badge?.ar || (isAr ? 'تشكيلة حصرية' : 'Exclusive');
+          const desc = cat.description?.[locale] || cat.description?.ar || (isAr ? 'تشكيلة مميزة من أجدد المنتجات المختارة بذوق عالي' : 'Curated trendy products');
+          const badge = cat.badge?.[locale] || cat.badge?.ar || (isAr ? 'تشكيلة مميزة' : 'Featured');
           const targetHref = `/${locale}/${cat.slug || cat.id}`;
 
-          // Choose appropriate monochrome icon
-          const Icon = idx === 0 ? Gift : idx === 1 ? Sparkles : Package;
+          // Choose Gift icon specifically for gift-boxes, otherwise modern store icons
+          const Icon = cat.slug === 'gift-boxes' || cat.id === 'gift-boxes' ? Gift : idx % 2 === 0 ? Sparkles : Package;
 
           return (
             <Link

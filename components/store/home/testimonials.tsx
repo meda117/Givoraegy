@@ -135,8 +135,8 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
           </h2>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)] max-w-lg mx-auto font-medium">
             {isAr
-              ? 'لحظات استثنائية شاركناها مع عملاء وثقوا في فخامة جيفورا وجودة تفاصيلها'
-              : 'Memorable gifting moments shared by verified customers'}
+              ? 'تجارب حقيقية لعملاء جربوا منتجات جيفورا وجودة خاماتها وتوصيلها السريع'
+              : 'Real shopping experiences shared by verified Givora customers'}
           </p>
         </div>
 

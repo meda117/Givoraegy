@@ -665,16 +665,18 @@ function ProductFormInner() {
   // Auto-fill SEO helper
   const handleAutoFillSeo = () => {
     if (!nameAr.trim()) return;
-    setSeoTitleAr(`${nameAr.trim()} | جيفورا للهدايا`);
+    const activeCatName = activeMainCatObj?.name?.ar || (selectedType === 'gift_box' ? 'بوكسات الهدايا' : 'منتجات تريندي');
+    setSeoTitleAr(`${nameAr.trim()} | جيفورا`);
     setSeoDescAr(
       shortDescAr.trim() ||
-        `اطلب ${nameAr.trim()} من جيفورا بأفضل جودة وتغليف شيك وتوصيل سريع لكل محافظات مصر.`
+        `اطلب ${nameAr.trim()} من متجر جيفورا بأفضل جودة وتوصيل سريع لكل محافظات مصر.`
     );
     const autoKw = [
       nameAr.trim(),
-      selectedType === 'gift_box' ? 'بوكس هدايا' : 'هدايا',
+      activeCatName,
       'جيفورا',
-      'هدايا مصر',
+      'منتجات تريندي',
+      'تسوق أونلاين مصر',
       'Givora',
     ];
     setSeoKeywordsInput(autoKw.join('، '));
@@ -1070,8 +1072,8 @@ function ProductFormInner() {
               label={selectedType === 'gift_box' ? 'اسم البوكس *' : 'اسم المنتج *'}
               placeholder={
                 selectedType === 'gift_box'
-                  ? 'مثال: بوكس الورد الفاخر للعيد والمناسبات'
-                  : 'مثال: مج حراري مطبوع بالاسم والصورة'
+                  ? 'مثال: بوكس الورد الفاخر للمناسبات'
+                  : 'مثال: مج سيراميك تريندي، طرحة شيفون، إكسسوار...'
               }
               value={nameAr}
               onChange={(e) => setNameAr(e.target.value)}
