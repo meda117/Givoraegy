@@ -68,7 +68,7 @@ export default function SearchPage() {
             : 'Search by product name, category, or style to find what you need'}
         </p>
         <Input
-          placeholder={locale === 'ar' ? 'ابحث عن مج، طرحة، إكسسوار، بوكس...' : 'Search for products...'}
+          placeholder={locale === 'ar' ? 'اكتب اسم المنتج اللي بتدور عليه...' : 'Search for products...'}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           leftElement={<SearchIcon className="h-4 w-4" />}

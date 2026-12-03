@@ -170,7 +170,7 @@ export function StoreFooter() {
                   {isAr ? 'منتجات تريندي وبوكسات شيك' : 'Trendy Finds & Curated Boxes'}
                 </p>
                 <p className="text-[11px] text-neutral-500">
-                  {isAr ? 'تشكيلة متنوعة من الإكسسوارات والمجّات والطرح والمنتجات اليومية وبوكسات الهدايا' : 'Accessories, mugs, scarves, lifestyle picks & gift boxes'}
+                  {isAr ? 'تشكيلة واسعة ومتجددة من أجدد المنتجات التريندي وبوكسات الهدايا' : 'Wide, curated selection of trendy products & gift boxes'}
                 </p>
               </div>
             </div>
@@ -231,8 +231,8 @@ export function StoreFooter() {
 
             <p className="text-xs text-neutral-400 leading-relaxed">
               {isAr
-                ? 'جيفورا متجر مصري عصري يجمعلك أجدد المنتجات التريندي — من الإكسسوارات والمجّات والطرح والقطع اليومية الشيك، لحد قسم بوكسات الهدايا المتنسقة، بتغليف مميز وتوصيل سريع لكل مصر.'
-                : 'Givora is a modern Egyptian online store offering curated trendy lifestyle products—accessories, mugs, scarves, personalized items—plus a signature gift boxes section.'}
+                ? 'جيفورا متجر مصري عصري يجمعلك تشكيلة واسعة ومتجددة من أجدد المنتجات التريندي والمميزة، بالإضافة لقسم خاص ببوكسات الهدايا المتنسقة، بتغليف شيك وتوصيل سريع لكل مصر.'
+                : 'Givora is a modern Egyptian online store offering a wide, ever-evolving collection of trendy products—plus a signature gift boxes section—delivered fast across Egypt.'}
             </p>
 
             <div className="text-[11px] text-neutral-500 space-y-1.5 pt-2 border-t border-neutral-900">

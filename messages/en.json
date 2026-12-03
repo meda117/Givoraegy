@@ -54,7 +54,7 @@
   },
   "home": {
     "heroTitle": "Trendy Finds & Curated Pieces, Delivered with Style",
-    "heroSubtitle": "Discover our curated store of trendy accessories, mugs, scarves, everyday lifestyle essentials, and signature gift boxes",
+    "heroSubtitle": "Discover our wide, curated store of the latest trendy products and signature gift boxes",
     "heroCta": "Shop Now",
     "heroCtaSecondary": "Explore Collections",
     "trendingTitle": "Trending Now",
@@ -67,7 +67,7 @@
     "categoryGiftBoxes": "Gift Boxes",
     "categoryGiftBoxesDesc": "Carefully curated luxury gift collections",
     "categoryTrending": "Trending Products",
-    "categoryTrendingDesc": "Trendy accessories, mugs, scarves & lifestyle finds"
+    "categoryTrendingDesc": "A wide, ever-evolving selection of the latest trendy products"
   },
   "product": {
     "addToCart": "Add to Cart",

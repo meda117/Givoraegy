@@ -26,17 +26,13 @@ export const DEFAULT_MAIN_CATEGORIES: MainCategoryConfig[] = [
     slug: 'trending-gifts',
     name: { ar: 'منتجات تريندي', en: 'Trending Products' },
     description: {
-      ar: 'أجدد المنتجات التريندي والإكسسوارات والمجّات والطرح اللي تكمّل ذوقك كل يوم',
-      en: 'Trendy accessories, mugs, scarves, and stylish everyday lifestyle essentials',
+      ar: 'تشكيلة واسعة ومتجددة من أجدد المنتجات التريندي والمميزة اللي تكمّل ذوقك كل يوم',
+      en: 'A wide, ever-evolving selection of the latest trendy products for everyday life',
     },
     badge: { ar: 'تريندي', en: 'Trending' },
     order: 2,
     isVisible: true,
-    subcategories: [
-      { id: 'sub-accessories', slug: 'accessories', name: { ar: 'إكسسوارات', en: 'Accessories' }, order: 1, isVisible: true },
-      { id: 'sub-mugs', slug: 'mugs', name: { ar: 'مجّات وأكواب', en: 'Mugs & Drinkware' }, order: 2, isVisible: true },
-      { id: 'sub-scarves', slug: 'scarves', name: { ar: 'طرح وسكارفات', en: 'Scarves & Wraps' }, order: 3, isVisible: true },
-    ],
+    subcategories: [],
   },
 ];
 

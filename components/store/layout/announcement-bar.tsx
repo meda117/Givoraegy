@@ -41,8 +41,8 @@ const DEFAULT_CONFIG: AnnouncementBarConfig = {
       en: 'Fast, secure shipping across all Egyptian governorates',
     },
     {
-      ar: 'منتجات تريندي، إكسسوارات، مجّات، طرح، وبوكسات هدايا في مكان واحد',
-      en: 'Trendy lifestyle finds, accessories, mugs, scarves & gift boxes in one store',
+      ar: 'تشكيلة واسعة ومتجددة من أجدد المنتجات التريندي وبوكسات الهدايا في مكان واحد',
+      en: 'A wide selection of the latest trendy products & gift boxes in one store',
     },
     {
       ar: 'جودة مضمونة وتغليف شيك مع إمكانية الدفع عند الاستلام أو إنستاباي',

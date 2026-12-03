@@ -145,8 +145,8 @@ export function InfoPageClient({
         en: 'What types of products are available at Givora?',
       },
       a: {
-        ar: 'جيفورا متجر متنوع فيه كل الحاجات التريندي اللي ممكن تشتريها لنفسك أو تهدي بيها غيرك: إكسسوارات شيك، مجّات، طرح وسكارفات، منتجات يومية عصرية، منتجات قابلة للتخصيص بالاسم أو الصورة، وكمان قسم خاص ببوكسات الهدايا المتنسقة.',
-        en: 'Givora is a versatile lifestyle store offering trendy everyday finds for yourself or loved ones: accessories, mugs, scarves, stylish daily essentials, optional custom pieces, plus a curated gift boxes department.',
+        ar: 'جيفورا متجر متنوع فيه تشكيلة واسعة ومتجددة من أجدد المنتجات التريندي اللي تقدر تشتريها لنفسك أو تهدي بيها غيرك، بالإضافة لمنتجات قابلة للتخصيص وقسم خاص ببوكسات الهدايا المتنسقة.',
+        en: 'Givora is a versatile online store offering a wide, ever-evolving collection of trendy products for yourself or loved ones, alongside customizable items and a curated gift boxes department.',
       },
     },
     {
@@ -377,8 +377,8 @@ export function InfoPageClient({
               </p>
               <p className="text-[var(--text-secondary)] leading-relaxed">
                 {isAr
-                  ? 'عشان كده جمعنالك تشكيلة متجددة من الإكسسوارات، المجّات، الطرح، والمنتجات التريندي اللي بتدور عليها كل يوم، بالإضافة لقسم خاص ببوكسات الهدايا المتنسقة وخيارات التخصيص بالاسم أو الصورة للي يحب.'
-                  : 'We curate an ever-evolving selection of accessories, mugs, scarves, and trendy lifestyle products, alongside a dedicated gift boxes department and optional personalization.'}
+                  ? 'عشان كده جمعنالك تشكيلة واسعة ومتجددة من أجدد المنتجات التريندي اللي بتدور عليها كل يوم، بالإضافة لقسم خاص ببوكسات الهدايا المتنسقة وخيارات التخصيص للي يحب.'
+                  : 'We curate a wide, ever-evolving selection of the latest trendy products, alongside a dedicated gift boxes department and optional personalization.'}
               </p>
             </div>
 

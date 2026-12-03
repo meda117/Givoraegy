@@ -27,8 +27,8 @@ export function CategoryCards({ locale }: { locale: Locale }) {
         </h2>
         <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400">
           {isAr
-            ? 'اكتشف تشكيلتنا المتنوعة من المنتجات التريندي، الإكسسوارات، المجّات، الطرح، وبوكسات الهدايا'
-            : 'Explore our curated collection of trendy lifestyle products, accessories, and gift boxes'}
+            ? 'اكتشف تشكيلتنا الواسعة والمتجددة من المنتجات التريندي وبوكسات الهدايا'
+            : 'Explore our wide, ever-evolving collection of trendy products and gift boxes'}
         </p>
       </div>
 

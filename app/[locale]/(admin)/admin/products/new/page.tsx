@@ -1073,7 +1073,7 @@ function ProductFormInner() {
               placeholder={
                 selectedType === 'gift_box'
                   ? 'مثال: بوكس الورد الفاخر للمناسبات'
-                  : 'مثال: مج سيراميك تريندي، طرحة شيفون، إكسسوار...'
+                  : 'اكتب اسم المنتج هنا...'
               }
               value={nameAr}
               onChange={(e) => setNameAr(e.target.value)}

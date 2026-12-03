@@ -25,11 +25,11 @@ export default function AdminSEOPage() {
   const locale: Locale = 'ar';
   const cached = getCachedData<SeoData>(CACHE_KEY);
 
-  const [metaTitleAr, setMetaTitleAr] = useState(cached?.metaTitleAr || 'جيفورا | متجر الهدايا وتنسيق البوكسات');
-  const [metaTitleEn, setMetaTitleEn] = useState(cached?.metaTitleEn || 'Givora | Curated Gift Boxes & Personalized Gifts');
-  const [metaDescAr, setMetaDescAr] = useState(cached?.metaDescAr || 'متجر جيفورا للهدايا في مصر: بوكسات هدايا منسقة بعناية، سلاسل اسم فضة إيطالي 925، ومجات سيراميك مطبوعة بتوصيل سريع لجميع المحافظات.');
-  const [metaDescEn, setMetaDescEn] = useState(cached?.metaDescEn || 'Discover premium curated gift boxes, laser engraved 925 silver jewelry, and bespoke gifts with fast delivery across Egypt.');
-  const [keywords, setKeywords] = useState(cached?.keywords || 'هدايا, بوكسات هدايا, هدايا كابلز, هدايا تخرج, هدايا شخصية, فضة إيطالي, مصر, givora');
+  const [metaTitleAr, setMetaTitleAr] = useState(cached?.metaTitleAr || 'جيفورا | متجر المنتجات التريندي المتنوعة وبوكسات الهدايا');
+  const [metaTitleEn, setMetaTitleEn] = useState(cached?.metaTitleEn || 'Givora | Trendy Products & Curated Gift Boxes');
+  const [metaDescAr, setMetaDescAr] = useState(cached?.metaDescAr || 'متجر جيفورا في مصر: تشكيلة واسعة ومتجددة من أجدد المنتجات التريندي والمميزة بالإضافة لقسم بوكسات الهدايا بتوصيل سريع لجميع المحافظات.');
+  const [metaDescEn, setMetaDescEn] = useState(cached?.metaDescEn || 'Discover a wide, curated selection of the latest trendy products and signature gift boxes with fast delivery across Egypt.');
+  const [keywords, setKeywords] = useState(cached?.keywords || 'جيفورا, givora, منتجات تريندي, تسوق أونلاين مصر, متجر إلكتروني مصر, بوكسات هدايا');
   const [ogImage, setOgImage] = useState(cached?.ogImage || 'https://ik.imagekit.io/0dvd2f7nv/givora/og-cover.jpg');
 
   const [isLoading, setIsLoading] = useState(!cached);

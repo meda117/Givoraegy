@@ -157,8 +157,8 @@ export function CategoryShowcases({ locale }: CategoryShowcasesProps) {
             </h2>
             <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
               {isAr
-                ? 'إكسسوارات شيك، مجّات، طرح، ومنتجات يومية مختارة بذوق عالي — ليك أو للي بتحبهم'
-                : 'Stylish accessories, mugs, scarves, and everyday essentials curated for you or someone special'}
+                ? 'تشكيلة واسعة ومتجددة من أجدد المنتجات التريندي المختارة بذوق عالي — ليك أو للي بتحبهم'
+                : 'A wide, curated selection of the latest trendy products—for yourself or someone special'}
             </p>
           </div>
 

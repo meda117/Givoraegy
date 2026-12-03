@@ -44,8 +44,8 @@ const DEFAULT_SLIDES: HeroSlide[] = [
       en: 'Trendy lifestyle finds & curated pieces — all in one place',
     },
     subtitle: {
-      ar: 'إكسسوارات شيك، مجّات، طرح، منتجات تريندي يومية، وكمان قسم خاص ببوكسات الهدايا المتنسقة بأعلى ذوق.',
-      en: 'Stylish accessories, mugs, scarves, trending lifestyle picks, plus a curated gift boxes corner.',
+      ar: 'تشكيلة واسعة ومتجددة من أجدد المنتجات التريندي اللي بتدور عليها، بالإضافة لقسم خاص ببوكسات الهدايا المتنسقة بأعلى ذوق.',
+      en: 'A wide, curated selection of the latest trendy products, plus a dedicated gift boxes corner.',
     },
     desktopImage: 'https://images.unsplash.com/photo-1549465220-1a8b9238cd48?q=80&w=1200&auto=format&fit=crop',
     primaryCtaText: { ar: 'اتسوق دلوقتي', en: 'Shop Now' },
@@ -65,8 +65,8 @@ const DEFAULT_SLIDES: HeroSlide[] = [
       en: 'Distinctive style & quality for everyday life',
     },
     subtitle: {
-      ar: 'تشكيلة متجددة من الإكسسوارات، المجّات، الطرح، والمنتجات القابلة للتخصيص بالاسم أو الصورة حسب ذوقك.',
-      en: 'An ever-evolving selection of accessories, mugs, scarves, and optional custom-made keepsakes.',
+      ar: 'منتجات تريندي متنوعة بجودة عالية وتفاصيل شيك تناسب كل الأذواق، مع إمكانية التخصيص على منتجات مختارة.',
+      en: 'Diverse, high-quality trendy products curated for every style, with optional customization on select items.',
     },
     desktopImage: 'https://images.unsplash.com/photo-1513519245088-0e12902e5a38?q=80&w=1200&auto=format&fit=crop',
     primaryCtaText: { ar: 'اكتشف الجديد', en: 'Discover New Arrivals' },
