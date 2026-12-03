@@ -982,6 +982,53 @@ export interface CartItem {
 }
 
 // ----------------------------------------------------------------
+// ABANDONED CARTS (CHECKOUT RECOVERY)
+// ----------------------------------------------------------------
+export type AbandonedCartStatus = 'abandoned' | 'contacted' | 'recovered' | 'dismissed';
+
+export interface AbandonedCart {
+  id: string;
+  status: AbandonedCartStatus;
+  customerId?: string;
+  customerName: string;
+  phone: string;
+  whatsapp?: string;
+  useSameWhatsApp?: boolean;
+  email?: string;
+  governorateId?: string;
+  governorateName?: string;
+  cityId?: string;
+  cityName?: string;
+  districtId?: string;
+  districtName?: string;
+  street?: string;
+  buildingNumber?: string;
+  floor?: string;
+  apartmentNumber?: string;
+  landmark?: string;
+  recipientName?: string;
+  giftMessage?: string;
+  orderNotes?: string;
+  hidePrice?: boolean;
+  paymentMethod?: string;
+  couponCode?: string;
+  discountAmount?: number;
+  items: CartItem[];
+  subtotal: number;
+  shippingFee: number;
+  total: number;
+  locale: Locale;
+  currentStep?: number;
+  lastActivityAt: string;
+  createdAt: string;
+  updatedAt: string;
+  contactedAt?: string;
+  recoveredAt?: string;
+  recoveredOrderNumber?: string;
+  adminNotes?: string;
+}
+
+// ----------------------------------------------------------------
 // IMAGEKIT
 // ----------------------------------------------------------------
 export interface ImageKitFile {

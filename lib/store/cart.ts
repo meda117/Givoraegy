@@ -10,6 +10,7 @@ interface CartState {
   discountAmount: number;
 
   addItem: (item: CartItem) => void;
+  setItems: (items: CartItem[]) => void;
   removeItem: (id: string) => void;
   updateQuantity: (id: string, delta: number) => void;
   clearCart: () => void;
@@ -48,6 +49,10 @@ export const useCartStore = create<CartState>()(
 
           return { items: [...state.items, newItem] };
         });
+      },
+
+      setItems: (items) => {
+        set({ items: Array.isArray(items) ? items : [] });
       },
 
       removeItem: (id) => {

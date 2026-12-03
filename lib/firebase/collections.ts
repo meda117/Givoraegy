@@ -26,6 +26,7 @@ export const COLLECTIONS = {
   TRANSLATIONS: 'translations',
   CUSTOMIZATION_FORMS: 'customization_forms',
   WEBSITE_PAGES: 'website_pages',
+  ABANDONED_CARTS: 'abandoned_carts',
 } as const;
 
 export type CollectionName = typeof COLLECTIONS[keyof typeof COLLECTIONS];

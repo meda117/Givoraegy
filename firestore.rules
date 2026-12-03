@@ -26,6 +26,125 @@ service cloud.firestore {
          request.auth.token.role == 'super_admin');
     }
 
+    // Validation helper functions
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] == null || data[field] is bool;
+    }
+
+    function isValidOptionalDate(data, field) {
+      return !(field in data) || data[field] == null ||
+        data[field] is timestamp ||
+        (data[field] is string && data[field].size() <= 64);
+    }
+
+    // Recovery token ID guard: unguessable session ID (>= 16 chars, bounded <= 128 chars)
+    function isValidCartToken(cartId) {
+      return cartId is string && cartId.size() >= 16 && cartId.size() <= 128;
+    }
+
+    // ===============================================================
+    // Assumed Data Model: abandoned_carts/{cartId}
+    // ===============================================================
+    // Document ID: unguessable recovery token (>= 16 chars, <= 128 chars)
+    // Required fields:
+    //   - id: string (must match cartId, immutable)
+    //   - items: list (max 50 CartItem maps)
+    //   - status: string ('abandoned' | 'contacted' | 'recovered' | 'dismissed')
+    // Optional fields (type- and size-bounded):
+    //   - customerId, customerName, phone, whatsapp, email, locale ('ar'|'en')
+    //   - governorateId, governorateName, cityId, cityName, districtId, districtName
+    //   - street, buildingNumber, floor, apartmentNumber, landmark
+    //   - recipientName, giftMessage, orderNotes, hidePrice, useSameWhatsApp
+    //   - paymentMethod, couponCode, discountAmount, subtotal, shippingFee, total, currentStep
+    //   - lastActivityAt, createdAt (immutable once set), updatedAt, recoveredAt, recoveredOrderNumber
+    //   - Admin-only fields: contactedAt, adminNotes
+    // ===============================================================
+    function isValidAbandonedCart(data, cartId) {
+      return data.keys().hasAll(['id', 'items', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'status', 'customerId', 'customerName', 'phone', 'whatsapp',
+          'useSameWhatsApp', 'email', 'governorateId', 'governorateName',
+          'cityId', 'cityName', 'districtId', 'districtName', 'street',
+          'buildingNumber', 'floor', 'apartmentNumber', 'landmark',
+          'recipientName', 'giftMessage', 'orderNotes', 'hidePrice',
+          'paymentMethod', 'couponCode', 'discountAmount', 'items',
+          'subtotal', 'shippingFee', 'total', 'locale', 'currentStep',
+          'lastActivityAt', 'createdAt', 'updatedAt', 'contactedAt',
+          'recoveredAt', 'recoveredOrderNumber', 'adminNotes'
+        ]) &&
+        data.id is string &&
+        data.id == cartId &&
+        data.id.size() >= 1 &&
+        data.id.size() <= 128 &&
+        data.status in ['abandoned', 'contacted', 'recovered', 'dismissed'] &&
+        data.items is list &&
+        data.items.size() <= 50 &&
+        (data.items.size() == 0 || data.items[0] is map) &&
+        isValidOptionalString(data, 'customerId', 128) &&
+        isValidOptionalString(data, 'customerName', 200) &&
+        isValidOptionalString(data, 'phone', 32) &&
+        isValidOptionalString(data, 'whatsapp', 32) &&
+        isValidOptionalBool(data, 'useSameWhatsApp') &&
+        isValidOptionalString(data, 'email', 254) &&
+        isValidOptionalString(data, 'governorateId', 100) &&
+        isValidOptionalString(data, 'governorateName', 200) &&
+        isValidOptionalString(data, 'cityId', 100) &&
+        isValidOptionalString(data, 'cityName', 200) &&
+        isValidOptionalString(data, 'districtId', 100) &&
+        isValidOptionalString(data, 'districtName', 200) &&
+        isValidOptionalString(data, 'street', 500) &&
+        isValidOptionalString(data, 'buildingNumber', 50) &&
+        isValidOptionalString(data, 'floor', 50) &&
+        isValidOptionalString(data, 'apartmentNumber', 50) &&
+        isValidOptionalString(data, 'landmark', 300) &&
+        isValidOptionalString(data, 'recipientName', 200) &&
+        isValidOptionalString(data, 'giftMessage', 2000) &&
+        isValidOptionalString(data, 'orderNotes', 2000) &&
+        isValidOptionalBool(data, 'hidePrice') &&
+        isValidOptionalString(data, 'paymentMethod', 64) &&
+        isValidOptionalString(data, 'couponCode', 64) &&
+        isValidOptionalNumber(data, 'discountAmount', 0, 10000000) &&
+        isValidOptionalNumber(data, 'subtotal', 0, 10000000) &&
+        isValidOptionalNumber(data, 'shippingFee', 0, 1000000) &&
+        isValidOptionalNumber(data, 'total', 0, 10000000) &&
+        (!('locale' in data) || data.locale == null || data.locale in ['ar', 'en']) &&
+        isValidOptionalNumber(data, 'currentStep', 0, 10) &&
+        isValidOptionalDate(data, 'lastActivityAt') &&
+        isValidOptionalDate(data, 'createdAt') &&
+        isValidOptionalDate(data, 'updatedAt') &&
+        isValidOptionalDate(data, 'contactedAt') &&
+        isValidOptionalDate(data, 'recoveredAt') &&
+        isValidOptionalString(data, 'recoveredOrderNumber', 100) &&
+        isValidOptionalString(data, 'adminNotes', 2000);
+    }
+
+    function isValidShopperCustomerIdOnCreate(data) {
+      return !('customerId' in data) ||
+        data.customerId == null ||
+        data.customerId == '' ||
+        (isAuthenticated() && data.customerId == request.auth.uid);
+    }
+
+    function isValidShopperCustomerIdOnUpdate() {
+      return areImmutableFieldsUnchanged(['customerId']) ||
+        ((!('customerId' in resource.data) || resource.data.customerId == null || resource.data.customerId == '') &&
+         isValidShopperCustomerIdOnCreate(request.resource.data));
+    }
+
     // Public readable catalogs (Products, Categories, Homepage, Banners, Settings, Shipping)
     match /products/{productId} {
       allow read: if true;
@@ -79,6 +198,46 @@ service cloud.firestore {
       allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
       allow create: if true; // Allows guest checkout
       allow update, delete: if isAdmin();
+    }
+
+    // Abandoned Carts: Recovery token read/write for shoppers; Admin full management
+    match /abandoned_carts/{cartId} {
+      // Only admins can list/query the collection to prevent scraping customer PII
+      allow list: if isAdmin();
+
+      // Single-document read allowed for admins OR via an unguessable recovery token (>= 16 chars)
+      allow get: if isAdmin() || isValidCartToken(cartId);
+
+      // Shoppers (including guests) can create their session doc with strict payload validation
+      allow create: if isValidAbandonedCart(request.resource.data, cartId) && (
+        isAdmin() || (
+          isValidCartToken(cartId) &&
+          request.resource.data.status in ['abandoned', 'recovered'] &&
+          isValidShopperCustomerIdOnCreate(request.resource.data) &&
+          (!('adminNotes' in request.resource.data) || request.resource.data.adminNotes == null) &&
+          (!('contactedAt' in request.resource.data) || request.resource.data.contactedAt == null)
+        )
+      );
+
+      // Shoppers can update their own session doc (with validation & immutable/admin-only field guards);
+      // Admins can update status (including 'contacted' & 'dismissed') and admin notes
+      allow update: if isValidAbandonedCart(request.resource.data, cartId) &&
+        areImmutableFieldsUnchanged(['id']) &&
+        (!('createdAt' in resource.data) || resource.data.createdAt == null || request.resource.data.createdAt == resource.data.createdAt) && (
+          isAdmin() || (
+            isValidCartToken(cartId) &&
+            resource.data.status != 'recovered' &&
+            (
+              request.resource.data.status in ['abandoned', 'recovered'] ||
+              (resource.data.status == 'contacted' && request.resource.data.status == 'contacted')
+            ) &&
+            isValidShopperCustomerIdOnUpdate() &&
+            areImmutableFieldsUnchanged(['adminNotes', 'contactedAt'])
+          )
+        );
+
+      // Only admins can delete abandoned cart records
+      allow delete: if isAdmin();
     }
 
     // Customers: Only the customer themselves or an admin can access

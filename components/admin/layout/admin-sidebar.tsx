@@ -8,6 +8,7 @@ import {
   PlusCircle,
   Tags,
   ShoppingCart,
+  ShoppingBag,
   Users,
   Ticket,
   Home,
@@ -21,6 +22,9 @@ import {
   X,
   CreditCard,
 } from 'lucide-react';
+import { collection, onSnapshot } from 'firebase/firestore';
+import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
+import { COLLECTIONS } from '@/lib/firebase/collections';
 import { GivoraLogo } from '@/components/shared/givora-logo';
 import { cn } from '@/lib/utils';
 import type { Locale } from '@/types';
@@ -56,6 +60,12 @@ const NAV_GROUPS: NavGroup[] = [
           { label: { ar: 'كل الطلبات', en: 'All Orders' }, href: '/admin/orders' },
           { label: { ar: 'سجل الطلبات', en: 'Orders History' }, href: '/admin/orders?tab=history' },
         ],
+      },
+      {
+        id: 'abandoned-carts',
+        icon: ShoppingBag,
+        label: { ar: 'السلات غير المكتملة', en: 'Abandoned Carts' },
+        href: '/admin/abandoned-carts',
       },
       {
         id: 'customers',
@@ -157,6 +167,25 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
   const pathname = usePathname();
   const [expanded, setExpanded] = useState<string[]>(['orders']);
   const [isOpen, setIsOpen] = useState(false);
+  const [abandonedCount, setAbandonedCount] = useState(0);
+
+  // Live count of uncontacted abandoned carts for the sidebar badge
+  useEffect(() => {
+    const activeDb = adminAuth.currentUser ? adminClientDb : db;
+    const unsub = onSnapshot(
+      collection(activeDb, COLLECTIONS.ABANDONED_CARTS),
+      (snap) => {
+        let count = 0;
+        snap.forEach((d) => {
+          const st = d.data()?.status;
+          if (!st || st === 'abandoned') count++;
+        });
+        setAbandonedCount(count);
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, []);
 
   // Listen for the hamburger button in AdminHeader to open this drawer on mobile
   useEffect(() => {
@@ -270,6 +299,11 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
                       >
                         <Icon className="h-4 w-4 flex-shrink-0" />
                         <span className="flex-1 leading-snug">{label}</span>
+                        {item.id === 'abandoned-carts' && abandonedCount > 0 && (
+                          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-amber-500 text-neutral-950 text-[10px] font-black inline-flex items-center justify-center">
+                            {abandonedCount}
+                          </span>
+                        )}
                       </Link>
                     )}
                   </li>

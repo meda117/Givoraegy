@@ -1,5 +1,5 @@
 'use client';
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useForm } from 'react-hook-form';
@@ -170,6 +170,14 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [citySearchQuery, setCitySearchQuery] = useState('');
 
+  // Abandoned cart recovery & live capture state
+  const abandonedCartIdRef = useRef<string>('');
+  const pendingRecoveredCityRef = useRef<{ cityId?: string; districtId?: string } | null>(null);
+  const lastCapturedHashRef = useRef<string>('');
+  const latestPayloadRef = useRef<Record<string, any> | null>(null);
+  const [recoveredBannerName, setRecoveredBannerName] = useState<string | null>(null);
+  const [isRecoveringCart, setIsRecoveringCart] = useState(false);
+
   // Store support contact settings (fetched from admin settings in Firestore)
   const [storeContact, setStoreContact] = useState<{
     whatsapp: string;
@@ -279,8 +287,11 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
 
   const selectedGovId = watch('governorateId');
   const selectedCityId = watch('cityId');
+  const selectedDistrictId = watch('districtId');
   const useSameWhatsApp = watch('useSameWhatsApp');
   const phoneValue = watch('phone');
+  const whatsappNumberValue = watch('whatsappNumber');
+  const emailValue = watch('email');
   const selectedPaymentMethod = watch('paymentMethod');
   const fullNameValue = watch('fullName');
   const streetValue = watch('street');
@@ -290,6 +301,7 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
   const landmarkValue = watch('landmark');
   const giftMessageValue = watch('giftMessage');
   const recipientNameValue = watch('recipientName');
+  const orderNotesValue = watch('orderNotes');
 
   // Find active governorate details
   const activeGovernorate = useMemo(() => {
@@ -299,9 +311,19 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
   // Cities for the selected governorate
   const cities = useMemo(() => activeGovernorate?.cities || [], [activeGovernorate]);
 
-  // Auto-reset city when governorate changes to prevent stale selections
+  // Auto-reset city when governorate changes to prevent stale selections (preserving recovered city if pending)
   useEffect(() => {
     if (cities.length > 0) {
+      if (pendingRecoveredCityRef.current?.cityId) {
+        const wantedCity = pendingRecoveredCityRef.current.cityId;
+        const wantedDistrict = pendingRecoveredCityRef.current.districtId || '';
+        if (cities.some((c) => c.id === wantedCity)) {
+          setValue('cityId', wantedCity, { shouldValidate: false });
+          if (wantedDistrict) setValue('districtId', wantedDistrict, { shouldValidate: false });
+          pendingRecoveredCityRef.current = null;
+          return;
+        }
+      }
       const exists = cities.some((c) => c.id === selectedCityId);
       if (!exists) {
         setValue('cityId', cities[0].id, { shouldValidate: true });
@@ -347,8 +369,13 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
   const districts = activeCity?.districts || [];
 
   const cartItems = useCartStore((s) => s.items);
+  const setCartItems = useCartStore((s) => s.setItems);
   const cartGiftMessage = useCartStore((s) => s.giftMessage);
+  const setCartGiftMessage = useCartStore((s) => s.setGiftMessage);
   const cartHidePrice = useCartStore((s) => s.hidePrice);
+  const setCartHidePrice = useCartStore((s) => s.setHidePrice);
+  const couponCode = useCartStore((s) => s.couponCode);
+  const applyCoupon = useCartStore((s) => s.applyCoupon);
   const discountAmount = useCartStore((s) => s.discountAmount);
   const clearCart = useCartStore((s) => s.clearCart);
 
@@ -363,6 +390,280 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
   const isFreeShipping = shippingPromo.enabled && subtotal >= shippingPromo.threshold;
   const shippingFee = isFreeShipping ? 0 : (activeGovernorate?.shippingFee || 50);
   const total = Math.max(0, subtotal + shippingFee - (discountAmount || 0));
+
+  // ── 1. Initialize Abandoned Cart Session ID OR Restore from ?recover=<cartId> ──
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const recoverId = params.get('recover')?.trim();
+
+    if (recoverId && recoverId.length >= 16) {
+      abandonedCartIdRef.current = recoverId;
+      try {
+        localStorage.setItem('givora_abandoned_cart_id', recoverId);
+      } catch (_) {}
+
+      setIsRecoveringCart(true);
+      (async () => {
+        try {
+          let recovered: any = null;
+          const res = await fetch(`/api/abandoned-carts?id=${encodeURIComponent(recoverId)}`);
+          if (res.ok) {
+            const json = await res.json();
+            if (json?.success && json?.cart) recovered = json.cart;
+          }
+          if (!recovered) {
+            const snap = await getDoc(doc(db, COLLECTIONS.ABANDONED_CARTS, recoverId));
+            if (snap.exists()) recovered = { ...snap.data(), id: snap.id };
+          }
+
+          if (recovered) {
+            if (Array.isArray(recovered.items) && recovered.items.length > 0) {
+              setCartItems(recovered.items);
+              // Restore any per-item customization uploads/engraving texts
+              const restoredCust: Record<string, any> = {};
+              for (const it of recovered.items) {
+                const snap = it?.customizationSnapshot;
+                if (snap && (snap.uploadedImages?.length || snap.nameToEngrave || snap.customerText || snap.engravingDate)) {
+                  restoredCust[it.id] = {
+                    uploadedImages: snap.uploadedImages || [],
+                    engravingText: snap.nameToEngrave || snap.customerText || '',
+                    engravingDate: snap.engravingDate || '',
+                  };
+                }
+              }
+              if (Object.keys(restoredCust).length > 0) {
+                setItemCustomizations(restoredCust);
+              }
+            }
+
+            if (recovered.customerName) setValue('fullName', recovered.customerName);
+            if (recovered.phone) setValue('phone', recovered.phone);
+            if (typeof recovered.useSameWhatsApp === 'boolean') setValue('useSameWhatsApp', recovered.useSameWhatsApp);
+            if (recovered.whatsapp) setValue('whatsappNumber', recovered.whatsapp);
+            if (recovered.email) setValue('email', recovered.email);
+            if (recovered.governorateId) {
+              pendingRecoveredCityRef.current = {
+                cityId: recovered.cityId || '',
+                districtId: recovered.districtId || '',
+              };
+              setValue('governorateId', recovered.governorateId);
+            }
+            if (recovered.street) setValue('street', recovered.street);
+            if (recovered.buildingNumber) setValue('buildingNumber', recovered.buildingNumber);
+            if (recovered.floor) setValue('floor', recovered.floor);
+            if (recovered.apartmentNumber) setValue('apartmentNumber', recovered.apartmentNumber);
+            if (recovered.landmark) setValue('landmark', recovered.landmark);
+            if (recovered.recipientName) setValue('recipientName', recovered.recipientName);
+            if (recovered.giftMessage) {
+              setValue('giftMessage', recovered.giftMessage);
+              setCartGiftMessage(recovered.giftMessage);
+            }
+            if (recovered.orderNotes) setValue('orderNotes', recovered.orderNotes);
+            if (typeof recovered.hidePrice === 'boolean') setCartHidePrice(recovered.hidePrice);
+            if (recovered.couponCode && recovered.discountAmount) {
+              applyCoupon(recovered.couponCode, Number(recovered.discountAmount) || 0);
+            }
+            if (
+              recovered.paymentMethod &&
+              ['cash_on_delivery', 'instapay', 'wallets', 'manual_transfer'].includes(recovered.paymentMethod)
+            ) {
+              setValue('paymentMethod', recovered.paymentMethod);
+            }
+            setRecoveredBannerName(recovered.customerName || '');
+          }
+        } catch (err) {
+          console.warn('Failed to recover abandoned cart:', err);
+        } finally {
+          setIsRecoveringCart(false);
+        }
+      })();
+      return;
+    }
+
+    // Normal checkout session: reuse or generate an unguessable session cart ID
+    try {
+      let existingId = localStorage.getItem('givora_abandoned_cart_id');
+      if (!existingId || existingId.length < 16) {
+        const randPart =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID().replace(/-/g, '').slice(0, 14)
+            : `${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 8)}`;
+        existingId = `abcart_${Date.now().toString(36)}_${randPart}`;
+        localStorage.setItem('givora_abandoned_cart_id', existingId);
+      }
+      abandonedCartIdRef.current = existingId;
+    } catch (_) {
+      abandonedCartIdRef.current = `abcart_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+    }
+  }, [setCartItems, setValue, setCartGiftMessage, setCartHidePrice, applyCoupon]);
+
+  // ── 2. Auto-Capture Abandoned Checkout Data (Debounced + SendBeacon on Tab Close) ──
+  useEffect(() => {
+    if (orderSuccess || cartItems.length === 0) {
+      latestPayloadRef.current = null;
+      return;
+    }
+
+    const cleanName = (fullNameValue || customer?.displayName || '').trim();
+    const cleanPhone = (phoneValue || customer?.phone || '').trim();
+    const cleanWa = useSameWhatsApp ? cleanPhone : (whatsappNumberValue || cleanPhone).trim();
+    const cleanEmail = (emailValue || customer?.email || '').trim();
+
+    const phoneDigits = cleanPhone.replace(/\D/g, '');
+    const waDigits = cleanWa.replace(/\D/g, '');
+    const hasContactLead =
+      phoneDigits.length >= 8 ||
+      waDigits.length >= 8 ||
+      cleanName.length >= 2 ||
+      cleanEmail.includes('@');
+
+    if (!hasContactLead || !abandonedCartIdRef.current) return;
+
+    // Merge any in-progress customization inputs/images into captured cart items
+    const enrichedItems = cartItems.map((it) => {
+      const cust = itemCustomizations[it.id];
+      if (!cust) return it;
+      return {
+        ...it,
+        customizationSnapshot: {
+          ...(it.customizationSnapshot || {}),
+          ...(cust.uploadedImages?.length ? { uploadedImages: cust.uploadedImages } : {}),
+          ...(cust.engravingText ? { nameToEngrave: cust.engravingText, customerText: cust.engravingText } : {}),
+          ...(cust.engravingDate ? { engravingDate: cust.engravingDate } : {}),
+        },
+      };
+    });
+
+    const activeDistrictObj = districts.find((d) => d.id === selectedDistrictId);
+
+    const payload = {
+      id: abandonedCartIdRef.current,
+      status: 'abandoned',
+      customerId: customer?.uid || '',
+      customerName: cleanName,
+      phone: cleanPhone,
+      whatsapp: cleanWa,
+      useSameWhatsApp,
+      email: cleanEmail,
+      governorateId: selectedGovId || '',
+      governorateName: activeGovernorate?.name?.ar || '',
+      cityId: selectedCityId || '',
+      cityName: activeCity?.name?.ar || '',
+      districtId: selectedDistrictId || '',
+      districtName: activeDistrictObj?.name?.ar || selectedDistrictId || '',
+      street: (streetValue || '').trim(),
+      buildingNumber: (buildingNumberValue || '').trim(),
+      floor: (floorValue || '').trim(),
+      apartmentNumber: (apartmentNumberValue || '').trim(),
+      landmark: (landmarkValue || '').trim(),
+      recipientName: (recipientNameValue || '').trim(),
+      giftMessage: (giftMessageValue || cartGiftMessage || '').trim(),
+      orderNotes: (orderNotesValue || '').trim(),
+      hidePrice: cartHidePrice,
+      paymentMethod: selectedPaymentMethod || 'cash_on_delivery',
+      couponCode: couponCode || '',
+      discountAmount: discountAmount || 0,
+      items: enrichedItems,
+      subtotal,
+      shippingFee,
+      total,
+      locale,
+      currentStep,
+    };
+
+    latestPayloadRef.current = payload;
+    const hash = JSON.stringify(payload);
+    if (hash === lastCapturedHashRef.current) return;
+
+    const timer = setTimeout(() => {
+      lastCapturedHashRef.current = hash;
+      fetch('/api/abandoned-carts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: hash,
+      }).catch(() => {});
+    }, 1400);
+
+    return () => clearTimeout(timer);
+  }, [
+    orderSuccess,
+    cartItems,
+    itemCustomizations,
+    fullNameValue,
+    phoneValue,
+    whatsappNumberValue,
+    useSameWhatsApp,
+    emailValue,
+    selectedGovId,
+    selectedCityId,
+    selectedDistrictId,
+    streetValue,
+    buildingNumberValue,
+    floorValue,
+    apartmentNumberValue,
+    landmarkValue,
+    recipientNameValue,
+    giftMessageValue,
+    orderNotesValue,
+    selectedPaymentMethod,
+    currentStep,
+    subtotal,
+    shippingFee,
+    total,
+    couponCode,
+    discountAmount,
+    cartGiftMessage,
+    cartHidePrice,
+    activeGovernorate,
+    activeCity,
+    districts,
+    customer,
+    locale,
+  ]);
+
+  // Guaranteed flush when the user closes or switches away from the checkout tab
+  useEffect(() => {
+    const flushOnLeave = () => {
+      const payload = latestPayloadRef.current;
+      if (!payload || orderSuccess) return;
+      const serialized = JSON.stringify(payload);
+      if (serialized === lastCapturedHashRef.current) return;
+      lastCapturedHashRef.current = serialized;
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+          navigator.sendBeacon('/api/abandoned-carts', new Blob([serialized], { type: 'application/json' }));
+        }
+      } catch (_) {}
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') flushOnLeave();
+    };
+
+    window.addEventListener('pagehide', flushOnLeave);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushOnLeave);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [orderSuccess]);
+
+  const markAbandonedCartRecovered = (completedOrderNum: string) => {
+    const id = abandonedCartIdRef.current;
+    latestPayloadRef.current = null;
+    if (id && id.length >= 16) {
+      fetch('/api/abandoned-carts', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, recoveredOrderNumber: completedOrderNum }),
+      }).catch(() => {});
+    }
+    try {
+      localStorage.removeItem('givora_abandoned_cart_id');
+    } catch (_) {}
+    abandonedCartIdRef.current = '';
+  };
 
   // Determine advance payment requirement
   const isCodWithAdvance = selectedPaymentMethod === 'cash_on_delivery' && paymentSettings.cod.requireAdvanceShipping && shippingFee > 0;
@@ -743,6 +1044,7 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
 
       setPlacedOrder(orderSnapshot);
       setOrderNumber(num);
+      markAbandonedCartRecovered(num);
       clearCart();
       setOrderSuccess(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -792,6 +1094,7 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
       };
       setPlacedOrder(orderSnapshot);
       setOrderNumber(generatedNum);
+      markAbandonedCartRecovered(generatedNum);
       clearCart();
       setOrderSuccess(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1533,15 +1836,43 @@ I would like to follow up on order status and delivery.`
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10">
+      {/* Recovered Cart Welcome Banner */}
+      {isRecoveringCart && (
+        <div className="mb-6 p-4 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] flex items-center gap-3 text-xs sm:text-sm font-bold text-[var(--text-main)]">
+          <div className="w-4 h-4 border-2 border-[var(--text-main)] border-t-transparent rounded-full animate-spin flex-shrink-0" />
+          <span>{isAr ? 'جاري استرجاع سلتك وبياناتك...' : 'Restoring your saved cart and details...'}</span>
+        </div>
+      )}
+      {recoveredBannerName !== null && !isRecoveringCart && (
+        <div className="mb-6 p-4 rounded-sm border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm font-bold text-emerald-900 dark:text-emerald-200">
+            <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+            <span>
+              {isAr
+                ? `أهلاً بيك تاني${recoveredBannerName ? ` يا ${recoveredBannerName}` : ''}! جهزنالك سلتك بنفس المنتجات وبياناتك عشان تكمل طلبك في ثواني.`
+                : `Welcome back${recoveredBannerName ? `, ${recoveredBannerName}` : ''}! Your saved items and details are ready to complete your order.`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRecoveredBannerName(null)}
+            className="text-emerald-700 dark:text-emerald-300 hover:opacity-75 p-1"
+            aria-label="Close"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Header & Title */}
       <div className="mb-6 pb-4 border-b border-[var(--border-color)]">
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-main)]">
-          {isAr ? 'إتمام طلب الهدية' : 'Checkout & Gift Delivery'}
+          {isAr ? 'إتمام الطلب' : 'Checkout & Delivery'}
         </h1>
         <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
           {isAr
-            ? 'خطوات سريعة ومنسقة لتوصيل هديتك لأي مكان في مصر بكل فخامة وسرعة'
-            : 'Smooth and seamless delivery across all Egyptian governorates and cities'}
+            ? 'خطوات بسيطة وسريعة عشان طلبك يوصلك لحد باب البيت في أي مكان في مصر'
+            : 'Smooth and fast delivery across all Egyptian governorates and cities'}
         </p>
       </div>
 
