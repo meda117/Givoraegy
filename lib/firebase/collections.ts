@@ -11,6 +11,7 @@ export const COLLECTIONS = {
   PRODUCTS: 'products',
   CATEGORIES: 'categories',
   ORDERS: 'orders',
+  ORDER_TRACKING: 'order_tracking',
   CUSTOMERS: 'customers',
   COUPONS: 'coupons',
   REVIEWS: 'reviews',

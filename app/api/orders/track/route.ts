@@ -1,90 +1,71 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { collection, getDocs } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  where,
+  limit,
+} from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import {
+  buildPublicTrackingDoc,
+  normalizeOrderCode,
+  normalizePhoneDigits,
+} from '@/lib/firebase/order-tracking';
 
 export const runtime = 'nodejs';
 
 async function tryGetAdminDb() {
   if (
-    !process.env.FIREBASE_ADMIN_PROJECT_ID ||
-    !process.env.FIREBASE_ADMIN_CLIENT_EMAIL ||
-    !process.env.FIREBASE_ADMIN_PRIVATE_KEY
+    (!process.env.FIREBASE_ADMIN_PROJECT_ID ||
+      !process.env.FIREBASE_ADMIN_CLIENT_EMAIL ||
+      !process.env.FIREBASE_ADMIN_PRIVATE_KEY) &&
+    !process.env.FIREBASE_SERVICE_ACCOUNT_KEY
   ) {
     return null;
   }
   try {
     const mod = await import('@/lib/firebase/admin');
     return mod.adminDb;
-  } catch {
+  } catch (err) {
+    console.warn('Admin SDK unavailable in /api/orders/track:', err);
     return null;
   }
 }
 
-function normalizePhoneDigits(raw: string): string {
-  const digits = (raw || '').replace(/\D/g, '');
-  if (!digits) return '';
-  // Normalize Egyptian numbers: +2010... / 2010... / 002010... -> 010...
-  if (digits.startsWith('0020') && digits.length >= 14) return digits.slice(3);
-  if (digits.startsWith('20') && digits.length >= 12) return '0' + digits.slice(2);
-  if (digits.startsWith('1') && digits.length === 10) return '0' + digits;
-  return digits;
-}
-
-function normalizeOrderCode(raw: string): string {
-  return (raw || '').trim().replace(/^#+/, '').toUpperCase();
-}
-
-function sanitizeOrderForPublicTracking(id: string, data: any) {
-  const shipping = data.shippingAddress || {};
-  const rawName = (data.customerName || shipping.fullName || '').trim();
-  const firstName = rawName ? rawName.split(/\s+/)[0] : '';
-
+function toPublicTrackResponse(id: string, data: any) {
+  const docObj = buildPublicTrackingDoc(id, data);
   return {
-    id,
-    orderNumber: data.orderNumber || `GIV-${id.slice(0, 8)}`,
-    customerFirstName: firstName,
-    status: data.status || 'new',
-    paymentMethod: data.paymentMethod || 'cash_on_delivery',
-    paymentStatus: data.paymentStatus || 'pending',
-    paymentVerificationStatus: data.paymentVerificationStatus || null,
-    subtotal: Number(data.subtotal) || Number(data.total) || 0,
-    shippingAmount: Number(data.shippingAmount) || Number(data.shippingFee) || 0,
-    discountAmount: Number(data.discountAmount) || 0,
-    total: Number(data.total) || 0,
-    advanceShippingRequired: Boolean(data.advanceShippingRequired),
-    advanceShippingAmount: Number(data.advanceShippingAmount) || 0,
-    remainingAmountDue:
-      Number(data.remainingAmountDue) ||
-      Math.max(0, (Number(data.total) || 0) - (Number(data.advanceShippingAmount) || 0)),
-    governorateName: shipping.governorateName || data.governorateName || '',
-    cityName: shipping.cityName || data.cityName || '',
-    createdAt: data.createdAt || new Date().toISOString(),
-    updatedAt: data.updatedAt || data.createdAt || new Date().toISOString(),
-    items: Array.isArray(data.items)
-      ? data.items.map((i: any, idx: number) => ({
-          id: i.id || `item_${idx}`,
-          name:
-            typeof i.name === 'object'
-              ? i.name
-              : typeof i.productName === 'object'
-              ? i.productName
-              : { ar: i.name || i.productName || 'منتج', en: i.name || i.productName || 'Product' },
-          quantity: Number(i.quantity) || 1,
-          unitPrice: Number(i.unitPrice) || Number(i.price) || 0,
-          image:
-            i.image ||
-            i.productImage ||
-            (Array.isArray(i.images) ? i.images[0]?.url || i.images[0] : '') ||
-            '',
-        }))
-      : [],
+    id: docObj.orderId || id,
+    orderNumber: docObj.orderNumber,
+    customerFirstName: docObj.customerFirstName,
+    status: docObj.status,
+    paymentMethod: docObj.paymentMethod,
+    paymentStatus: docObj.paymentStatus,
+    paymentVerificationStatus: docObj.paymentVerificationStatus,
+    subtotal: docObj.subtotal,
+    shippingAmount: docObj.shippingAmount,
+    discountAmount: docObj.discountAmount,
+    total: docObj.total,
+    advanceShippingRequired: docObj.advanceShippingRequired,
+    advanceShippingAmount: docObj.advanceShippingAmount,
+    remainingAmountDue: docObj.remainingAmountDue,
+    governorateName: docObj.governorateName,
+    cityName: docObj.cityName,
+    createdAt: docObj.createdAt,
+    updatedAt: docObj.updatedAt,
+    items: docObj.items,
   };
 }
 
 /**
  * GET /api/orders/track?q=<orderNumber-or-phone>
- * Public privacy-safe order tracking endpoint (supports searching by order code OR phone number)
+ * Dual-path lookup:
+ * 1. Firebase Admin SDK against `orders` (works for all historical + new orders)
+ * 2. Fallback to privacy-safe `order_tracking` collection (works even without Admin SDK env vars)
  */
 export async function GET(request: NextRequest) {
   try {
@@ -100,47 +81,106 @@ export async function GET(request: NextRequest) {
     const qPhone = normalizePhoneDigits(qRaw);
     const looksLikePhone = qPhone.length >= 9 && !/[a-zA-Z]/.test(qRaw);
 
-    const adminDb = await tryGetAdminDb();
-    let allDocs: Array<{ id: string; data: any }> = [];
+    let matched: ReturnType<typeof toPublicTrackResponse>[] = [];
 
+    // PATH 1: Firebase Admin SDK (queries full `orders` collection securely server-side)
+    const adminDb = await tryGetAdminDb();
     if (adminDb) {
-      const snap = await adminDb.collection(COLLECTIONS.ORDERS).get();
-      allDocs = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
-    } else {
-      const snap = await getDocs(collection(db, COLLECTIONS.ORDERS));
-      allDocs = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
+      try {
+        const snap = await adminDb.collection(COLLECTIONS.ORDERS).get();
+        matched = snap.docs
+          .filter((d) => {
+            const data = d.data();
+            const docOrderCode = normalizeOrderCode(data.orderNumber || '');
+            const docIdCode = normalizeOrderCode(d.id);
+
+            if (
+              docOrderCode &&
+              (docOrderCode === qCode || (qCode.length >= 5 && docOrderCode.endsWith(qCode)))
+            ) {
+              return true;
+            }
+            if (docIdCode === qCode) return true;
+
+            if (looksLikePhone) {
+              const candidates = [
+                data.phone,
+                data.whatsappNumber,
+                data.shippingAddress?.phone,
+                data.shippingAddress?.whatsappNumber,
+                data.customer?.phone,
+              ]
+                .map((p) => normalizePhoneDigits(String(p || '')))
+                .filter(Boolean);
+
+              return candidates.some(
+                (p) => p === qPhone || (qPhone.length >= 10 && p.endsWith(qPhone.slice(-10)))
+              );
+            }
+            return false;
+          })
+          .map((d) => toPublicTrackResponse(d.id, d.data()));
+      } catch (adminErr) {
+        console.warn('Admin SDK orders query failed, falling back to order_tracking:', adminErr);
+      }
     }
 
-    const matched = allDocs
-      .filter(({ id, data }) => {
-        const docOrderCode = normalizeOrderCode(data.orderNumber || '');
-        const docIdCode = normalizeOrderCode(id);
+    // PATH 2: Fallback to privacy-safe `order_tracking` collection (exact code getDoc OR bounded phone query)
+    if (matched.length === 0) {
+      const seen = new Map<string, ReturnType<typeof toPublicTrackResponse>>();
 
-        if (docOrderCode && (docOrderCode === qCode || docOrderCode.endsWith(qCode) && qCode.length >= 5)) {
-          return true;
+      // 2a. Exact order code lookup
+      if (qCode.length >= 6 && qCode.length <= 64) {
+        try {
+          const directSnap = await getDoc(doc(db, COLLECTIONS.ORDER_TRACKING, qCode));
+          if (directSnap.exists()) {
+            const item = toPublicTrackResponse(directSnap.id, directSnap.data());
+            seen.set(item.orderNumber, item);
+          }
+        } catch (err) {
+          console.warn('order_tracking direct lookup warning:', err);
         }
-        if (docIdCode === qCode) {
-          return true;
+      }
+
+      // 2b. Phone number bounded query
+      if (looksLikePhone && qPhone.length >= 9) {
+        try {
+          const phoneQ = query(
+            collection(db, COLLECTIONS.ORDER_TRACKING),
+            where('phoneDigits', '==', qPhone),
+            limit(15)
+          );
+          const phoneSnap = await getDocs(phoneQ);
+          phoneSnap.forEach((d) => {
+            const item = toPublicTrackResponse(d.id, d.data());
+            seen.set(item.orderNumber, item);
+          });
+        } catch (err) {
+          console.warn('order_tracking phone query warning:', err);
         }
 
-        if (looksLikePhone) {
-          const candidates = [
-            data.phone,
-            data.whatsappNumber,
-            data.shippingAddress?.phone,
-            data.shippingAddress?.whatsappNumber,
-            data.customer?.phone,
-          ]
-            .map((p) => normalizePhoneDigits(String(p || '')))
-            .filter(Boolean);
-
-          return candidates.some((p) => p === qPhone || (qPhone.length >= 10 && p.endsWith(qPhone.slice(-10))));
+        try {
+          const waQ = query(
+            collection(db, COLLECTIONS.ORDER_TRACKING),
+            where('whatsappDigits', '==', qPhone),
+            limit(15)
+          );
+          const waSnap = await getDocs(waQ);
+          waSnap.forEach((d) => {
+            const item = toPublicTrackResponse(d.id, d.data());
+            seen.set(item.orderNumber, item);
+          });
+        } catch (err) {
+          console.warn('order_tracking whatsapp query warning:', err);
         }
+      }
 
-        return false;
-      })
-      .map(({ id, data }) => sanitizeOrderForPublicTracking(id, data))
-      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+      matched = Array.from(seen.values());
+    }
+
+    matched.sort(
+      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+    );
 
     return NextResponse.json(
       {

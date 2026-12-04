@@ -32,9 +32,10 @@ import {
   Gift,
   X,
 } from 'lucide-react';
-import { collection, getDocs, updateDoc, doc, query, orderBy } from 'firebase/firestore';
+import { collection, getDocs, updateDoc, setDoc, doc, query, orderBy } from 'firebase/firestore';
 import { adminClientDb, adminAuth, db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { buildPublicTrackingDoc } from '@/lib/firebase/order-tracking';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
@@ -356,17 +357,42 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
   }, [orders, activeTab, selectedDate, productSearchQueryTrimmed, search, statusFilter]);
 
   const patchOrderInDb = async (orderId: string, updates: Record<string, any>) => {
+    const targetOrder = orders.find((o) => o.id === orderId);
+    const nowIso = new Date().toISOString();
+
     const res = await fetch('/api/orders', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orderId, updates }),
+      body: JSON.stringify({
+        orderId,
+        orderNumber: targetOrder?.orderNumber,
+        updates,
+      }),
     });
+
     if (!res.ok) {
       const targetDb = adminAuth.currentUser ? adminClientDb : db;
       await updateDoc(doc(targetDb, COLLECTIONS.ORDERS, orderId), {
         ...updates,
-        updatedAt: new Date().toISOString(),
+        updatedAt: nowIso,
       });
+
+      // Also sync public tracking mirror so customer sees the updated status immediately!
+      if (targetOrder) {
+        try {
+          const mergedOrder = {
+            ...targetOrder,
+            ...updates,
+            updatedAt: nowIso,
+          };
+          const trackingDoc = buildPublicTrackingDoc(orderId, mergedOrder);
+          await setDoc(
+            doc(targetDb, COLLECTIONS.ORDER_TRACKING, trackingDoc.orderNumber),
+            trackingDoc,
+            { merge: true }
+          );
+        } catch {}
+      }
     }
   };
 

@@ -145,6 +145,85 @@ service cloud.firestore {
          isValidShopperCustomerIdOnCreate(request.resource.data));
     }
 
+    // Order tracking document ID guard: normalized uppercase order code (6..64 chars)
+    function isValidOrderTrackingCode(orderCode) {
+      return orderCode is string &&
+        orderCode.size() >= 6 &&
+        orderCode.size() <= 64 &&
+        orderCode.matches("^[A-Z0-9_-]+$");
+    }
+
+    function isValidOptionalDigits(data, field, maxLen) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen && data[field].matches("^[0-9]*$"));
+    }
+
+    // ===============================================================
+    // Assumed Data Model: order_tracking/{orderCode}
+    // ===============================================================
+    // Privacy-safe public mirror of order status (NO street address, NO email,
+    // NO full customer name, NO admin notes, NO payment receipt).
+    // Document ID: normalized uppercase order number (e.g. GIV-441779-S5B, 6..64 chars)
+    // Required fields:
+    //   - orderNumber: string (must match orderCode, immutable)
+    //   - status: string ('new' | 'confirmed' | 'preparing' | 'ready_for_shipping' |
+    //                     'shipped' | 'delivered' | 'cancelled' | 'returned')
+    // Optional fields (type- and size-bounded):
+    //   - orderId: string (<= 128)
+    //   - phoneDigits, whatsappDigits: normalized digit strings (<= 20)
+    //   - customerFirstName: string (<= 100)
+    //   - paymentMethod: string (<= 64)
+    //   - paymentStatus: string (<= 32)
+    //   - paymentVerificationStatus: string or null (<= 64)
+    //   - subtotal, shippingAmount, discountAmount, total,
+    //     advanceShippingAmount, remainingAmountDue: non-negative numbers
+    //   - advanceShippingRequired: bool
+    //   - governorateName, cityName: strings (<= 120)
+    //   - items: list (<= 50 maps)
+    //   - createdAt, updatedAt: timestamp or ISO date string (<= 64)
+    // ===============================================================
+    function isValidOrderTracking(data, orderCode) {
+      return isValidOrderTrackingCode(orderCode) &&
+        data.keys().hasAll(['orderNumber', 'status']) &&
+        data.keys().hasOnly([
+          'orderNumber', 'orderId', 'phoneDigits', 'whatsappDigits',
+          'customerFirstName', 'status', 'paymentMethod', 'paymentStatus',
+          'paymentVerificationStatus', 'subtotal', 'shippingAmount',
+          'discountAmount', 'total', 'advanceShippingRequired',
+          'advanceShippingAmount', 'remainingAmountDue', 'governorateName',
+          'cityName', 'items', 'createdAt', 'updatedAt'
+        ]) &&
+        data.orderNumber is string &&
+        data.orderNumber == orderCode &&
+        data.status in [
+          'new', 'confirmed', 'preparing', 'ready_for_shipping',
+          'shipped', 'delivered', 'cancelled', 'returned'
+        ] &&
+        isValidOptionalString(data, 'orderId', 128) &&
+        isValidOptionalDigits(data, 'phoneDigits', 20) &&
+        isValidOptionalDigits(data, 'whatsappDigits', 20) &&
+        isValidOptionalString(data, 'customerFirstName', 100) &&
+        isValidOptionalString(data, 'paymentMethod', 64) &&
+        isValidOptionalString(data, 'paymentStatus', 32) &&
+        isValidOptionalString(data, 'paymentVerificationStatus', 64) &&
+        isValidOptionalNumber(data, 'subtotal', 0, 10000000) &&
+        isValidOptionalNumber(data, 'shippingAmount', 0, 1000000) &&
+        isValidOptionalNumber(data, 'discountAmount', 0, 10000000) &&
+        isValidOptionalNumber(data, 'total', 0, 10000000) &&
+        isValidOptionalBool(data, 'advanceShippingRequired') &&
+        isValidOptionalNumber(data, 'advanceShippingAmount', 0, 10000000) &&
+        isValidOptionalNumber(data, 'remainingAmountDue', 0, 10000000) &&
+        isValidOptionalString(data, 'governorateName', 120) &&
+        isValidOptionalString(data, 'cityName', 120) &&
+        (!('items' in data) || (
+          data.items is list &&
+          data.items.size() <= 50 &&
+          (data.items.size() == 0 || data.items[0] is map)
+        )) &&
+        isValidOptionalDate(data, 'createdAt') &&
+        isValidOptionalDate(data, 'updatedAt');
+    }
+
     // Public readable catalogs (Products, Categories, Homepage, Banners, Settings, Shipping)
     match /products/{productId} {
       allow read: if true;
@@ -198,6 +277,28 @@ service cloud.firestore {
       allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
       allow create: if true; // Allows guest checkout
       allow update, delete: if isAdmin();
+    }
+
+    // Order Tracking: Privacy-safe public mirror for guest/customer tracking
+    match /order_tracking/{orderCode} {
+      // Exact lookup by normalized uppercase order code
+      allow get: if true;
+
+      // Admins can list freely; public phone lookups require a bounded query (limit <= 20)
+      allow list: if isAdmin() ||
+        (request.query.limit is int && request.query.limit > 0 && request.query.limit <= 20);
+
+      // Guest checkout creation with strict schema validation; non-admins can only initialize status as 'new'
+      allow create: if isValidOrderTracking(request.resource.data, orderCode) && (
+        isAdmin() || request.resource.data.status == 'new'
+      );
+
+      // Only admins can update status/paymentVerificationStatus or delete tracking mirrors
+      allow update: if isAdmin() &&
+        isValidOrderTracking(request.resource.data, orderCode) &&
+        areImmutableFieldsUnchanged(['orderNumber']);
+
+      allow delete: if isAdmin();
     }
 
     // Abandoned Carts: Recovery token read/write for shoppers; Admin full management

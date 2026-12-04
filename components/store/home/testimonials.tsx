@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Star, CheckCircle, MapPin, Package, ArrowUpRight } from 'lucide-react';
-import { collection, onSnapshot, getDocs } from 'firebase/firestore';
+import { collection, onSnapshot, getDocs, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { formatAbbreviatedName, formatAbbreviatedLocation } from '@/lib/utils';
 import type { Locale } from '@/types';
@@ -58,10 +58,11 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
     loadProductsLookup();
   }, [locale]);
 
-  // 2. Real-time listener: ONLY reviews explicitly permitted to show on the Homepage
+  // 2. Real-time listener: ONLY approved reviews permitted to show on the Homepage
   useEffect(() => {
+    const approvedQuery = query(collection(db, 'reviews'), where('status', '==', 'approved'));
     const unsubscribe = onSnapshot(
-      collection(db, 'reviews'),
+      approvedQuery,
       (snap) => {
         const homepageApprovedList: HomepageReviewItem[] = [];
         snap.forEach((d) => {

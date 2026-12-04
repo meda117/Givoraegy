@@ -1039,6 +1039,14 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
           })
         );
         await setDoc(doc(db, COLLECTIONS.ORDERS, fallbackOrderId), cleanFallback);
+        // Also write privacy-safe tracking mirror so customer can track immediately
+        try {
+          const { buildPublicTrackingDoc } = await import('@/lib/firebase/order-tracking');
+          const trackingDoc = JSON.parse(
+            JSON.stringify(buildPublicTrackingDoc(fallbackOrderId, cleanFallback))
+          );
+          await setDoc(doc(db, COLLECTIONS.ORDER_TRACKING, trackingDoc.orderNumber), trackingDoc);
+        } catch {}
         num = fallbackOrderNum;
       }
 

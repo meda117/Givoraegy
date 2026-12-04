@@ -4,6 +4,7 @@ import { doc, setDoc, collection, getDocs, updateDoc } from 'firebase/firestore'
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { getAdminSession } from '@/lib/firebase/admin-auth';
+import { buildPublicTrackingDoc, normalizeOrderCode } from '@/lib/firebase/order-tracking';
 
 export const runtime = 'nodejs';
 
@@ -147,6 +148,21 @@ export async function POST(request: NextRequest) {
       await setDoc(doc(db, COLLECTIONS.ORDERS, orderId), order);
     }
 
+    // 1b. Sync privacy-safe public tracking mirror in `order_tracking/{orderNumber}`
+    try {
+      const trackingDoc = stripUndefinedDeep(buildPublicTrackingDoc(orderId, order));
+      if (adminDb) {
+        await adminDb
+          .collection(COLLECTIONS.ORDER_TRACKING)
+          .doc(trackingDoc.orderNumber)
+          .set(trackingDoc, { merge: true });
+      } else {
+        await setDoc(doc(db, COLLECTIONS.ORDER_TRACKING, trackingDoc.orderNumber), trackingDoc);
+      }
+    } catch (trackErr) {
+      console.warn('Failed to write order_tracking mirror (non-fatal):', trackErr);
+    }
+
     // 2. Synchronize customer profile in customers collection
     const customerKey =
       body.customerId ||
@@ -218,22 +234,51 @@ export async function PATCH(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { orderId, updates } = body || {};
+    const { orderId, orderNumber, updates } = body || {};
 
     if (!orderId || !updates || typeof updates !== 'object') {
       return NextResponse.json({ error: 'Missing orderId or updates' }, { status: 400 });
     }
 
+    const nowIso = new Date().toISOString();
     const cleanUpdates = stripUndefinedDeep({
       ...updates,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     });
 
     const adminDb = await tryGetAdminDb();
     if (adminDb) {
       await adminDb.collection(COLLECTIONS.ORDERS).doc(orderId).update(cleanUpdates);
+
+      // Keep `order_tracking/{orderNumber}` in sync with live status & payment verification changes
+      try {
+        const orderSnap = await adminDb.collection(COLLECTIONS.ORDERS).doc(orderId).get();
+        if (orderSnap.exists) {
+          const trackingDoc = stripUndefinedDeep(buildPublicTrackingDoc(orderId, orderSnap.data()));
+          await adminDb
+            .collection(COLLECTIONS.ORDER_TRACKING)
+            .doc(trackingDoc.orderNumber)
+            .set(trackingDoc, { merge: true });
+        }
+      } catch (syncErr) {
+        console.warn('order_tracking sync on PATCH warning:', syncErr);
+      }
     } else {
       await updateDoc(doc(db, COLLECTIONS.ORDERS, orderId), cleanUpdates);
+      if (orderNumber) {
+        try {
+          const code = normalizeOrderCode(orderNumber);
+          const trackingPatch = stripUndefinedDeep({
+            ...(updates.status ? { status: updates.status } : {}),
+            ...(updates.paymentStatus ? { paymentStatus: updates.paymentStatus } : {}),
+            ...(updates.paymentVerificationStatus !== undefined
+              ? { paymentVerificationStatus: updates.paymentVerificationStatus }
+              : {}),
+            updatedAt: nowIso,
+          });
+          await updateDoc(doc(db, COLLECTIONS.ORDER_TRACKING, code), trackingPatch);
+        } catch {}
+      }
     }
 
     return NextResponse.json({ success: true, orderId });

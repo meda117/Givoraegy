@@ -75,7 +75,7 @@ export function FloatingConcierge() {
   return (
     <div
       ref={containerRef}
-      className="fixed bottom-5 end-4 sm:bottom-6 sm:end-6 z-40 flex flex-col items-end gap-3 print:hidden"
+      className="fixed bottom-4 end-3 sm:bottom-6 sm:end-5 z-40 flex flex-col items-end gap-2.5 print:hidden"
     >
       {/* Expanded Premium Glassmorphic Menu */}
       {isOpen && (
@@ -166,33 +166,23 @@ export function FloatingConcierge() {
         </div>
       )}
 
-      {/* Main Floating Trigger Button */}
+      {/* Compact Icon-Only Floating Trigger Button */}
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-expanded={isOpen}
         aria-label={isAr ? 'تواصل وتتبع طلبك' : 'Support & Track Order'}
-        className="group relative h-13 sm:h-14 px-4 sm:px-5 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 border border-white/15 dark:border-black/15 shadow-[0_12px_32px_rgba(0,0,0,0.32)] hover:shadow-[0_16px_40px_rgba(0,0,0,0.45)] active:scale-95 transition-all duration-200 flex items-center gap-2.5 cursor-pointer"
+        title={isAr ? 'تواصل وتتبع طلبك' : 'Support & Track Order'}
+        className="group relative w-12 h-12 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 border border-white/15 dark:border-black/15 shadow-[0_8px_24px_rgba(0,0,0,0.28)] hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center cursor-pointer"
       >
-        <span className="relative flex items-center justify-center">
-          {isOpen ? (
-            <X className="h-5 w-5 transition-transform duration-200" />
-          ) : (
-            <>
-              <Headphones className="h-5 w-5" />
-              <span className="absolute -top-1 -end-1 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-neutral-950 dark:ring-white" />
-            </>
-          )}
-        </span>
-        <span className="text-xs sm:text-sm font-extrabold tracking-wide whitespace-nowrap">
-          {isOpen
-            ? isAr
-              ? 'إغلاق'
-              : 'Close'
-            : isAr
-            ? 'تواصل وتتبع طلبك'
-            : 'Help & Track'}
-        </span>
+        {isOpen ? (
+          <X className="h-5 w-5 transition-transform duration-200" />
+        ) : (
+          <>
+            <Headphones className="h-5 w-5" />
+            <span className="absolute top-1.5 end-1.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-neutral-950 dark:ring-white" />
+          </>
+        )}
       </button>
     </div>
   );
