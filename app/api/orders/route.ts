@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { generateOrderNumber } from '@/lib/utils';
-import { doc, setDoc, collection, getDocs, updateDoc } from 'firebase/firestore';
+import { doc, setDoc, collection, getDocs, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { getAdminSession } from '@/lib/firebase/admin-auth';
@@ -308,6 +308,59 @@ export async function PATCH(request: NextRequest) {
     console.error('Admin PATCH /api/orders error:', error);
     return NextResponse.json(
       { error: error?.message || 'Failed to update order' },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * DELETE /api/orders — Permanently delete an order and its tracking mirror from Firestore
+ */
+export async function DELETE(request: NextRequest) {
+  try {
+    const session = await getAdminSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const body = await request.json().catch(() => ({}));
+    const orderId = (body?.orderId || request.nextUrl.searchParams.get('orderId') || '').trim();
+    let orderNumber = (body?.orderNumber || request.nextUrl.searchParams.get('orderNumber') || '').trim();
+
+    if (!orderId) {
+      return NextResponse.json({ error: 'Missing orderId' }, { status: 400 });
+    }
+
+    const adminDb = await tryGetAdminDb();
+    if (adminDb) {
+      if (!orderNumber) {
+        try {
+          const snap = await adminDb.collection(COLLECTIONS.ORDERS).doc(orderId).get();
+          if (snap.exists) {
+            orderNumber = snap.data()?.orderNumber || '';
+          }
+        } catch {}
+      }
+
+      await adminDb.collection(COLLECTIONS.ORDERS).doc(orderId).delete();
+
+      if (orderNumber) {
+        const code = normalizeOrderCode(orderNumber);
+        await adminDb.collection(COLLECTIONS.ORDER_TRACKING).doc(code).delete().catch(() => {});
+      }
+    } else {
+      await deleteDoc(doc(db, COLLECTIONS.ORDERS, orderId));
+      if (orderNumber) {
+        const code = normalizeOrderCode(orderNumber);
+        await deleteDoc(doc(db, COLLECTIONS.ORDER_TRACKING, code)).catch(() => {});
+      }
+    }
+
+    return NextResponse.json({ success: true, orderId, deleted: true });
+  } catch (error: any) {
+    console.error('Admin DELETE /api/orders error:', error);
+    return NextResponse.json(
+      { error: error?.message || 'Failed to delete order' },
       { status: 500 }
     );
   }

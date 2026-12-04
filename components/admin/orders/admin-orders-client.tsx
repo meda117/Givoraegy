@@ -31,8 +31,9 @@ import {
   SlidersHorizontal,
   Gift,
   X,
+  Trash2,
 } from 'lucide-react';
-import { collection, getDocs, getDoc, updateDoc, setDoc, doc, query, orderBy } from 'firebase/firestore';
+import { collection, getDocs, getDoc, updateDoc, setDoc, deleteDoc, doc, query, orderBy } from 'firebase/firestore';
 import { adminClientDb, adminAuth, db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { buildPublicTrackingDoc, normalizeOrderCode } from '@/lib/firebase/order-tracking';
@@ -154,6 +155,7 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
   // Copy to clipboard state & status feedback
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [updatingStatusOrderId, setUpdatingStatusOrderId] = useState<string | null>(null);
+  const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
   const [storeInfo, setStoreInfo] = useState<WaybillStoreInfo>({
     siteNameAr: 'جيفورا',
@@ -485,6 +487,59 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
       alert(isAr ? 'تعذر تحديث حالة الطلب، تأكد من تسجيل الدخول كأدمن وجرب مرة تانية' : 'Failed to update order status');
     } finally {
       setUpdatingStatusOrderId(null);
+    }
+  };
+
+  const handleDeleteOrder = async (order: RealAdminOrder) => {
+    const confirmed = window.confirm(
+      isAr
+        ? `هل أنت متأكد من الحذف النهائي للطلب #${order.orderNumber} من قاعدة بيانات Firebase؟ لا يمكن التراجع عن هذا الإجراء.`
+        : `Permanently delete order #${order.orderNumber} from Firebase? This cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setDeletingOrderId(order.id);
+    try {
+      const code = normalizeOrderCode(order.orderNumber);
+      let apiDeleted = false;
+      try {
+        const res = await fetch('/api/orders', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: order.id, orderNumber: code }),
+        });
+        if (res.ok) apiDeleted = true;
+      } catch {}
+
+      if (!apiDeleted) {
+        const targetDb = adminAuth.currentUser ? adminClientDb : db;
+        await deleteDoc(doc(targetDb, COLLECTIONS.ORDERS, order.id));
+        if (code) {
+          await deleteDoc(doc(targetDb, COLLECTIONS.ORDER_TRACKING, code)).catch(() => {});
+        }
+      }
+
+      setOrders((prev) => {
+        const next = prev.filter((o) => o.id !== order.id);
+        setCachedData(CACHE_KEY, next);
+        return next;
+      });
+      if (selectedOrder?.id === order.id) {
+        setSelectedOrder(null);
+      }
+      invalidateCache(CACHE_KEY);
+      invalidateCache('admin_overview_metrics');
+      invalidateCache('admin_customers_directory_v2');
+
+      setStatusFeedback(
+        isAr ? `تم حذف الطلب #${order.orderNumber} نهائياً من قاعدة البيانات` : `Order #${order.orderNumber} permanently deleted`
+      );
+      setTimeout(() => setStatusFeedback(null), 3500);
+    } catch (err) {
+      console.error('Failed to permanently delete order:', err);
+      alert(isAr ? 'تعذر حذف الطلب من Firebase، تأكد من تسجيل الدخول كأدمن وجرب مرة تانية' : 'Failed to delete order');
+    } finally {
+      setDeletingOrderId(null);
     }
   };
 
@@ -946,11 +1001,11 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
                     </select>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">
+                  <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-neutral-100 dark:border-neutral-800">
                     <button
                       type="button"
                       onClick={() => setSelectedOrder(order)}
-                      className="h-9 rounded-xs bg-neutral-900 text-white dark:bg-white dark:text-black text-xs font-bold inline-flex items-center justify-center gap-1"
+                      className="h-9 rounded-xs bg-neutral-900 text-white dark:bg-white dark:text-black text-[11px] font-bold inline-flex items-center justify-center gap-1"
                     >
                       <Eye className="h-3.5 w-3.5" />
                       <span>التفاصيل</span>
@@ -958,7 +1013,7 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
                     <button
                       type="button"
                       onClick={() => printShippingWaybill(order, storeInfo)}
-                      className="h-9 rounded-xs border border-neutral-300 dark:border-neutral-700 text-neutral-900 dark:text-white text-xs font-bold inline-flex items-center justify-center gap-1"
+                      className="h-9 rounded-xs border border-neutral-300 dark:border-neutral-700 text-neutral-900 dark:text-white text-[11px] font-bold inline-flex items-center justify-center gap-1"
                     >
                       <Printer className="h-3.5 w-3.5" />
                       <span>بوليصة</span>
@@ -967,11 +1022,20 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
                       href={getWhatsAppLink(order)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="h-9 rounded-xs bg-emerald-600 text-white text-xs font-bold inline-flex items-center justify-center gap-1"
+                      className="h-9 rounded-xs bg-emerald-600 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1"
                     >
                       <MessageCircle className="h-3.5 w-3.5" />
                       <span>واتساب</span>
                     </a>
+                    <button
+                      type="button"
+                      disabled={deletingOrderId === order.id}
+                      onClick={() => handleDeleteOrder(order)}
+                      className="h-9 rounded-xs border border-red-300 dark:border-red-900 bg-red-500/10 text-red-600 dark:text-red-400 text-[11px] font-bold inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>حذف</span>
+                    </button>
                   </div>
                 </div>
               );
@@ -1155,6 +1219,16 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
                             >
                               <Eye className="h-4 w-4" />
                             </button>
+
+                            <button
+                              type="button"
+                              disabled={deletingOrderId === order.id}
+                              onClick={() => handleDeleteOrder(order)}
+                              className="p-1.5 rounded-xs border border-red-200 dark:border-red-900/60 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-600 hover:text-white transition-colors cursor-pointer disabled:opacity-40"
+                              title={isAr ? 'حذف الطلب نهائياً من Firebase' : 'Permanently delete order'}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -1256,6 +1330,16 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
                       <span>{isAr ? 'اتصال' : 'Call'}</span>
                     </a>
                   )}
+
+                  <button
+                    type="button"
+                    disabled={deletingOrderId === selectedOrder.id}
+                    onClick={() => handleDeleteOrder(selectedOrder)}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xs border border-red-300 dark:border-red-900 bg-red-500/10 hover:bg-red-600 text-red-600 dark:text-red-400 hover:text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>{isAr ? 'حذف نهائي' : 'Delete'}</span>
+                  </button>
                 </div>
               </div>
 

@@ -28,6 +28,7 @@ import {
 import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { adminClientDb as db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { normalizeOrderCode, normalizePhoneDigits } from '@/lib/firebase/order-tracking';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
@@ -104,8 +105,10 @@ export default function AdminCustomersPage() {
   const [selectedCustomer, setSelectedCustomer] = useState<CompleteCustomerProfile | null>(null);
   const [activeModalTab, setActiveModalTab] = useState<'orders' | 'views' | 'discounts' | 'info'>('orders');
 
-  // Copy state
+  // Copy & delete state
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [deletingCustomerId, setDeletingCustomerId] = useState<string | null>(null);
+  const [deleteFeedback, setDeleteFeedback] = useState<string | null>(null);
 
   // New Custom Discount Form State
   const [discountValue, setDiscountValue] = useState('15');
@@ -119,6 +122,87 @@ export default function AdminCustomersPage() {
     navigator.clipboard.writeText(text);
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 2500);
+  };
+
+  const handleDeleteCustomer = async (customer: CompleteCustomerProfile) => {
+    const ordersNotice =
+      customer.orders.length > 0
+        ? `\nتنبيه: سيتم أيضاً حذف (${customer.orders.length}) طلبات مرتبطة بهذا العميل نهائياً من Firebase عشان ميرجعش يظهر وتوفر المساحة.`
+        : '';
+
+    const confirmed = window.confirm(
+      `هل أنت متأكد من الحذف النهائي للعميل «${customer.name}» من قاعدة بيانات Firebase؟${ordersNotice}\nلا يمكن التراجع عن هذا الإجراء.`
+    );
+    if (!confirmed) return;
+
+    setDeletingCustomerId(customer.id);
+    try {
+      const orderSummaries = customer.orders.map((o) => ({
+        id: o.id,
+        orderNumber: o.orderNumber,
+      }));
+
+      let apiDeleted = false;
+      try {
+        const res = await fetch('/api/admin/customers', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            uid: customer.uid || '',
+            phone: customer.phone || '',
+            email: customer.email || '',
+            orders: orderSummaries,
+            deleteOrders: true,
+          }),
+        });
+        if (res.ok) apiDeleted = true;
+      } catch {}
+
+      if (!apiDeleted) {
+        const cleanPhone = normalizePhoneDigits(customer.phone || '');
+        const emailKey = customer.email ? customer.email.replace(/[@.]/g, '_') : '';
+        const candidateIds = Array.from(
+          new Set([customer.uid, customer.phone, cleanPhone, emailKey].filter(Boolean) as string[])
+        );
+
+        for (const cid of candidateIds) {
+          await deleteDoc(doc(db, COLLECTIONS.CUSTOMERS, cid)).catch(() => {});
+        }
+        if (customer.uid) {
+          await deleteDoc(doc(db, COLLECTIONS.USERS, customer.uid)).catch(() => {});
+        }
+        for (const o of orderSummaries) {
+          if (o.id) {
+            await deleteDoc(doc(db, COLLECTIONS.ORDERS, o.id)).catch(() => {});
+          }
+          if (o.orderNumber) {
+            await deleteDoc(
+              doc(db, COLLECTIONS.ORDER_TRACKING, normalizeOrderCode(o.orderNumber))
+            ).catch(() => {});
+          }
+        }
+      }
+
+      setCustomers((prev) => {
+        const next = prev.filter((c) => c.id !== customer.id);
+        setCachedData(CACHE_KEY, next);
+        return next;
+      });
+      if (selectedCustomer?.id === customer.id) {
+        setSelectedCustomer(null);
+      }
+      invalidateCache(CACHE_KEY);
+      invalidateCache('admin_orders_list');
+      invalidateCache('admin_overview_metrics');
+
+      setDeleteFeedback(`تم حذف العميل «${customer.name}» نهائياً من قاعدة بيانات Firebase`);
+      setTimeout(() => setDeleteFeedback(null), 3500);
+    } catch (err) {
+      console.error('Failed to permanently delete customer:', err);
+      alert('تعذر حذف العميل من Firebase، تأكد من تسجيل الدخول كأدمن وجرب مرة تانية');
+    } finally {
+      setDeletingCustomerId(null);
+    }
   };
 
   const fetchCustomers = async (isBackground = false) => {
@@ -468,6 +552,14 @@ export default function AdminCustomersPage() {
         </Button>
       </div>
 
+      {/* Delete feedback banner */}
+      {deleteFeedback && (
+        <div className="p-3 rounded-sm bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center gap-2">
+          <CheckCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <span>{deleteFeedback}</span>
+        </div>
+      )}
+
       {/* Search */}
       <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-4 max-w-lg">
         <Input
@@ -600,9 +692,19 @@ export default function AdminCustomersPage() {
                             setSelectedCustomer(customer);
                             handleGenerateCouponCode(customer);
                           }}
-                          className="px-2.5 py-1 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-white font-bold text-xs hover:bg-neutral-50 dark:hover:bg-neutral-700 transition-colors"
+                          className="px-2.5 py-1 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-white font-bold text-xs hover:bg-neutral-50 dark:hover:bg-neutral-700 transition-colors cursor-pointer"
                         >
                           عرض الملف
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={deletingCustomerId === customer.id}
+                          onClick={() => handleDeleteCustomer(customer)}
+                          className="p-1.5 rounded-xs border border-red-200 dark:border-red-900/60 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-600 hover:text-white transition-colors cursor-pointer disabled:opacity-40"
+                          title="حذف العميل نهائياً من Firebase"
+                        >
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                     </td>
@@ -640,8 +742,8 @@ export default function AdminCustomersPage() {
                   </p>
                 </div>
 
-                {/* Direct Contact Buttons */}
-                <div className="flex items-center gap-2">
+                {/* Direct Contact & Delete Buttons */}
+                <div className="flex flex-wrap items-center gap-2">
                   {selectedCustomer.phone && (
                     <a
                       href={getWhatsAppLink(selectedCustomer)}
@@ -673,6 +775,16 @@ export default function AdminCustomersPage() {
                       <span>إيميل</span>
                     </a>
                   )}
+
+                  <button
+                    type="button"
+                    disabled={deletingCustomerId === selectedCustomer.id}
+                    onClick={() => handleDeleteCustomer(selectedCustomer)}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xs border border-red-300 dark:border-red-900 bg-red-500/10 hover:bg-red-600 text-red-600 dark:text-red-400 hover:text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>حذف نهائي</span>
+                  </button>
                 </div>
               </div>
 
