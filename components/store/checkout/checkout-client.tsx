@@ -996,8 +996,48 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
         body: JSON.stringify(payload),
       });
 
-      const resData = await res.json();
-      const num = resData.orderNumber || generateOrderNumber();
+      const resData = await res.json().catch(() => ({}));
+      let num = resData?.orderNumber;
+
+      // Safety fallback: if /api/orders failed for any reason, write order directly to Firestore (orders allows guest create)
+      if (!res.ok || !resData?.success) {
+        console.warn('/api/orders returned error, attempting direct Firestore fallback:', resData);
+        const { setDoc } = await import('firebase/firestore');
+        const { COLLECTIONS } = await import('@/lib/firebase/collections');
+        const fallbackOrderId = `order_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const fallbackOrderNum = generateOrderNumber();
+        const nowIso = new Date().toISOString();
+        const cleanFallback = JSON.parse(
+          JSON.stringify({
+            id: fallbackOrderId,
+            orderNumber: fallbackOrderNum,
+            ...payload,
+            status: 'new',
+            paymentStatus: 'pending',
+            paymentVerificationStatus: payload.paymentReceipt?.url
+              ? 'receipt_submitted'
+              : payload.advanceShippingRequired
+              ? 'awaiting_receipt'
+              : 'pending',
+            timeline: [
+              {
+                id: `evt_${Date.now()}`,
+                status: 'new',
+                note: 'Order placed directly',
+                isInternal: false,
+                createdAt: nowIso,
+                createdBy: 'customer',
+              },
+            ],
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          })
+        );
+        await setDoc(doc(db, COLLECTIONS.ORDERS, fallbackOrderId), cleanFallback);
+        num = fallbackOrderNum;
+      }
+
+      if (!num) num = generateOrderNumber();
 
       const orderSnapshot: PlacedOrderSnapshot = {
         orderNumber: num,
@@ -1048,55 +1088,12 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
       setOrderSuccess(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      console.error(err);
-      const generatedNum = generateOrderNumber();
-      const orderSnapshot: PlacedOrderSnapshot = {
-        orderNumber: generatedNum,
-        createdAt: new Date().toISOString(),
-        customerName: customer?.displayName || data.fullName,
-        customerPhone: data.phone,
-        customerWhatsApp: useSameWhatsApp ? data.phone : (data.whatsappNumber || data.phone),
-        customerEmail: effectiveEmail,
-        recipientName: data.recipientName || undefined,
-        giftMessage: data.giftMessage || cartGiftMessage || undefined,
-        orderNotes: data.orderNotes || undefined,
-        paymentMethod: data.paymentMethod,
-        paymentMethodLabel: paymentMethodLabels[data.paymentMethod]?.[locale] || data.paymentMethod,
-        isCodWithAdvance: currentIsCodWithAdvance,
-        subtotal: currentSubtotal || 650,
-        shippingFee: currentShippingFee,
-        discountAmount: currentDiscount,
-        total: currentTotal || (650 + currentShippingFee),
-        advanceAmountRequired: currentAdvanceAmount,
-        remainingDueOnDelivery: currentRemainingDue,
-        shippingAddress: {
-          governorateName: activeGovName,
-          cityName: activeCityName,
-          districtName: activeDistrictName,
-          street: data.street,
-          buildingNumber: data.buildingNumber,
-          apartmentNumber: data.apartmentNumber || undefined,
-          floor: data.floor || undefined,
-          landmark: data.landmark || undefined,
-        },
-        deliveryEstimateDays: activeGovernorate?.deliveryEstimateDays || { min: 2, max: 4 },
-        items: snapshotItems,
-        paymentReceipt: receipt
-          ? {
-              url: receipt.url,
-              fileName: receipt.fileName,
-              transferMethod: data.paymentMethod === 'cash_on_delivery' ? codAdvanceMethod : (data.paymentMethod as any),
-              walletProvider: data.paymentMethod === 'wallets' || codAdvanceMethod === 'wallet' ? activeWallet?.provider : undefined,
-              uploadedAt: new Date().toISOString(),
-            }
-          : null,
-      };
-      setPlacedOrder(orderSnapshot);
-      setOrderNumber(generatedNum);
-      markAbandonedCartRecovered(generatedNum);
-      clearCart();
-      setOrderSuccess(true);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      console.error('Order submission failed completely:', err);
+      alert(
+        isAr
+          ? 'حصل خطأ في الاتصال أثناء تسجيل طلبك. من فضلك اضغط تأكيد الطلب مرة تانية أو تواصل معانا واتساب.'
+          : 'A connection error occurred while placing your order. Please try submitting again.'
+      );
     }
   };
 

@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import { Truck, Search, Edit2, Check, X, ShieldCheck, RefreshCw } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
+import { adminClientDb as db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';

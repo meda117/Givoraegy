@@ -1,11 +1,85 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { generateOrderNumber } from '@/lib/utils';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, setDoc, collection, getDocs, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { getAdminSession } from '@/lib/firebase/admin-auth';
 
 export const runtime = 'nodejs';
 
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((v) => v !== undefined)
+      .map((v) => stripUndefinedDeep(v)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value as Record<string, any>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+async function tryGetAdminDb() {
+  if (
+    !process.env.FIREBASE_ADMIN_PROJECT_ID ||
+    !process.env.FIREBASE_ADMIN_CLIENT_EMAIL ||
+    !process.env.FIREBASE_ADMIN_PRIVATE_KEY
+  ) {
+    return null;
+  }
+  try {
+    const mod = await import('@/lib/firebase/admin');
+    return mod.adminDb;
+  } catch (err) {
+    console.warn('Admin SDK unavailable in /api/orders, falling back to client SDK:', err);
+    return null;
+  }
+}
+
+/**
+ * GET /api/orders — Admin-authenticated live fetch of all orders (newest first)
+ */
+export async function GET() {
+  try {
+    const session = await getAdminSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const adminDb = await tryGetAdminDb();
+    let orders: any[] = [];
+
+    if (adminDb) {
+      const snap = await adminDb.collection(COLLECTIONS.ORDERS).get();
+      orders = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } else {
+      const snap = await getDocs(collection(db, COLLECTIONS.ORDERS));
+      orders = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    }
+
+    orders.sort(
+      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+    );
+
+    return NextResponse.json({ success: true, orders });
+  } catch (error: any) {
+    console.error('Admin GET /api/orders error:', error);
+    return NextResponse.json(
+      { error: error?.message || 'Failed to load orders' },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * POST /api/orders — Create a new customer order reliably in Firestore
+ */
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
@@ -19,12 +93,13 @@ export async function POST(request: NextRequest) {
     }
 
     const orderNumber = generateOrderNumber();
-    const orderId = `order_${Date.now()}`;
+    const orderId = `order_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const effectiveEmail = body.customerEmail || body.email || body.shippingAddress?.email || '';
     const customerPhone = body.phone || body.shippingAddress?.phone || '';
     const customerName = body.customerName || body.shippingAddress?.fullName || '';
+    const nowIso = new Date().toISOString();
 
-    const order = {
+    const order = stripUndefinedDeep({
       id: orderId,
       orderNumber,
       ...body,
@@ -36,10 +111,16 @@ export async function POST(request: NextRequest) {
       orderNotes: body.orderNotes || '',
       status: 'new',
       paymentStatus: body.paymentStatus || 'pending',
-      paymentVerificationStatus: body.paymentReceipt?.url ? 'receipt_submitted' : (body.advanceShippingRequired ? 'awaiting_receipt' : 'pending'),
+      paymentVerificationStatus: body.paymentReceipt?.url
+        ? 'receipt_submitted'
+        : body.advanceShippingRequired
+        ? 'awaiting_receipt'
+        : 'pending',
       advanceShippingRequired: Boolean(body.advanceShippingRequired),
       advanceShippingAmount: Number(body.advanceShippingAmount) || 0,
-      remainingAmountDue: Number(body.remainingAmountDue) || (Number(total) - (Number(body.advanceShippingAmount) || 0)),
+      remainingAmountDue:
+        Number(body.remainingAmountDue) ||
+        Math.max(0, Number(total) - (Number(body.advanceShippingAmount) || 0)),
       paymentReceipt: body.paymentReceipt || null,
       timeline: [
         {
@@ -49,42 +130,63 @@ export async function POST(request: NextRequest) {
             ? 'Order placed with payment receipt attached - awaiting admin review'
             : 'Order placed - awaiting confirmation',
           isInternal: false,
-          createdAt: new Date().toISOString(),
+          createdAt: nowIso,
           createdBy: 'customer',
         },
       ],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
 
-    // 1. Save directly to Firestore orders collection
-    await setDoc(doc(db, COLLECTIONS.ORDERS, orderId), order);
+    const adminDb = await tryGetAdminDb();
+
+    // 1. Save order to Firestore (Admin SDK preferred, client SDK fallback)
+    if (adminDb) {
+      await adminDb.collection(COLLECTIONS.ORDERS).doc(orderId).set(order);
+    } else {
+      await setDoc(doc(db, COLLECTIONS.ORDERS, orderId), order);
+    }
 
     // 2. Synchronize customer profile in customers collection
-    const customerKey = body.customerId || customerPhone || (effectiveEmail ? effectiveEmail.replace(/[@.]/g, '_') : null);
+    const customerKey =
+      body.customerId ||
+      customerPhone?.replace(/\D/g, '') ||
+      (effectiveEmail ? effectiveEmail.replace(/[@.]/g, '_') : null);
+
     if (customerKey) {
       try {
-        const custRef = doc(db, COLLECTIONS.CUSTOMERS, customerKey);
-        await setDoc(
-          custRef,
-          {
-            uid: body.customerId || customerKey,
-            displayName: customerName,
-            name: customerName,
-            email: effectiveEmail,
-            phone: customerPhone,
-            whatsappNumber: body.whatsappNumber || body.shippingAddress?.whatsappNumber || customerPhone,
-            governorate: body.shippingAddress?.governorateName || '',
-            city: body.shippingAddress?.cityName || '',
-            address: `${body.shippingAddress?.street || ''} ${body.shippingAddress?.buildingNumber ? 'عمارة ' + body.shippingAddress.buildingNumber : ''}`.trim(),
-            lastOrderDate: new Date().toISOString(),
-            lastActiveAt: new Date().toISOString(),
-            ...(Array.isArray(body.viewedProducts) && body.viewedProducts.length > 0
-              ? { viewedProducts: body.viewedProducts }
-              : {}),
-          },
-          { merge: true }
-        );
+        const customerPayload = stripUndefinedDeep({
+          uid: body.customerId || customerKey,
+          displayName: customerName,
+          name: customerName,
+          email: effectiveEmail,
+          phone: customerPhone,
+          whatsappNumber:
+            body.whatsappNumber || body.shippingAddress?.whatsappNumber || customerPhone,
+          governorate: body.shippingAddress?.governorateName || '',
+          city: body.shippingAddress?.cityName || '',
+          address: `${body.shippingAddress?.street || ''} ${
+            body.shippingAddress?.buildingNumber
+              ? 'عمارة ' + body.shippingAddress.buildingNumber
+              : ''
+          }`.trim(),
+          lastOrderDate: nowIso,
+          lastActiveAt: nowIso,
+          ...(Array.isArray(body.viewedProducts) && body.viewedProducts.length > 0
+            ? { viewedProducts: body.viewedProducts }
+            : {}),
+        });
+
+        if (adminDb) {
+          await adminDb
+            .collection(COLLECTIONS.CUSTOMERS)
+            .doc(customerKey)
+            .set(customerPayload, { merge: true });
+        } else {
+          await setDoc(doc(db, COLLECTIONS.CUSTOMERS, customerKey), customerPayload, {
+            merge: true,
+          });
+        }
       } catch (custErr) {
         console.warn('Failed to sync customer profile from order:', custErr);
       }
@@ -96,8 +198,50 @@ export async function POST(request: NextRequest) {
       orderNumber,
       order,
     });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Order creation error:', error);
-    return NextResponse.json({ error: 'Failed to create order' }, { status: 500 });
+    return NextResponse.json(
+      { error: error?.message || 'Failed to create order' },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * PATCH /api/orders — Admin-authenticated order status / payment verification update
+ */
+export async function PATCH(request: NextRequest) {
+  try {
+    const session = await getAdminSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const body = await request.json();
+    const { orderId, updates } = body || {};
+
+    if (!orderId || !updates || typeof updates !== 'object') {
+      return NextResponse.json({ error: 'Missing orderId or updates' }, { status: 400 });
+    }
+
+    const cleanUpdates = stripUndefinedDeep({
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    });
+
+    const adminDb = await tryGetAdminDb();
+    if (adminDb) {
+      await adminDb.collection(COLLECTIONS.ORDERS).doc(orderId).update(cleanUpdates);
+    } else {
+      await updateDoc(doc(db, COLLECTIONS.ORDERS, orderId), cleanUpdates);
+    }
+
+    return NextResponse.json({ success: true, orderId });
+  } catch (error: any) {
+    console.error('Admin PATCH /api/orders error:', error);
+    return NextResponse.json(
+      { error: error?.message || 'Failed to update order' },
+      { status: 500 }
+    );
   }
 }

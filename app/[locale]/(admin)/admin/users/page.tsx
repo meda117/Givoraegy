@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import { Shield, Plus, Trash2, RefreshCw, UserCheck, CheckCircle2 } from 'lucide-react';
 import { collection, getDocs, setDoc, deleteDoc, doc, updateDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
+import { adminClientDb as db } from '@/lib/firebase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';

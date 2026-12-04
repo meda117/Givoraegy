@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import { Plus, Trash2, Tag, Calendar, RefreshCw } from 'lucide-react';
 import { collection, getDocs, setDoc, deleteDoc, doc, updateDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
+import { adminClientDb as db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';

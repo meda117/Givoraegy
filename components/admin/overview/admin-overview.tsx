@@ -5,7 +5,7 @@ import { ShoppingCart, Package, Users, TrendingUp, ArrowRight, Plus, RefreshCw, 
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { formatPrice } from '@/lib/utils';
-import { db } from '@/lib/firebase/client';
+import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
 import { collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
 import { getCachedData, setCachedData } from '@/lib/cache/admin-cache';
 import type { Locale, Order } from '@/types';
@@ -47,14 +47,31 @@ export function AdminOverview({ locale }: { locale: Locale }) {
   const fetchLiveMetrics = async (isBackground = false) => {
     if (!isBackground) setIsLoading(true);
     try {
-      // 1. Fetch real orders from Firestore
-      const ordersSnap = await getDocs(collection(db, 'orders'));
+      // 1. Fetch real orders via authenticated /api/orders first (fallback to adminClientDb)
+      let allOrders: any[] = [];
+      try {
+        const res = await fetch('/api/orders', { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          if (Array.isArray(json.orders)) {
+            allOrders = json.orders;
+          }
+        }
+      } catch {}
+
+      if (allOrders.length === 0) {
+        try {
+          const targetDb = adminAuth.currentUser ? adminClientDb : db;
+          const ordersSnap = await getDocs(collection(targetDb, 'orders'));
+          allOrders = ordersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        } catch {}
+      }
+
       let revenue = 0;
       let pending = 0;
       const uniqueCustomers = new Set<string>();
 
-      ordersSnap.forEach((docSnap) => {
-        const data = docSnap.data() as any;
+      allOrders.forEach((data) => {
         if (data.total) revenue += Number(data.total);
         if (data.status === 'new' || data.status === 'confirmed' || data.status === 'preparing') {
           pending += 1;
@@ -67,23 +84,14 @@ export function AdminOverview({ locale }: { locale: Locale }) {
       // 2. Fetch real products count from Firestore
       const productsSnap = await getDocs(collection(db, 'products'));
 
-      // 3. Fetch recent 5 orders from Firestore
-      let ordersList: Order[] = [];
-      try {
-        const recentQuery = query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(5));
-        const recentSnap = await getDocs(recentQuery);
-        ordersList = recentSnap.docs.map(d => ({ id: d.id, ...d.data() } as Order));
-      } catch (err) {
-        // Fallback if index not ready
-        ordersList = ordersSnap.docs
-          .map(d => ({ id: d.id, ...d.data() } as Order))
-          .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
-          .slice(0, 5);
-      }
+      // 3. Recent 5 orders sorted newest first
+      const ordersList: Order[] = [...allOrders]
+        .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+        .slice(0, 5) as Order[];
 
       const nextMetrics = {
         totalRevenue: revenue,
-        ordersCount: ordersSnap.size,
+        ordersCount: allOrders.length,
         productsCount: productsSnap.size,
         customersCount: uniqueCustomers.size,
         pendingCount: pending,

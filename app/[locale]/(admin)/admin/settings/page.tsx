@@ -4,7 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Settings, Save, Check, ShieldAlert, RefreshCw, Upload, Trash2, Sun, Moon, Truck, ExternalLink } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
+import { adminClientDb as db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';

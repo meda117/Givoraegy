@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import { Bell, Send, Check, MessageSquare, Clock } from 'lucide-react';
 import { collection, getDocs, doc, setDoc, addDoc, query, orderBy, limit } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
+import { adminClientDb as db } from '@/lib/firebase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';

@@ -4,6 +4,21 @@ import { db } from '@/lib/firebase/client';
 import { doc, getDoc } from 'firebase/firestore';
 import type { AdminRole } from '@/types';
 
+async function tryGetAdminSdk() {
+  if (
+    !process.env.FIREBASE_ADMIN_PROJECT_ID ||
+    !process.env.FIREBASE_ADMIN_CLIENT_EMAIL ||
+    !process.env.FIREBASE_ADMIN_PRIVATE_KEY
+  ) {
+    return null;
+  }
+  try {
+    return await import('@/lib/firebase/admin');
+  } catch {
+    return null;
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
@@ -27,25 +42,37 @@ export async function POST(request: NextRequest) {
 
     const { uid, email } = verifiedUser;
     const initialAdminEmail = process.env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase();
+    const adminSdk = await tryGetAdminSdk();
 
     // 2. Verify Administrator Authorization
     let role: AdminRole | null = null;
     let isSuperAdmin = false;
 
-    // Check if user is the designated initial Super Admin
     if (initialAdminEmail && email.toLowerCase() === initialAdminEmail) {
       role = 'super_admin';
       isSuperAdmin = true;
     }
 
-    // Check Firestore admin_users document if not already verified
+    // Check Firestore admin_users / admins document if not already verified
     if (!role) {
       try {
-        const adminDocSnap = await getDoc(doc(db, 'admin_users', uid));
-        if (adminDocSnap.exists()) {
-          const adminData = adminDocSnap.data();
-          if (adminData.isActive !== false) {
-            role = adminData.role || 'super_admin';
+        if (adminSdk) {
+          const snap = await adminSdk.adminDb.collection('admin_users').doc(uid).get();
+          if (snap.exists && snap.data()?.isActive !== false) {
+            role = (snap.data()?.role as AdminRole) || 'super_admin';
+          } else {
+            const legacySnap = await adminSdk.adminDb.collection('admins').doc(uid).get();
+            if (legacySnap.exists && legacySnap.data()?.isActive !== false) {
+              role = (legacySnap.data()?.role as AdminRole) || 'super_admin';
+            }
+          }
+        } else {
+          const adminDocSnap = await getDoc(doc(db, 'admin_users', uid));
+          if (adminDocSnap.exists()) {
+            const adminData = adminDocSnap.data();
+            if (adminData.isActive !== false) {
+              role = adminData.role || 'super_admin';
+            }
           }
         }
       } catch (err) {
@@ -53,7 +80,6 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // If still not an authorized admin, reject with 403 Forbidden
     if (!role) {
       return NextResponse.json(
         {
@@ -66,20 +92,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Persist super admin in Firestore admin_users collection
-    if (isSuperAdmin) {
+    // Persist admin record & custom claims via Firebase Admin SDK so Firestore security rules isAdmin() ALWAYS succeeds
+    if (adminSdk) {
       try {
-        const { setDoc } = await import('firebase/firestore');
-        await setDoc(doc(db, 'admin_users', uid), {
-          uid,
-          email,
-          role: 'super_admin',
-          isActive: true,
-          displayName: 'Super Admin',
-          updatedAt: new Date().toISOString(),
-        }, { merge: true });
-      } catch (firestoreErr) {
-        console.warn('Super admin Firestore record update (non-fatal):', firestoreErr);
+        await adminSdk.adminDb.collection('admin_users').doc(uid).set(
+          {
+            uid,
+            email,
+            role,
+            isActive: true,
+            displayName: isSuperAdmin ? 'Super Admin' : email.split('@')[0],
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+        await adminSdk.adminAuth.setCustomUserClaims(uid, { role });
+      } catch (sdkErr) {
+        console.warn('Admin SDK sync warning (non-fatal):', sdkErr);
       }
     }
 

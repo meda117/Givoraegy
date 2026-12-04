@@ -5,7 +5,7 @@ import { Trash2, Copy, Check, Image as ImageIcon, Film, Loader2, RefreshCw } fro
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ImageKitUploader, type UploadedMediaItem } from '@/components/admin/media/imagekit-uploader';
-import { db } from '@/lib/firebase/client';
+import { adminClientDb as db } from '@/lib/firebase/client';
 import { collection, getDocs, doc, setDoc, deleteDoc, query, orderBy } from 'firebase/firestore';
 
 interface MediaAsset {

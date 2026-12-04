@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import { Plus, Package, Trash2, RefreshCw, Gift } from 'lucide-react';
 import { collection, getDocs, setDoc, deleteDoc, doc, query, orderBy } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
+import { adminClientDb as db } from '@/lib/firebase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';

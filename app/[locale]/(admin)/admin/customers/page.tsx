@@ -26,7 +26,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
+import { adminClientDb as db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -124,17 +124,40 @@ export default function AdminCustomersPage() {
   const fetchCustomers = async (isBackground = false) => {
     if (!isBackground && !cached) setIsLoading(true);
     try {
-      // 1. Fetch Orders to aggregate full buying history
-      const ordersSnap = await getDocs(collection(db, COLLECTIONS.ORDERS));
-      // 2. Fetch Customers collection to get registered accounts and viewed products
-      const customersSnap = await getDocs(collection(db, COLLECTIONS.CUSTOMERS));
-      // 3. Fetch Coupons to correlate assigned custom discounts
-      const couponsSnap = await getDocs(collection(db, COLLECTIONS.COUPONS));
+      // 1. Fetch Orders via authenticated /api/orders first (fallback to adminClientDb)
+      let rawOrders: Array<{ id: string; data: any }> = [];
+      try {
+        const res = await fetch('/api/orders', { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          if (Array.isArray(json.orders)) {
+            rawOrders = json.orders.map((o: any) => ({ id: o.id, data: o }));
+          }
+        }
+      } catch {}
+      if (rawOrders.length === 0) {
+        try {
+          const ordersSnap = await getDocs(collection(db, COLLECTIONS.ORDERS));
+          rawOrders = ordersSnap.docs.map((d) => ({ id: d.id, data: d.data() }));
+        } catch {}
+      }
+
+      // 2. Fetch Customers & Coupons (graceful fallback if empty/restricted)
+      let customersDocs: any[] = [];
+      try {
+        const customersSnap = await getDocs(collection(db, COLLECTIONS.CUSTOMERS));
+        customersDocs = customersSnap.docs;
+      } catch {}
+      let couponsDocs: any[] = [];
+      try {
+        const couponsSnap = await getDocs(collection(db, COLLECTIONS.COUPONS));
+        couponsDocs = couponsSnap.docs;
+      } catch {}
 
       const customerMap = new Map<string, CompleteCustomerProfile>();
 
       // A) Process Registered Accounts first
-      customersSnap.docs.forEach((d) => {
+      customersDocs.forEach((d) => {
         const data = d.data();
         const id = d.id;
         const phone = data.phone || '';
@@ -167,8 +190,8 @@ export default function AdminCustomersPage() {
       });
 
       // B) Aggregate Orders into profiles
-      ordersSnap.docs.forEach((d) => {
-        const data = d.data();
+      rawOrders.forEach(({ id: orderDocId, data }) => {
+        const d = { id: orderDocId };
         const shipping = data.shippingAddress || {};
         const customer = data.customer || {};
 
@@ -253,7 +276,7 @@ export default function AdminCustomersPage() {
       });
 
       // C) Correlate custom coupons assigned to customer phones/emails
-      couponsSnap.docs.forEach((cd) => {
+      couponsDocs.forEach((cd) => {
         const cdata = cd.data();
         const targetPhone = cdata.customerPhone || '';
         const targetEmail = cdata.customerEmail || '';

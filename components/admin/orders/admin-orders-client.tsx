@@ -33,7 +33,7 @@ import {
   X,
 } from 'lucide-react';
 import { collection, getDocs, updateDoc, doc, query, orderBy } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
+import { adminClientDb, adminAuth, db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -158,65 +158,80 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
     setTimeout(() => setCopiedKey(null), 2500);
   };
 
+  const normalizeOrderDoc = (id: string, data: any): RealAdminOrder => {
+    const shippingAddr = data.shippingAddress || {};
+    const customer = data.customer || {};
+
+    return {
+      id,
+      orderNumber: data.orderNumber || `GIV-${id.slice(0, 8)}`,
+      customerName: customer.name || data.customerName || shippingAddr.fullName || (isAr ? 'عميل جيفورا' : 'Givora Customer'),
+      phone: customer.phone || data.phone || shippingAddr.phone || '',
+      whatsappNumber: customer.whatsappNumber || data.whatsappNumber || shippingAddr.whatsappNumber || customer.phone || shippingAddr.phone || '',
+      email: customer.email || data.email || data.customerEmail || shippingAddr.email || '',
+      governorateName: shippingAddr.governorateName || data.governorateName || shippingAddr.governorateId || (isAr ? 'القاهرة' : 'Cairo'),
+      cityName: shippingAddr.cityName || data.cityName || shippingAddr.cityId || '',
+      districtName: shippingAddr.districtName || data.districtName || '',
+      street: shippingAddr.street || data.street || shippingAddr.address || '',
+      buildingNumber: shippingAddr.buildingNumber || data.buildingNumber || '',
+      apartmentNumber: shippingAddr.apartmentNumber || data.apartmentNumber || '',
+      floor: shippingAddr.floor || data.floor || '',
+      landmark: shippingAddr.landmark || data.landmark || '',
+      recipientName: data.recipientName || shippingAddr.recipientName || '',
+      giftMessage: data.giftMessage || data.giftCard?.message || '',
+      orderNotes: data.orderNotes || data.notes || data.specialInstructions || '',
+      subtotal: Number(data.subtotal) || Number(data.total) || 0,
+      shippingAmount: Number(data.shippingAmount) || Number(data.shippingFee) || 0,
+      discountAmount: Number(data.discountAmount) || 0,
+      total: Number(data.total) || 0,
+      status: (data.status as OrderStatus) || 'new',
+      paymentMethod: data.paymentMethod || 'cash_on_delivery',
+      paymentStatus: data.paymentStatus || 'pending',
+      paymentVerificationStatus: data.paymentVerificationStatus || (data.paymentReceipt?.url ? 'receipt_submitted' : undefined),
+      advanceShippingRequired: Boolean(data.advanceShippingRequired),
+      advanceShippingAmount: Number(data.advanceShippingAmount) || 0,
+      remainingAmountDue: Number(data.remainingAmountDue) || (Number(data.total) - (Number(data.advanceShippingAmount) || 0)),
+      paymentReceipt: data.paymentReceipt || null,
+      createdAt: data.createdAt || new Date().toISOString(),
+      items: Array.isArray(data.items)
+        ? data.items.map((i: any, idx: number) => ({
+            id: i.id || `item_${idx}`,
+            productName: typeof i.name === 'object' ? i.name : typeof i.productName === 'object' ? i.productName : { ar: i.name || i.productName || '', en: i.name || i.productName || '' },
+            productType: i.productType,
+            unitPrice: Number(i.unitPrice) || Number(i.price) || 0,
+            customizationPrice: Number(i.customizationPrice) || 0,
+            quantity: Number(i.quantity) || 1,
+            productImage: i.image || i.productImage || (Array.isArray(i.images) ? i.images[0]?.url || i.images[0] : ''),
+            customizationSnapshot: i.customizationSnapshot || i.customizationData || (i as any).customization,
+          }))
+        : [],
+    };
+  };
+
   const fetchOrders = async (isBackground = false) => {
     if (!isBackground) setIsLoading(true);
     try {
-      const q = query(collection(db, COLLECTIONS.ORDERS), orderBy('createdAt', 'desc'));
-      const snap = await getDocs(q);
-      const list: RealAdminOrder[] = snap.docs.map((d) => {
-        const data = d.data();
-        const shippingAddr = data.shippingAddress || {};
-        const customer = data.customer || {};
+      // Primary: authenticated admin API route (uses Admin SDK, immune to client rule/hydration races)
+      const res = await fetch('/api/orders', { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json.orders)) {
+          const list = json.orders.map((raw: any) => normalizeOrderDoc(raw.id, raw));
+          setOrders(list);
+          setCachedData(CACHE_KEY, list);
+          return;
+        }
+      }
 
-        return {
-          id: d.id,
-          orderNumber: data.orderNumber || `GIV-${d.id.slice(0, 8)}`,
-          customerName: customer.name || data.customerName || shippingAddr.fullName || (isAr ? 'عميل جيفورا' : 'Givora Customer'),
-          phone: customer.phone || data.phone || shippingAddr.phone || '',
-          whatsappNumber: customer.whatsappNumber || data.whatsappNumber || shippingAddr.whatsappNumber || customer.phone || shippingAddr.phone || '',
-          email: customer.email || data.email || data.customerEmail || shippingAddr.email || '',
-          governorateName: shippingAddr.governorateName || data.governorateName || shippingAddr.governorateId || (isAr ? 'القاهرة' : 'Cairo'),
-          cityName: shippingAddr.cityName || data.cityName || shippingAddr.cityId || '',
-          districtName: shippingAddr.districtName || data.districtName || '',
-          street: shippingAddr.street || data.street || shippingAddr.address || '',
-          buildingNumber: shippingAddr.buildingNumber || data.buildingNumber || '',
-          apartmentNumber: shippingAddr.apartmentNumber || data.apartmentNumber || '',
-          floor: shippingAddr.floor || data.floor || '',
-          landmark: shippingAddr.landmark || data.landmark || '',
-          recipientName: data.recipientName || shippingAddr.recipientName || '',
-          giftMessage: data.giftMessage || data.giftCard?.message || '',
-          orderNotes: data.orderNotes || data.notes || data.specialInstructions || '',
-          subtotal: Number(data.subtotal) || Number(data.total) || 0,
-          shippingAmount: Number(data.shippingAmount) || Number(data.shippingFee) || 0,
-          discountAmount: Number(data.discountAmount) || 0,
-          total: Number(data.total) || 0,
-          status: (data.status as OrderStatus) || 'new',
-          paymentMethod: data.paymentMethod || 'cash_on_delivery',
-          paymentStatus: data.paymentStatus || 'pending',
-          paymentVerificationStatus: data.paymentVerificationStatus || (data.paymentReceipt?.url ? 'receipt_submitted' : undefined),
-          advanceShippingRequired: Boolean(data.advanceShippingRequired),
-          advanceShippingAmount: Number(data.advanceShippingAmount) || 0,
-          remainingAmountDue: Number(data.remainingAmountDue) || (Number(data.total) - (Number(data.advanceShippingAmount) || 0)),
-          paymentReceipt: data.paymentReceipt || null,
-          createdAt: data.createdAt || new Date().toISOString(),
-          items: Array.isArray(data.items)
-            ? data.items.map((i: any, idx: number) => ({
-                id: i.id || `item_${idx}`,
-                productName: typeof i.name === 'object' ? i.name : typeof i.productName === 'object' ? i.productName : { ar: i.name || i.productName || '', en: i.name || i.productName || '' },
-                productType: i.productType,
-                unitPrice: Number(i.unitPrice) || Number(i.price) || 0,
-                customizationPrice: Number(i.customizationPrice) || 0,
-                quantity: Number(i.quantity) || 1,
-                productImage: i.image || i.productImage || (Array.isArray(i.images) ? i.images[0]?.url || i.images[0] : ''),
-                customizationSnapshot: i.customizationSnapshot || i.customizationData || (i as any).customization,
-              }))
-            : [],
-        };
-      });
+      // Fallback: authenticated adminClientDb
+      const targetDb = adminAuth.currentUser ? adminClientDb : db;
+      const q = query(collection(targetDb, COLLECTIONS.ORDERS), orderBy('createdAt', 'desc'));
+      const snap = await getDocs(q);
+      const list = snap.docs.map((d) => normalizeOrderDoc(d.id, d.data()));
       setOrders(list);
       setCachedData(CACHE_KEY, list);
     } catch (err) {
-      console.error('Failed to fetch orders from Firestore:', err);
+      console.error('Failed to fetch orders:', err);
     } finally {
       setIsLoading(false);
     }
@@ -340,18 +355,31 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
     });
   }, [orders, activeTab, selectedDate, productSearchQueryTrimmed, search, statusFilter]);
 
-  const handleUpdateStatus = async (orderId: string, newStatus: OrderStatus) => {
-    try {
-      await updateDoc(doc(db, COLLECTIONS.ORDERS, orderId), {
-        status: newStatus,
+  const patchOrderInDb = async (orderId: string, updates: Record<string, any>) => {
+    const res = await fetch('/api/orders', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId, updates }),
+    });
+    if (!res.ok) {
+      const targetDb = adminAuth.currentUser ? adminClientDb : db;
+      await updateDoc(doc(targetDb, COLLECTIONS.ORDERS, orderId), {
+        ...updates,
         updatedAt: new Date().toISOString(),
       });
+    }
+  };
+
+  const handleUpdateStatus = async (orderId: string, newStatus: OrderStatus) => {
+    try {
+      await patchOrderInDb(orderId, { status: newStatus });
       setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o)));
       if (selectedOrder && selectedOrder.id === orderId) {
         setSelectedOrder((prev) => (prev ? { ...prev, status: newStatus } : null));
       }
     } catch (err) {
       console.error('Failed to update order status:', err);
+      alert(isAr ? 'تعذر تحديث حالة الطلب، جرب مرة تانية' : 'Failed to update order status');
     }
   };
 
@@ -364,9 +392,8 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
         paymentStatus: 'paid',
         status: 'confirmed',
         'paymentReceipt.verifiedAt': new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
       };
-      await updateDoc(doc(db, COLLECTIONS.ORDERS, order.id), updateData);
+      await patchOrderInDb(order.id, updateData);
       setOrders((prev) =>
         prev.map((o) =>
           o.id === order.id
@@ -393,9 +420,8 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
       const updateData = {
         paymentVerificationStatus: 'rejected',
         'paymentReceipt.rejectionReason': rejectionReason,
-        updatedAt: new Date().toISOString(),
       };
-      await updateDoc(doc(db, COLLECTIONS.ORDERS, order.id), updateData);
+      await patchOrderInDb(order.id, updateData);
       setOrders((prev) =>
         prev.map((o) =>
           o.id === order.id ? { ...o, paymentVerificationStatus: 'rejected' } : o
