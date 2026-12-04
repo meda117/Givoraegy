@@ -433,6 +433,49 @@ function ProductFormInner() {
   const [isSaving, setIsSaving] = useState(false);
   const [savedProductId, setSavedProductId] = useState<string | null>(null);
   const [savedProductSlug, setSavedProductSlug] = useState<string>('');
+  const [savedProductName, setSavedProductName] = useState<string>('');
+
+  // Reset all fields cleanly to Step 1 so admin can immediately add another product
+  const resetFormForNextProduct = () => {
+    setStep('basics');
+    setNameAr('');
+    setShortDescAr('');
+    setFullDescAr('');
+    setCostPrice('');
+    setBasePrice('');
+    setDiscountedPrice('');
+    setInventory('20');
+    setSelectedSubCategory('');
+    setIsBestSeller(false);
+    setIsNewArrival(true);
+    setIsFeaturedHome(false);
+    setUploadedMedia([]);
+    setSocialVideos([]);
+    setNewVideoPlatform('facebook');
+    setNewVideoUrl('');
+    setBoxContents([]);
+    setExtItemName('');
+    setExtItemQty('1');
+    setExtItemImage('');
+    setHasColors(false);
+    setColors([]);
+    setHasSizes(false);
+    setSizes([]);
+    setHasMaterials(false);
+    setMaterials([]);
+    setHasShapes(false);
+    setShapes([]);
+    setHasCustomOptions(false);
+    setCustomOptionsLabel('الإضافات والخيارات');
+    setCustomOptions([]);
+    setIsPrintable(false);
+    setMaxPhotos('1');
+    setIsEngravable(false);
+    setEngravingCharLimit('40');
+    setSeoTitleAr('');
+    setSeoDescAr('');
+    setSeoKeywordsInput('');
+  };
 
   // Load main categories + existing catalog products (+ existing product if editing)
   useEffect(() => {
@@ -911,6 +954,10 @@ function ProductFormInner() {
         productPayload.engravingCharLimit = isEngravable ? Math.max(10, parseInt(engravingCharLimit) || 40) : 0;
       }
 
+      const capturedNameAr = nameAr.trim();
+      const capturedShortDescAr = shortDescAr.trim();
+      const capturedFullDescAr = fullDescAr.trim();
+
       const writeDb = adminAuth.currentUser ? adminClientDb : db;
       const cleanPayload = stripUndefinedDeep(productPayload);
       await setDoc(doc(writeDb, COLLECTIONS.PRODUCTS, docId), cleanPayload, { merge: true });
@@ -923,14 +970,23 @@ function ProductFormInner() {
 
       setSavedProductId(docId);
       setSavedProductSlug(slugAr || docId);
+      setSavedProductName(capturedNameAr);
+
+      // When creating a new product, automatically reset form to Step 1 with empty fields ready for the next product
+      if (!editId) {
+        resetFormForNextProduct();
+      }
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
 
       // Fire non-blocking background English translation so publishing feels instant!
       void (async () => {
         try {
           const [nameEn, shortDescEn, fullDescEn, seoTitleEn, seoDescEn] = await Promise.all([
-            translateToEnglish(nameAr),
-            translateToEnglish(shortDescAr || nameAr),
-            translateToEnglish(fullDescAr || shortDescAr || nameAr),
+            translateToEnglish(capturedNameAr),
+            translateToEnglish(capturedShortDescAr || capturedNameAr),
+            translateToEnglish(capturedFullDescAr || capturedShortDescAr || capturedNameAr),
             translateToEnglish(effectiveSeoTitleAr),
             translateToEnglish(effectiveSeoDescAr),
           ]);
@@ -940,10 +996,13 @@ function ProductFormInner() {
               .replace(/[^a-z0-9]+/g, '-')
               .replace(/(^-|-$)/g, '') || slugEn;
           const cleanTranslationPatch = stripUndefinedDeep({
-            name: { ar: nameAr.trim(), en: nameEn || initialNameEn },
+            name: { ar: capturedNameAr, en: nameEn || initialNameEn },
             slug: { ar: slugAr, en: translatedSlugEn },
-            shortDescription: { ar: shortDescAr.trim(), en: shortDescEn || initialShortDescEn },
-            description: { ar: (fullDescAr || shortDescAr).trim(), en: fullDescEn || initialFullDescEn },
+            shortDescription: { ar: capturedShortDescAr, en: shortDescEn || initialShortDescEn },
+            description: {
+              ar: (capturedFullDescAr || capturedShortDescAr).trim(),
+              en: fullDescEn || initialFullDescEn,
+            },
             seo: {
               title: { ar: effectiveSeoTitleAr, en: seoTitleEn || initialSeoTitleEn },
               description: { ar: effectiveSeoDescAr, en: seoDescEn || initialSeoDescEn },
@@ -1045,10 +1104,14 @@ function ProductFormInner() {
             </div>
             <div>
               <h3 className="text-sm font-black text-emerald-900 dark:text-emerald-200">
-                {editId ? 'تم حفظ التعديلات بنجاح!' : 'تم نشر المنتج بنجاح في المتجر!'}
+                {editId
+                  ? 'تم حفظ التعديلات بنجاح!'
+                  : `تم نشر المنتج «${savedProductName || 'الجديد'}» بنجاح في المتجر!`}
               </h3>
               <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-0.5">
-                المنتج جاهز دلوقتي للعملاء بكامل بياناته والـ SEO بتاعه.
+                {editId
+                  ? 'المنتج اتحدّث دلوقتي بكامل بياناته في المتجر.'
+                  : 'تم تفريغ الخانات والرجوع لأول خطوة تلقائياً — تقدر تضيف منتج جديد دلوقتي فوراً.'}
               </p>
             </div>
           </div>
