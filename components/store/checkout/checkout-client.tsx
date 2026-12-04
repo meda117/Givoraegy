@@ -1234,13 +1234,42 @@ I would like to follow up on order status and delivery.`
     }
   };
 
+  // Real-time Firestore listener on `order_tracking/{orderCode}` + fallback API polling
   useEffect(() => {
     if (!orderSuccess || !placedOrder?.orderNumber) return;
-    const code = placedOrder.orderNumber;
+    const rawCode = placedOrder.orderNumber;
+    const normalizedCode = rawCode.trim().replace(/^#+/, '').toUpperCase();
+    let unsub: (() => void) | null = null;
+
+    import('firebase/firestore')
+      .then(({ onSnapshot }) => {
+        unsub = onSnapshot(
+          doc(db, 'order_tracking', normalizedCode),
+          (snap) => {
+            if (snap.exists()) {
+              const data = snap.data() as any;
+              if (data.status) setLiveOrderStatus(data.status);
+              if (data.updatedAt || data.createdAt) {
+                setLiveOrderUpdatedAt(data.updatedAt || data.createdAt);
+              }
+              if (data.paymentVerificationStatus !== undefined) {
+                setLivePaymentVerification(data.paymentVerificationStatus || null);
+              }
+            }
+          },
+          () => {}
+        );
+      })
+      .catch(() => {});
+
     const interval = setInterval(() => {
-      refreshLiveOrderStatus(code);
-    }, 15000);
-    return () => clearInterval(interval);
+      refreshLiveOrderStatus(rawCode);
+    }, 12000);
+
+    return () => {
+      if (unsub) unsub();
+      clearInterval(interval);
+    };
   }, [orderSuccess, placedOrder?.orderNumber]);
 
   if (orderSuccess && placedOrder) {

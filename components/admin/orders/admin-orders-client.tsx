@@ -32,16 +32,17 @@ import {
   Gift,
   X,
 } from 'lucide-react';
-import { collection, getDocs, updateDoc, setDoc, doc, query, orderBy } from 'firebase/firestore';
+import { collection, getDocs, getDoc, updateDoc, setDoc, doc, query, orderBy } from 'firebase/firestore';
 import { adminClientDb, adminAuth, db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
-import { buildPublicTrackingDoc } from '@/lib/firebase/order-tracking';
+import { buildPublicTrackingDoc, normalizeOrderCode } from '@/lib/firebase/order-tracking';
+import { printShippingWaybill, type WaybillStoreInfo } from './shipping-waybill';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Modal } from '@/components/ui/modal';
 import { formatPrice } from '@/lib/utils';
-import { getCachedData, setCachedData } from '@/lib/cache/admin-cache';
+import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
 import type { Locale, OrderStatus, ProductType, OrderCustomizationSnapshot } from '@/types';
 
 export type PaymentVerificationStatus =
@@ -104,15 +105,24 @@ export interface RealAdminOrder {
 }
 
 const STATUS_CONFIG: Record<OrderStatus, { labelAr: string; labelEn: string; classes: string }> = {
-  new: { labelAr: 'طلب جديد', labelEn: 'New', classes: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20' },
-  confirmed: { labelAr: 'مؤكد', labelEn: 'Confirmed', classes: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20' },
-  preparing: { labelAr: 'جاري التجهيز', labelEn: 'Preparing', classes: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20' },
-  ready_for_shipping: { labelAr: 'جاهز للشحن', labelEn: 'Ready for Courier', classes: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20' },
-  shipped: { labelAr: 'تم الشحن مع المندوب', labelEn: 'Shipped', classes: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20' },
-  delivered: { labelAr: 'تم التسليم بنجاح', labelEn: 'Delivered', classes: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' },
-  cancelled: { labelAr: 'ملغي', labelEn: 'Cancelled', classes: 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20' },
-  returned: { labelAr: 'مرتجع', labelEn: 'Returned', classes: 'bg-gray-500/10 text-gray-600 dark:text-gray-400 border border-gray-500/20' },
+  new: { labelAr: 'قيد المراجعة (جديد)', labelEn: 'Under Review (New)', classes: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30' },
+  confirmed: { labelAr: 'تم التأكيد', labelEn: 'Confirmed', classes: 'bg-blue-500/10 text-blue-700 dark:text-blue-400 border border-blue-500/25' },
+  preparing: { labelAr: 'جاري التجهيز', labelEn: 'Preparing', classes: 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/25' },
+  ready_for_shipping: { labelAr: 'جاهز للشحن', labelEn: 'Ready for Courier', classes: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border border-cyan-500/25' },
+  shipped: { labelAr: 'تم الشحن مع المندوب', labelEn: 'Shipped', classes: 'bg-purple-500/10 text-purple-700 dark:text-purple-400 border border-purple-500/25' },
+  delivered: { labelAr: 'تم التسليم بنجاح', labelEn: 'Delivered', classes: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25' },
+  cancelled: { labelAr: 'ملغي', labelEn: 'Cancelled', classes: 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/25' },
+  returned: { labelAr: 'مرتجع', labelEn: 'Returned', classes: 'bg-gray-500/10 text-gray-600 dark:text-gray-400 border border-gray-500/25' },
 };
+
+const PROGRESS_STATUSES: OrderStatus[] = [
+  'new',
+  'confirmed',
+  'preparing',
+  'ready_for_shipping',
+  'shipped',
+  'delivered',
+];
 
 const VERIFICATION_CONFIG: Record<PaymentVerificationStatus, { labelAr: string; classes: string }> = {
   awaiting_receipt: { labelAr: 'في انتظار الإيصال', classes: 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300' },
@@ -141,8 +151,34 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<RealAdminOrder | null>(null);
 
-  // Copy to clipboard state
+  // Copy to clipboard state & status feedback
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [updatingStatusOrderId, setUpdatingStatusOrderId] = useState<string | null>(null);
+  const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
+  const [storeInfo, setStoreInfo] = useState<WaybillStoreInfo>({
+    siteNameAr: 'جيفورا',
+    siteNameEn: 'GIVORA',
+    whatsapp: '01026027582',
+    contactPhone: '01026027582',
+    website: 'www.givoraegy.com',
+  });
+
+  useEffect(() => {
+    getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'))
+      .then((snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          setStoreInfo({
+            siteNameAr: d.siteNameAr || 'جيفورا',
+            siteNameEn: d.siteNameEn || 'GIVORA',
+            whatsapp: d.whatsapp || '01026027582',
+            contactPhone: d.contactPhone || d.whatsapp || '01026027582',
+            website: 'www.givoraegy.com',
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Rejection modal state
   const [showRejectModal, setShowRejectModal] = useState(false);
@@ -357,55 +393,98 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
   }, [orders, activeTab, selectedDate, productSearchQueryTrimmed, search, statusFilter]);
 
   const patchOrderInDb = async (orderId: string, updates: Record<string, any>) => {
-    const targetOrder = orders.find((o) => o.id === orderId);
+    const targetOrder = orders.find((o) => o.id === orderId) || (selectedOrder?.id === orderId ? selectedOrder : undefined);
     const nowIso = new Date().toISOString();
+    const orderCode = targetOrder ? normalizeOrderCode(targetOrder.orderNumber) : '';
 
-    const res = await fetch('/api/orders', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        orderId,
-        orderNumber: targetOrder?.orderNumber,
-        updates,
-      }),
-    });
+    let apiOk = false;
+    let trackingSyncedByApi = false;
 
-    if (!res.ok) {
-      const targetDb = adminAuth.currentUser ? adminClientDb : db;
+    try {
+      const res = await fetch('/api/orders', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId,
+          orderNumber: orderCode || undefined,
+          updates,
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json().catch(() => ({}));
+        apiOk = true;
+        trackingSyncedByApi = Boolean(json?.trackingSynced);
+      }
+    } catch (apiErr) {
+      console.warn('PATCH /api/orders failed, falling back to adminClientDb:', apiErr);
+    }
+
+    const targetDb = adminAuth.currentUser ? adminClientDb : db;
+
+    // 1. If server API failed, update `orders/{orderId}` directly via authenticated adminClientDb
+    if (!apiOk) {
       await updateDoc(doc(targetDb, COLLECTIONS.ORDERS, orderId), {
         ...updates,
         updatedAt: nowIso,
       });
+    }
 
-      // Also sync public tracking mirror so customer sees the updated status immediately!
-      if (targetOrder) {
+    // 2. Always guarantee `order_tracking/{orderCode}` is synced so customer sees updated status immediately!
+    if (!trackingSyncedByApi && targetOrder && orderCode) {
+      const mergedOrder = {
+        ...targetOrder,
+        ...updates,
+        updatedAt: nowIso,
+      };
+      const cleanTrackingDoc = JSON.parse(
+        JSON.stringify(buildPublicTrackingDoc(orderId, mergedOrder))
+      );
+      try {
+        await setDoc(doc(targetDb, COLLECTIONS.ORDER_TRACKING, orderCode), cleanTrackingDoc, {
+          merge: true,
+        });
+      } catch (trackSetErr) {
+        console.warn('order_tracking setDoc fallback, trying updateDoc:', trackSetErr);
         try {
-          const mergedOrder = {
-            ...targetOrder,
-            ...updates,
+          await updateDoc(doc(targetDb, COLLECTIONS.ORDER_TRACKING, orderCode), {
+            ...(updates.status ? { status: updates.status } : {}),
+            ...(updates.paymentStatus ? { paymentStatus: updates.paymentStatus } : {}),
+            ...(updates.paymentVerificationStatus !== undefined
+              ? { paymentVerificationStatus: updates.paymentVerificationStatus }
+              : {}),
             updatedAt: nowIso,
-          };
-          const trackingDoc = buildPublicTrackingDoc(orderId, mergedOrder);
-          await setDoc(
-            doc(targetDb, COLLECTIONS.ORDER_TRACKING, trackingDoc.orderNumber),
-            trackingDoc,
-            { merge: true }
-          );
-        } catch {}
+          });
+        } catch (trackUpdErr) {
+          console.error('Failed to sync order_tracking mirror:', trackUpdErr);
+        }
       }
     }
+
+    invalidateCache(CACHE_KEY);
   };
 
   const handleUpdateStatus = async (orderId: string, newStatus: OrderStatus) => {
+    setUpdatingStatusOrderId(orderId);
     try {
       await patchOrderInDb(orderId, { status: newStatus });
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o)));
+      setOrders((prev) => {
+        const updated = prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o));
+        setCachedData(CACHE_KEY, updated);
+        return updated;
+      });
       if (selectedOrder && selectedOrder.id === orderId) {
         setSelectedOrder((prev) => (prev ? { ...prev, status: newStatus } : null));
       }
+      const label = isAr ? STATUS_CONFIG[newStatus]?.labelAr : STATUS_CONFIG[newStatus]?.labelEn;
+      setStatusFeedback(
+        isAr ? `تم تحديث حالة الطلب إلى «${label}» وتحديث صفحة التتبع للعميل` : `Order updated to ${label}`
+      );
+      setTimeout(() => setStatusFeedback(null), 3500);
     } catch (err) {
       console.error('Failed to update order status:', err);
-      alert(isAr ? 'تعذر تحديث حالة الطلب، جرب مرة تانية' : 'Failed to update order status');
+      alert(isAr ? 'تعذر تحديث حالة الطلب، تأكد من تسجيل الدخول كأدمن وجرب مرة تانية' : 'Failed to update order status');
+    } finally {
+      setUpdatingStatusOrderId(null);
     }
   };
 
@@ -784,7 +863,15 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
         </div>
       )}
 
-      {/* Orders Table */}
+      {/* Live Status Sync Feedback Toast */}
+      {statusFeedback && (
+        <div className="p-3 rounded-sm bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center gap-2 animate-in fade-in">
+          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <span>{statusFeedback}</span>
+        </div>
+      )}
+
+      {/* Orders List — Mobile Cards (< md) + Desktop Table (>= md) */}
       {isLoading ? (
         <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-12 text-center text-neutral-500">
           <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2 text-neutral-900 dark:text-white" />
@@ -798,38 +885,153 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
           </p>
         </div>
       ) : (
-        <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 overflow-hidden shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>{isAr ? 'رقم الطلب' : 'Order #'}</th>
-                  <th>{isAr ? 'العميل' : 'Customer'}</th>
-                  <th>{isAr ? 'المحافظة' : 'Location'}</th>
-                  <th>{isAr ? 'التاريخ' : 'Date'}</th>
-                  <th>{isAr ? 'إجمالي الطلب' : 'Total'}</th>
-                  <th>{isAr ? 'طريقة الدفع' : 'Payment Method'}</th>
-                  <th>{isAr ? 'إيصال التحويل' : 'Transfer Proof'}</th>
-                  <th>{isAr ? 'حالة الطلب' : 'Order Status'}</th>
-                  <th className="text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredOrders.map((order) => {
-                  const statusConf = STATUS_CONFIG[order.status] || STATUS_CONFIG.new;
-                  const verifConf = order.paymentVerificationStatus
-                    ? VERIFICATION_CONFIG[order.paymentVerificationStatus]
-                    : null;
+        <>
+          {/* Mobile Order Cards */}
+          <div className="md:hidden space-y-3">
+            {filteredOrders.map((order) => {
+              const statusConf = STATUS_CONFIG[order.status] || STATUS_CONFIG.new;
+              return (
+                <div
+                  key={order.id}
+                  className="p-4 rounded-md border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] shadow-xs space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-black text-sm text-neutral-900 dark:text-white" dir="ltr">
+                          #{order.orderNumber}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard(order.orderNumber, `code_${order.id}`)}
+                          className="p-1 rounded border border-neutral-200 dark:border-neutral-700 text-neutral-500 hover:text-black dark:hover:text-white"
+                          title={isAr ? 'نسخ كود الطلب' : 'Copy order code'}
+                        >
+                          {copiedKey === `code_${order.id}` ? (
+                            <Check className="h-3 w-3 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                        </button>
+                      </div>
+                      <p className="font-bold text-sm text-neutral-900 dark:text-white mt-1">
+                        {order.customerName}
+                      </p>
+                      <p className="text-xs text-neutral-500 font-mono">
+                        {order.phone} • {order.governorateName}
+                      </p>
+                    </div>
+                    <div className="text-end">
+                      <span className="font-extrabold text-sm text-neutral-900 dark:text-white block">
+                        {formatPrice(order.total, 'EGP', locale)}
+                      </span>
+                      <span className="text-[11px] text-neutral-400">
+                        {order.items.length} {isAr ? 'منتج' : 'items'}
+                      </span>
+                    </div>
+                  </div>
 
-                  return (
-                    <tr
-                      key={order.id}
-                      className="hover:bg-neutral-50 dark:hover:bg-neutral-900/60 transition-colors cursor-pointer"
-                      onClick={() => setSelectedOrder(order)}
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={order.status}
+                      disabled={updatingStatusOrderId === order.id}
+                      onChange={(e) => handleUpdateStatus(order.id, e.target.value as OrderStatus)}
+                      className={`flex-1 h-9 text-xs font-bold px-2.5 rounded-xs cursor-pointer ${statusConf.classes}`}
                     >
-                      <td className="font-mono font-bold text-sm text-neutral-900 dark:text-white">
-                        #{order.orderNumber}
-                      </td>
+                      {Object.entries(STATUS_CONFIG).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {isAr ? v.labelAr : v.labelEn}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedOrder(order)}
+                      className="h-9 rounded-xs bg-neutral-900 text-white dark:bg-white dark:text-black text-xs font-bold inline-flex items-center justify-center gap-1"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>التفاصيل</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => printShippingWaybill(order, storeInfo)}
+                      className="h-9 rounded-xs border border-neutral-300 dark:border-neutral-700 text-neutral-900 dark:text-white text-xs font-bold inline-flex items-center justify-center gap-1"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      <span>بوليصة</span>
+                    </button>
+                    <a
+                      href={getWhatsAppLink(order)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="h-9 rounded-xs bg-emerald-600 text-white text-xs font-bold inline-flex items-center justify-center gap-1"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span>واتساب</span>
+                    </a>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Orders Table */}
+          <div className="hidden md:block bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 overflow-hidden shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>{isAr ? 'رقم الطلب' : 'Order #'}</th>
+                    <th>{isAr ? 'العميل' : 'Customer'}</th>
+                    <th>{isAr ? 'المحافظة' : 'Location'}</th>
+                    <th>{isAr ? 'التاريخ' : 'Date'}</th>
+                    <th>{isAr ? 'إجمالي الطلب' : 'Total'}</th>
+                    <th>{isAr ? 'طريقة الدفع' : 'Payment Method'}</th>
+                    <th>{isAr ? 'إيصال التحويل' : 'Transfer Proof'}</th>
+                    <th>{isAr ? 'حالة الطلب' : 'Order Status'}</th>
+                    <th className="text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredOrders.map((order) => {
+                    const statusConf = STATUS_CONFIG[order.status] || STATUS_CONFIG.new;
+                    const verifConf = order.paymentVerificationStatus
+                      ? VERIFICATION_CONFIG[order.paymentVerificationStatus]
+                      : null;
+
+                    return (
+                      <tr
+                        key={order.id}
+                        className="hover:bg-neutral-50 dark:hover:bg-neutral-900/60 transition-colors cursor-pointer"
+                        onClick={() => setSelectedOrder(order)}
+                      >
+                        <td className="font-mono font-bold text-sm text-neutral-900 dark:text-white" onClick={(e) => e.stopPropagation()}>
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedOrder(order)}
+                              className="hover:underline cursor-pointer"
+                              dir="ltr"
+                            >
+                              #{order.orderNumber}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(order.orderNumber, `row_code_${order.id}`)}
+                              className="p-1 rounded hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-400 hover:text-black dark:hover:text-white transition-colors cursor-pointer"
+                              title={isAr ? 'نسخ كود الطلب' : 'Copy order code'}
+                            >
+                              {copiedKey === `row_code_${order.id}` ? (
+                                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        </td>
 
                       <td>
                         <div className="font-bold text-sm text-neutral-900 dark:text-white">
@@ -909,52 +1111,63 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
                         )}
                       </td>
 
-                      <td onClick={(e) => e.stopPropagation()}>
-                        <select
-                          value={order.status}
-                          onChange={(e) => handleUpdateStatus(order.id, e.target.value as OrderStatus)}
-                          className={`text-xs font-bold px-2.5 py-1 rounded-xs cursor-pointer ${statusConf.classes}`}
-                        >
-                          {Object.entries(STATUS_CONFIG).map(([k, v]) => (
-                            <option key={k} value={k}>
-                              {isAr ? v.labelAr : v.labelEn}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-
-                      <td className="text-end" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1.5">
-                          <a
-                            href={getWhatsAppLink(order)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="p-1.5 rounded-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors"
-                            title={isAr ? 'مراسلة العميل على واتساب' : 'Chat on WhatsApp'}
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <select
+                            value={order.status}
+                            disabled={updatingStatusOrderId === order.id}
+                            onChange={(e) => handleUpdateStatus(order.id, e.target.value as OrderStatus)}
+                            className={`text-xs font-bold px-2.5 py-1 rounded-xs cursor-pointer disabled:opacity-60 ${statusConf.classes}`}
                           >
-                            <MessageCircle className="h-4 w-4" />
-                          </a>
+                            {Object.entries(STATUS_CONFIG).map(([k, v]) => (
+                              <option key={k} value={k}>
+                                {isAr ? v.labelAr : v.labelEn}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
 
-                          <button
-                            type="button"
-                            onClick={() => setSelectedOrder(order)}
-                            className="p-1.5 rounded-xs border border-neutral-200 dark:border-neutral-800 text-neutral-500 hover:text-black dark:hover:text-white hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"
-                            title={isAr ? 'معاينة التفاصيل' : 'View details'}
-                          >
-                            <Eye className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        <td className="text-end" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => printShippingWaybill(order, storeInfo)}
+                              className="p-1.5 rounded-xs border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-900 hover:text-white dark:hover:bg-white dark:hover:text-black transition-colors cursor-pointer"
+                              title={isAr ? 'طباعة بوليصة شحن' : 'Print Shipping Waybill'}
+                            >
+                              <Printer className="h-4 w-4" />
+                            </button>
+
+                            <a
+                              href={getWhatsAppLink(order)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="p-1.5 rounded-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors"
+                              title={isAr ? 'مراسلة العميل على واتساب' : 'Chat on WhatsApp'}
+                            >
+                              <MessageCircle className="h-4 w-4" />
+                            </a>
+
+                            <button
+                              type="button"
+                              onClick={() => setSelectedOrder(order)}
+                              className="p-1.5 rounded-xs border border-neutral-200 dark:border-neutral-800 text-neutral-500 hover:text-black dark:hover:text-white hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                              title={isAr ? 'معاينة التفاصيل' : 'View details'}
+                            >
+                              <Eye className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
+        </>
       )}
 
-      {/* COMPREHENSIVE ORDER DETAILS MODAL */}
+      {/* COMPREHENSIVE EXECUTIVE ORDER DETAILS MODAL */}
       {selectedOrder && (
         <Modal
           isOpen={!!selectedOrder}
@@ -962,51 +1175,208 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
           title={isAr ? `تفاصيل طلب #${selectedOrder.orderNumber}` : `Order #${selectedOrder.orderNumber}`}
           size="xl"
         >
-          <div className="space-y-6 text-xs text-neutral-900 dark:text-white">
-            {/* Top Bar with Status and WhatsApp */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
-              <div>
-                <span className="text-[11px] text-neutral-500 block">
-                  {isAr ? 'حالة الطلب الحالية:' : 'Current Status:'}
-                </span>
-                <span
-                  className={`inline-block mt-1 px-2.5 py-1 rounded-xs text-xs font-semibold ${
-                    STATUS_CONFIG[selectedOrder.status]?.classes || STATUS_CONFIG.new.classes
-                  }`}
-                >
-                  {isAr
-                    ? STATUS_CONFIG[selectedOrder.status]?.labelAr
-                    : STATUS_CONFIG[selectedOrder.status]?.labelEn}
-                </span>
-                <span className="text-[11px] text-neutral-400 ms-3 font-mono">
-                  {new Date(selectedOrder.createdAt).toLocaleString('ar-EG')}
-                </span>
+          <div className="space-y-5 text-xs text-neutral-900 dark:text-white">
+            {/* EXECUTIVE ACTION BAR: Copy Code + Print Waybill + WhatsApp + Call + Status */}
+            <div className="p-4 rounded-md bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 space-y-4">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-lg font-black tracking-wide text-neutral-950 dark:text-white" dir="ltr">
+                      #{selectedOrder.orderNumber}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(selectedOrder.orderNumber, 'modal_order_code')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xs border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 hover:border-black dark:hover:border-white text-[11px] font-extrabold transition-colors cursor-pointer"
+                    >
+                      {copiedKey === 'modal_order_code' ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          <span className="text-emerald-600">{isAr ? 'تم نسخ الكود' : 'Copied'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>{isAr ? 'نسخ كود الطلب' : 'Copy Code'}</span>
+                        </>
+                      )}
+                    </button>
+                    <span
+                      className={`px-2.5 py-1 rounded-xs text-[11px] font-extrabold ${
+                        STATUS_CONFIG[selectedOrder.status]?.classes || STATUS_CONFIG.new.classes
+                      }`}
+                    >
+                      {isAr
+                        ? STATUS_CONFIG[selectedOrder.status]?.labelAr
+                        : STATUS_CONFIG[selectedOrder.status]?.labelEn}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-neutral-500 flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5" />
+                    <span>
+                      {new Date(selectedOrder.createdAt).toLocaleString(isAr ? 'ar-EG' : 'en-US', {
+                        weekday: 'long',
+                        year: 'numeric',
+                        month: 'long',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  </p>
+                </div>
+
+                {/* Primary Action Buttons */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => printShippingWaybill(selectedOrder, storeInfo)}
+                    className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xs bg-neutral-950 hover:bg-neutral-800 text-white dark:bg-white dark:text-black dark:hover:bg-neutral-200 font-extrabold text-xs transition-colors shadow-xs cursor-pointer"
+                  >
+                    <Printer className="h-4 w-4" />
+                    <span>{isAr ? 'طباعة بوليصة شحن' : 'Print Waybill'}</span>
+                  </button>
+
+                  <a
+                    href={getWhatsAppLink(selectedOrder)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-colors"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    <span>{isAr ? 'واتساب' : 'WhatsApp'}</span>
+                  </a>
+
+                  {selectedOrder.phone && (
+                    <a
+                      href={`tel:${selectedOrder.phone}`}
+                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xs border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700 font-bold text-xs transition-colors"
+                    >
+                      <Phone className="h-3.5 w-3.5" />
+                      <span>{isAr ? 'اتصال' : 'Call'}</span>
+                    </a>
+                  )}
+                </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <a
-                  href={getWhatsAppLink(selectedOrder)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  <span>{isAr ? 'تواصل عبر واتساب' : 'WhatsApp'}</span>
-                </a>
+              {/* Interactive 1-Click Status Stepper + Full Dropdown */}
+              <div className="pt-3 border-t border-neutral-200 dark:border-neutral-800 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold text-neutral-600 dark:text-neutral-300">
+                    {isAr ? 'تحديث حالة الطلب (يظهر للعميل فوراً في صفحة التتبع):' : 'Update Order Status (live sync):'}
+                  </span>
+                  <select
+                    value={selectedOrder.status}
+                    disabled={updatingStatusOrderId === selectedOrder.id}
+                    onChange={(e) => handleUpdateStatus(selectedOrder.id, e.target.value as OrderStatus)}
+                    className="h-8 px-2.5 text-xs rounded-xs border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white font-bold cursor-pointer"
+                  >
+                    {Object.entries(STATUS_CONFIG).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {isAr ? v.labelAr : v.labelEn}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-                <select
-                  value={selectedOrder.status}
-                  onChange={(e) => handleUpdateStatus(selectedOrder.id, e.target.value as OrderStatus)}
-                  className="h-9 px-3 text-xs rounded-xs border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white font-medium"
-                >
-                  {Object.entries(STATUS_CONFIG).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {isAr ? v.labelAr : v.labelEn}
-                    </option>
-                  ))}
-                </select>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
+                  {PROGRESS_STATUSES.map((st, idx) => {
+                    const currentIdx = PROGRESS_STATUSES.indexOf(selectedOrder.status);
+                    const isCurrent = selectedOrder.status === st;
+                    const isPassed = currentIdx > idx;
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        disabled={updatingStatusOrderId === selectedOrder.id}
+                        onClick={() => handleUpdateStatus(selectedOrder.id, st)}
+                        className={`px-2 py-2 rounded-xs border text-[11px] font-extrabold transition-all cursor-pointer disabled:opacity-50 ${
+                          isCurrent
+                            ? 'bg-neutral-950 text-white border-neutral-950 dark:bg-white dark:text-black dark:border-white shadow-xs'
+                            : isPassed
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:border-emerald-500'
+                            : 'bg-white dark:bg-neutral-800/60 text-neutral-600 dark:text-neutral-400 border-neutral-200 dark:border-neutral-700 hover:border-neutral-900 dark:hover:border-white'
+                        }`}
+                      >
+                        {idx + 1}. {isAr ? STATUS_CONFIG[st].labelAr.split(' (')[0] : STATUS_CONFIG[st].labelEn}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
+
+            {/* FULL EXECUTIVE FINANCIAL SUMMARY (ALWAYS VISIBLE) */}
+            {(() => {
+              const isPaidFull =
+                selectedOrder.paymentStatus === 'paid' &&
+                selectedOrder.paymentMethod !== 'cash_on_delivery';
+              const codCollect = isPaidFull
+                ? 0
+                : selectedOrder.advanceShippingRequired
+                ? Math.max(
+                    0,
+                    selectedOrder.remainingAmountDue ??
+                      selectedOrder.total - (selectedOrder.advanceShippingAmount || selectedOrder.shippingAmount || 0)
+                  )
+                : selectedOrder.total;
+              const totalPieces = selectedOrder.items.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0);
+              return (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="p-3.5 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A]">
+                    <span className="text-[11px] text-neutral-500 block">إجمالي المنتجات ({totalPieces} قطعة)</span>
+                    <strong className="text-sm sm:text-base font-black block mt-1">
+                      {formatPrice(selectedOrder.subtotal, 'EGP', locale)}
+                    </strong>
+                    {selectedOrder.discountAmount > 0 && (
+                      <span className="text-[11px] text-emerald-600 font-bold">
+                        خصم: -{formatPrice(selectedOrder.discountAmount, 'EGP', locale)}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="p-3.5 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A]">
+                    <span className="text-[11px] text-neutral-500 block">مصاريف الشحن</span>
+                    <strong className="text-sm sm:text-base font-black block mt-1">
+                      {selectedOrder.shippingAmount === 0
+                        ? 'مجاني'
+                        : formatPrice(selectedOrder.shippingAmount, 'EGP', locale)}
+                    </strong>
+                    <span className="text-[11px] text-neutral-500">{selectedOrder.governorateName}</span>
+                  </div>
+
+                  <div className="p-3.5 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A]">
+                    <span className="text-[11px] text-neutral-500 block">الإجمالي الكلي للطلب</span>
+                    <strong className="text-sm sm:text-base font-black block mt-1">
+                      {formatPrice(selectedOrder.total, 'EGP', locale)}
+                    </strong>
+                    <span className="text-[11px] text-neutral-500">
+                      {selectedOrder.paymentMethod === 'cash_on_delivery'
+                        ? 'الدفع عند الاستلام'
+                        : selectedOrder.paymentMethod === 'instapay'
+                        ? 'إنستاباي'
+                        : selectedOrder.paymentMethod === 'wallets'
+                        ? 'محفظة إلكترونية'
+                        : selectedOrder.paymentMethod}
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 rounded-sm border-2 border-neutral-900 dark:border-white bg-neutral-950 text-white dark:bg-white dark:text-black">
+                    <span className="text-[11px] opacity-75 block font-bold">المطلوب تحصيله من العميل</span>
+                    <strong className="text-base sm:text-lg font-black font-mono block mt-1">
+                      {formatPrice(codCollect, 'EGP', locale)}
+                    </strong>
+                    <span className="text-[10px] opacity-80 block">
+                      {codCollect === 0
+                        ? 'مدفوع بالكامل مسبقاً'
+                        : selectedOrder.advanceShippingRequired
+                        ? 'بعد خصم مقدم الشحن'
+                        : 'تحصيل كاش للمندوب'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* PAYMENT VERIFICATION DEDICATED PANEL */}
             {selectedOrder.paymentReceipt?.url ? (
@@ -1165,9 +1535,39 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
 
               {/* Delivery Address Box */}
               <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] space-y-1.5">
-                <h4 className="font-bold text-sm pb-1.5 border-b border-neutral-100 dark:border-neutral-800 flex items-center gap-1.5">
-                  <MapPin className="h-3.5 w-3.5" />
-                  <span>عنوان التوصيل</span>
+                <h4 className="font-bold text-sm pb-1.5 border-b border-neutral-100 dark:border-neutral-800 flex items-center justify-between gap-1.5">
+                  <span className="flex items-center gap-1.5">
+                    <MapPin className="h-3.5 w-3.5" />
+                    <span>عنوان التوصيل</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const fullAddr = [
+                        `العميل: ${selectedOrder.recipientName || selectedOrder.customerName}`,
+                        `الموبايل: ${selectedOrder.phone}`,
+                        `${selectedOrder.governorateName} - ${selectedOrder.cityName}${selectedOrder.districtName ? ` - ${selectedOrder.districtName}` : ''}`,
+                        `${selectedOrder.street}${selectedOrder.buildingNumber ? ` - عمارة ${selectedOrder.buildingNumber}` : ''}${selectedOrder.floor ? ` - دور ${selectedOrder.floor}` : ''}${selectedOrder.apartmentNumber ? ` - شقة ${selectedOrder.apartmentNumber}` : ''}`,
+                        selectedOrder.landmark ? `علامة مميزة: ${selectedOrder.landmark}` : '',
+                      ]
+                        .filter(Boolean)
+                        .join('\n');
+                      copyToClipboard(fullAddr, 'full_address');
+                    }}
+                    className="px-2 py-0.5 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedKey === 'full_address' ? (
+                      <>
+                        <Check className="h-3 w-3 text-emerald-600" />
+                        <span className="text-emerald-600">تم نسخ العنوان</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        <span>نسخ للمندوب</span>
+                      </>
+                    )}
+                  </button>
                 </h4>
                 <p><span className="text-neutral-500">المحافظة:</span> <strong>{selectedOrder.governorateName}</strong> - {selectedOrder.cityName}</p>
                 {selectedOrder.districtName && <p><span className="text-neutral-500">المنطقة / الحي:</span> {selectedOrder.districtName}</p>}

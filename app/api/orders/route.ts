@@ -247,6 +247,8 @@ export async function PATCH(request: NextRequest) {
     });
 
     const adminDb = await tryGetAdminDb();
+    let trackingSynced = false;
+
     if (adminDb) {
       await adminDb.collection(COLLECTIONS.ORDERS).doc(orderId).update(cleanUpdates);
 
@@ -259,6 +261,25 @@ export async function PATCH(request: NextRequest) {
             .collection(COLLECTIONS.ORDER_TRACKING)
             .doc(trackingDoc.orderNumber)
             .set(trackingDoc, { merge: true });
+          trackingSynced = true;
+        } else if (orderNumber) {
+          const code = normalizeOrderCode(orderNumber);
+          await adminDb
+            .collection(COLLECTIONS.ORDER_TRACKING)
+            .doc(code)
+            .set(
+              stripUndefinedDeep({
+                orderNumber: code,
+                ...(updates.status ? { status: updates.status } : {}),
+                ...(updates.paymentStatus ? { paymentStatus: updates.paymentStatus } : {}),
+                ...(updates.paymentVerificationStatus !== undefined
+                  ? { paymentVerificationStatus: updates.paymentVerificationStatus }
+                  : {}),
+                updatedAt: nowIso,
+              }),
+              { merge: true }
+            );
+          trackingSynced = true;
         }
       } catch (syncErr) {
         console.warn('order_tracking sync on PATCH warning:', syncErr);
@@ -277,11 +298,12 @@ export async function PATCH(request: NextRequest) {
             updatedAt: nowIso,
           });
           await updateDoc(doc(db, COLLECTIONS.ORDER_TRACKING, code), trackingPatch);
+          trackingSynced = true;
         } catch {}
       }
     }
 
-    return NextResponse.json({ success: true, orderId });
+    return NextResponse.json({ success: true, orderId, trackingSynced });
   } catch (error: any) {
     console.error('Admin PATCH /api/orders error:', error);
     return NextResponse.json(

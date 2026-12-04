@@ -3,7 +3,11 @@
 // ============================================================
 
 export function normalizePhoneDigits(raw: string): string {
-  const digits = (raw || '').replace(/\D/g, '');
+  // Convert Arabic-Indic / Persian digits to Western ASCII digits first
+  const ascii = (raw || '')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+  const digits = ascii.replace(/\D/g, '');
   if (!digits) return '';
   if (digits.startsWith('0020') && digits.length >= 14) return digits.slice(3);
   if (digits.startsWith('20') && digits.length >= 12) return '0' + digits.slice(2);

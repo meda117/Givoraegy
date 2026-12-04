@@ -17,7 +17,7 @@ import {
   AlertCircle,
   ArrowRight,
 } from 'lucide-react';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { OrderStatusTracker, type TrackedOrderSummary } from './order-status-tracker';
@@ -114,6 +114,43 @@ function TrackOrderInner({ locale }: { locale: Locale }) {
       performSearch(initialQuery, false);
     }
   }, [initialQuery]);
+
+  // Real-time live status listener on all currently displayed tracked orders!
+  const trackedOrderCodesKey = orders.map((o) => o.orderNumber).join(',');
+  useEffect(() => {
+    if (!trackedOrderCodesKey) return;
+    const codes = trackedOrderCodesKey.split(',').filter(Boolean);
+    const unsubs = codes.map((code) => {
+      const normalized = code.trim().replace(/^#+/, '').toUpperCase();
+      return onSnapshot(
+        doc(db, COLLECTIONS.ORDER_TRACKING, normalized),
+        (snap) => {
+          if (!snap.exists()) return;
+          const live = snap.data() as any;
+          setOrders((prev) =>
+            prev.map((o) =>
+              o.orderNumber.toUpperCase() === normalized
+                ? {
+                    ...o,
+                    status: live.status || o.status,
+                    paymentStatus: live.paymentStatus || o.paymentStatus,
+                    paymentVerificationStatus:
+                      live.paymentVerificationStatus !== undefined
+                        ? live.paymentVerificationStatus
+                        : o.paymentVerificationStatus,
+                    updatedAt: live.updatedAt || o.updatedAt,
+                  }
+                : o
+            )
+          );
+        },
+        () => {}
+      );
+    });
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [trackedOrderCodesKey]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
