@@ -198,6 +198,7 @@ export interface ProductVariationItem {
   price?: number | null;
   imageUrl?: string;
   fileId?: string;
+  details?: string;
 }
 
 export type SocialVideoPlatform = 'facebook' | 'instagram' | 'tiktok';

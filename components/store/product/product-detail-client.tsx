@@ -178,14 +178,64 @@ function ProductDetailView({
     return mainCats.find((c) => c.slug === slugTarget || c.id === slugTarget);
   }, [mainCats, product.mainCategory, product.type]);
 
-  // IMPORTANT: Start empty so the customer MUST explicitly choose before adding to cart!
-  const [selectedColor, setSelectedColor] = useState('');
-  const [selectedSize, setSelectedSize] = useState('');
-  const [selectedMaterial, setSelectedMaterial] = useState('');
-  const [selectedShape, setSelectedShape] = useState('');
-  const [selectedOption, setSelectedOption] = useState('');
+  // Auto-select any variant group that has ONLY 1 option; require explicit selection ONLY when > 1 option
+  const [selectedColor, setSelectedColor] = useState(() =>
+    product.hasColors && Array.isArray(product.colors) && product.colors.length === 1
+      ? product.colors[0].name
+      : ''
+  );
+  const [selectedSize, setSelectedSize] = useState(() =>
+    product.hasSizes && Array.isArray(product.sizes) && product.sizes.length === 1
+      ? product.sizes[0].name
+      : ''
+  );
+  const [selectedMaterial, setSelectedMaterial] = useState(() =>
+    product.hasMaterials && Array.isArray(product.materials) && product.materials.length === 1
+      ? product.materials[0].name
+      : ''
+  );
+  const [selectedShape, setSelectedShape] = useState(() =>
+    product.hasShapes && Array.isArray(product.shapes) && product.shapes.length === 1
+      ? product.shapes[0].name
+      : ''
+  );
+  const [selectedOption, setSelectedOption] = useState(() =>
+    product.hasCustomOptions && Array.isArray(product.customOptions) && product.customOptions.length === 1
+      ? product.customOptions[0].name
+      : ''
+  );
   const [customSelectedImage, setCustomSelectedImage] = useState<string | null>(null);
   const [missingKeys, setMissingKeys] = useState<string[]>([]);
+
+  useEffect(() => {
+    setSelectedColor(
+      product.hasColors && Array.isArray(product.colors) && product.colors.length === 1
+        ? product.colors[0].name
+        : ''
+    );
+    setSelectedSize(
+      product.hasSizes && Array.isArray(product.sizes) && product.sizes.length === 1
+        ? product.sizes[0].name
+        : ''
+    );
+    setSelectedMaterial(
+      product.hasMaterials && Array.isArray(product.materials) && product.materials.length === 1
+        ? product.materials[0].name
+        : ''
+    );
+    setSelectedShape(
+      product.hasShapes && Array.isArray(product.shapes) && product.shapes.length === 1
+        ? product.shapes[0].name
+        : ''
+    );
+    setSelectedOption(
+      product.hasCustomOptions && Array.isArray(product.customOptions) && product.customOptions.length === 1
+        ? product.customOptions[0].name
+        : ''
+    );
+    setMissingKeys([]);
+    setCustomSelectedImage(null);
+  }, [product.id]);
 
   const name = t(product.name, locale);
   const description = t(product.description, locale);
@@ -359,9 +409,9 @@ function ProductDetailView({
     } catch (_) {}
   }, [product.id, imagesList, basePriceToUse, product.basePrice, product.name]);
 
-  // Validate required variant selections and add item to cart
+  // Validate required variant selections (ONLY required when a group has MORE than 1 option)
   const validateAndAdd = (): boolean => {
-    const missing = variantSections.filter((s) => !s.selectedValue);
+    const missing = variantSections.filter((s) => s.items.length > 1 && !s.selectedValue);
     if (missing.length > 0) {
       setMissingKeys(missing.map((m) => m.key));
       const el = document.getElementById(`variant-group-${missing[0].key}`);
@@ -371,20 +421,30 @@ function ProductDetailView({
 
     const selectedAttributes: Record<string, string> = {};
     for (const sec of variantSections) {
-      if (sec.selectedValue) {
-        selectedAttributes[sec.attributeKey] = sec.selectedValue;
+      const resolvedValue = sec.selectedValue || (sec.items.length === 1 ? sec.items[0].name : '');
+      if (resolvedValue) {
+        selectedAttributes[sec.attributeKey] = resolvedValue;
       }
     }
+
+    const resolvedColor =
+      selectedColor || (product.hasColors && product.colors?.length === 1 ? product.colors[0].name : '');
+    const resolvedSize =
+      selectedSize || (product.hasSizes && product.sizes?.length === 1 ? product.sizes[0].name : '');
+    const resolvedShape =
+      selectedShape || (product.hasShapes && product.shapes?.length === 1 ? product.shapes[0].name : '');
+    const resolvedMaterial =
+      selectedMaterial || (product.hasMaterials && product.materials?.length === 1 ? product.materials[0].name : '');
 
     const snapshot: OrderCustomizationSnapshot = {
       productType: product.type,
       isPrintable,
       maxPhotos: isPrintable ? maxPhotosAllowed : undefined,
       isEngravable,
-      selectedColor: selectedColor || undefined,
-      selectedSize: selectedSize || undefined,
-      selectedShape: selectedShape || undefined,
-      selectedMaterial: selectedMaterial || undefined,
+      selectedColor: resolvedColor || undefined,
+      selectedSize: resolvedSize || undefined,
+      selectedShape: resolvedShape || undefined,
+      selectedMaterial: resolvedMaterial || undefined,
       selectedAttributes: Object.keys(selectedAttributes).length > 0 ? selectedAttributes : undefined,
     };
 
@@ -766,7 +826,7 @@ function ProductDetailView({
                           <Check className="h-3 w-3" />
                           <span>{sec.selectedValue}</span>
                         </span>
-                      ) : (
+                      ) : sec.items.length > 1 ? (
                         <span
                           className={cn(
                             'text-[11px] font-bold px-2.5 py-0.5 rounded-full',
@@ -777,7 +837,7 @@ function ProductDetailView({
                         >
                           {isAr ? 'مطلوب اختيار *' : 'Required *'}
                         </span>
-                      )}
+                      ) : null}
                     </div>
 
                     {/* Options Rendering: Visual Image Cards if images exist, or Sleek Pills if text-only */}
@@ -863,6 +923,53 @@ function ProductDetailView({
                         })}
                       </div>
                     )}
+
+                    {/* Material / Option Details Displayed Underneath */}
+                    {(() => {
+                      const activeItem =
+                        sec.items.find((i) => i.name === sec.selectedValue) ||
+                        (sec.items.length === 1 ? sec.items[0] : undefined);
+
+                      if (activeItem?.details?.trim()) {
+                        return (
+                          <div className="pt-2.5 mt-1 border-t border-neutral-200/80 dark:border-neutral-800 flex items-start gap-2">
+                            <Info className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0 mt-0.5" />
+                            <p className="text-xs text-neutral-700 dark:text-neutral-300 leading-relaxed">
+                              <span className="font-extrabold text-neutral-950 dark:text-white">
+                                {sec.key === 'material'
+                                  ? isAr
+                                    ? `تفاصيل الخامة (${activeItem.name}): `
+                                    : `Material Details (${activeItem.name}): `
+                                  : `${activeItem.name}: `}
+                              </span>
+                              {activeItem.details.trim()}
+                            </p>
+                          </div>
+                        );
+                      }
+
+                      // If multiple materials exist and none is chosen yet, display details of those that have details to help customer choose
+                      const itemsWithDetails = sec.items.filter((i) => i.details?.trim());
+                      if (!sec.selectedValue && itemsWithDetails.length > 0) {
+                        return (
+                          <div className="pt-2.5 mt-1 border-t border-neutral-200/80 dark:border-neutral-800 space-y-1.5">
+                            {itemsWithDetails.map((item, idx) => (
+                              <div key={item.id || idx} className="flex items-start gap-2">
+                                <Info className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0 mt-0.5" />
+                                <p className="text-xs text-neutral-700 dark:text-neutral-300 leading-relaxed">
+                                  <span className="font-extrabold text-neutral-950 dark:text-white">
+                                    {item.name}:{' '}
+                                  </span>
+                                  {item.details!.trim()}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      }
+
+                      return null;
+                    })()}
                   </div>
                 );
               })}

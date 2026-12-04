@@ -100,9 +100,12 @@ function VariantGroupEditor({
   items,
   onAdd,
   onRemove,
+  onUpdateDetails,
   basePriceDisplay,
   customTitle,
   onCustomTitleChange,
+  showDetails = false,
+  detailsPlaceholder,
 }: {
   title: string;
   placeholder: string;
@@ -110,12 +113,16 @@ function VariantGroupEditor({
   items: ProductVariationItem[];
   onAdd: (item: ProductVariationItem) => void;
   onRemove: (id: string) => void;
+  onUpdateDetails?: (id: string, details: string) => void;
   basePriceDisplay: number;
   customTitle?: string;
   onCustomTitleChange?: (val: string) => void;
+  showDetails?: boolean;
+  detailsPlaceholder?: string;
 }) {
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
+  const [details, setDetails] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [uploading, setUploading] = useState(false);
 
@@ -139,10 +146,12 @@ function VariantGroupEditor({
       id: `var_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: name.trim(),
       price: !isNaN(priceNum) && priceNum > 0 ? priceNum : null,
-      imageUrl: imageUrl || undefined,
+      ...(imageUrl ? { imageUrl } : {}),
+      ...(showDetails && details.trim() ? { details: details.trim() } : {}),
     });
     setName('');
     setPrice('');
+    setDetails('');
     setImageUrl('');
   };
 
@@ -269,41 +278,78 @@ function VariantGroupEditor({
         </div>
       </div>
 
+      {/* Optional details input (e.g. Material Details) */}
+      {showDetails && (
+        <div>
+          <label className="text-xs font-bold text-[var(--text-secondary)] block mb-1">
+            تفاصيل الخامة (اختياري — تظهر للعميل تحت الخامات في صفحة المنتج)
+          </label>
+          <input
+            type="text"
+            value={details}
+            onChange={(e) => setDetails(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAdd();
+              }
+            }}
+            placeholder={detailsPlaceholder || 'مثال: ستانلس أصلي مقاوم للصدأ لا يتغير لونه مع المياه...'}
+            className="w-full h-10 px-3 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-sm text-[var(--text-main)] focus:outline-none focus:border-[var(--text-main)]"
+          />
+        </div>
+      )}
+
       {/* Added items list */}
       {items.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 pt-2">
-          {items.map((item, idx) => (
-            <div
-              key={item.id || idx}
-              className="flex items-center gap-2.5 p-2.5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)]"
-            >
-              {item.imageUrl ? (
-                <div className="relative w-10 h-10 rounded-xs overflow-hidden flex-shrink-0 border border-[var(--border-color)]">
-                  <Image src={item.imageUrl} alt={item.name} fill className="object-cover" />
-                </div>
-              ) : (
-                <div className="w-10 h-10 rounded-xs bg-[var(--bg-secondary)] flex items-center justify-center flex-shrink-0 text-[var(--text-secondary)]">
-                  <Icon className="h-4 w-4" />
-                </div>
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-extrabold text-[var(--text-main)] truncate">{item.name}</p>
-                <p className="text-[11px] text-[var(--text-secondary)]">
-                  {item.price && item.price > 0
-                    ? `${item.price.toLocaleString('ar-EG')} ج.م`
-                    : 'نفس سعر المنتج'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onRemove(item.id || String(idx))}
-                className="p-1 text-[var(--text-secondary)] hover:text-red-500 transition-colors cursor-pointer"
-                aria-label="حذف"
+        <div className={cn('grid gap-2.5 pt-2', showDetails ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3')}>
+          {items.map((item, idx) => {
+            const itemKey = item.id || String(idx);
+            return (
+              <div
+                key={itemKey}
+                className="p-2.5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-2"
               >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          ))}
+                <div className="flex items-center gap-2.5">
+                  {item.imageUrl ? (
+                    <div className="relative w-10 h-10 rounded-xs overflow-hidden flex-shrink-0 border border-[var(--border-color)]">
+                      <Image src={item.imageUrl} alt={item.name} fill className="object-cover" />
+                    </div>
+                  ) : (
+                    <div className="w-10 h-10 rounded-xs bg-[var(--bg-secondary)] flex items-center justify-center flex-shrink-0 text-[var(--text-secondary)]">
+                      <Icon className="h-4 w-4" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-extrabold text-[var(--text-main)] truncate">{item.name}</p>
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      {item.price && item.price > 0
+                        ? `${item.price.toLocaleString('ar-EG')} ج.م`
+                        : 'نفس سعر المنتج'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onRemove(itemKey)}
+                    className="p-1 text-[var(--text-secondary)] hover:text-red-500 transition-colors cursor-pointer"
+                    aria-label="حذف"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {showDetails && onUpdateDetails && (
+                  <input
+                    type="text"
+                    value={item.details || ''}
+                    onChange={(e) => onUpdateDetails(itemKey, e.target.value)}
+                    placeholder="تفاصيل الخامة (اختياري)..."
+                    className="w-full h-8 px-2.5 rounded-xs border border-[var(--border-color)] bg-[var(--bg-secondary)]/50 text-xs text-[var(--text-main)] focus:outline-none focus:border-[var(--text-main)]"
+                  />
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
@@ -1882,7 +1928,7 @@ function ProductFormInner() {
                 هل للمنتج ألوان أو مقاسات أو خامات أو أشكال؟
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-1">
-                فعّل الفئات اللي موجودة في المنتج ده فقط — العميل هيشوفهم بوضوح ولازم يختار إجباري قبل ما يضيف للسلة.
+                فعّل الفئات اللي موجودة في المنتج ده فقط — لو ضفت خيار واحد بيتحدد تلقائياً ومش بيطلب من العميل يختار، ولو أكتر من خيار لازم يختار قبل الإضافة للسلة.
               </p>
             </div>
 
@@ -1960,6 +2006,15 @@ function ProductFormInner() {
                   items={materials}
                   onAdd={(item) => setMaterials((prev) => [...prev, item])}
                   onRemove={(id) => setMaterials((prev) => prev.filter((x, i) => (x.id || String(i)) !== id))}
+                  onUpdateDetails={(id, newDetails) =>
+                    setMaterials((prev) =>
+                      prev.map((x, i) =>
+                        (x.id || String(i)) === id ? { ...x, details: newDetails } : x
+                      )
+                    )
+                  }
+                  showDetails
+                  detailsPlaceholder="مثال: جولد بليتد لا يتغير لونه / ضد الصدأ والمياه..."
                   basePriceDisplay={finalSalePrice}
                 />
               )}
