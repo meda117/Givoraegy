@@ -87,18 +87,33 @@ export default function AdminHomepageManagement() {
 
   const getWriteDb = () => (adminAuth.currentUser ? adminClientDb : db);
 
+  const stripUndefinedDeep = <T,>(value: T): T => {
+    if (Array.isArray(value)) {
+      return value.filter((v) => v !== undefined).map((v) => stripUndefinedDeep(v)) as unknown as T;
+    }
+    if (value && typeof value === 'object') {
+      const out: Record<string, any> = {};
+      for (const [k, v] of Object.entries(value as Record<string, any>)) {
+        if (v !== undefined) out[k] = stripUndefinedDeep(v);
+      }
+      return out as T;
+    }
+    return value;
+  };
+
   const handleSaveHeroSlides = async (slidesList: HeroSlide[]) => {
     setIsSaving(true);
     try {
+      const cleanSlides = stripUndefinedDeep(slidesList);
       await setDoc(
         doc(getWriteDb(), 'website_settings', 'hero_carousel'),
         {
-          slides: slidesList,
+          slides: cleanSlides,
           updatedAt: new Date().toISOString(),
         },
         { merge: true }
       );
-      setSlides(slidesList);
+      setSlides(cleanSlides);
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 2500);
     } catch (err) {
@@ -114,10 +129,10 @@ export default function AdminHomepageManagement() {
     try {
       await setDoc(
         doc(getWriteDb(), 'website_settings', 'announcement_bar'),
-        {
+        stripUndefinedDeep({
           ...announcement,
           updatedAt: new Date().toISOString(),
-        },
+        }),
         { merge: true }
       );
       setSavedSuccess(true);

@@ -62,8 +62,24 @@ export async function getMainCategories(forceRefresh = false): Promise<MainCateg
   return DEFAULT_MAIN_CATEGORIES;
 }
 
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((v) => stripUndefinedDeep(v)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value as Record<string, any>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 export async function saveMainCategories(items: MainCategoryConfig[]): Promise<void> {
-  const sorted = [...items].sort((a, b) => (a.order || 0) - (b.order || 0));
+  const sorted = stripUndefinedDeep([...items].sort((a, b) => (a.order || 0) - (b.order || 0)));
   const writeDb = adminAuth.currentUser ? adminClientDb : db;
   await setDoc(
     doc(writeDb, COLLECTIONS.WEBSITE_SETTINGS, 'main_categories'),

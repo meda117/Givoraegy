@@ -73,6 +73,25 @@ interface UploadedMedia {
 
 type StepKey = 'basics' | 'images' | 'details' | 'seo';
 
+// Recursively remove any undefined keys/values so Firestore setDoc never rejects the payload
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((v) => v !== undefined)
+      .map((v) => stripUndefinedDeep(v)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value as Record<string, any>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 // Clean reusable editor for any variant category (Colors / Sizes / Materials / Shapes / Custom)
 function VariantGroupEditor({
   title,
@@ -847,7 +866,8 @@ function ProductFormInner() {
       }
 
       const writeDb = adminAuth.currentUser ? adminClientDb : db;
-      await setDoc(doc(writeDb, COLLECTIONS.PRODUCTS, docId), productPayload, { merge: true });
+      const cleanPayload = stripUndefinedDeep(productPayload);
+      await setDoc(doc(writeDb, COLLECTIONS.PRODUCTS, docId), cleanPayload, { merge: true });
       invalidateCache('admin_products_list');
       fetch('/api/admin/products/revalidate', {
         method: 'POST',
@@ -873,22 +893,19 @@ function ProductFormInner() {
               .toLowerCase()
               .replace(/[^a-z0-9]+/g, '-')
               .replace(/(^-|-$)/g, '') || slugEn;
-          await setDoc(
-            doc(writeDb, COLLECTIONS.PRODUCTS, docId),
-            {
-              name: { ar: nameAr.trim(), en: nameEn || initialNameEn },
-              slug: { ar: slugAr, en: translatedSlugEn },
-              shortDescription: { ar: shortDescAr.trim(), en: shortDescEn || initialShortDescEn },
-              description: { ar: (fullDescAr || shortDescAr).trim(), en: fullDescEn || initialFullDescEn },
-              seo: {
-                title: { ar: effectiveSeoTitleAr, en: seoTitleEn || initialSeoTitleEn },
-                description: { ar: effectiveSeoDescAr, en: seoDescEn || initialSeoDescEn },
-                keywords: parsedKeywords,
-                ogImage: coverUrl || undefined,
-              },
+          const cleanTranslationPatch = stripUndefinedDeep({
+            name: { ar: nameAr.trim(), en: nameEn || initialNameEn },
+            slug: { ar: slugAr, en: translatedSlugEn },
+            shortDescription: { ar: shortDescAr.trim(), en: shortDescEn || initialShortDescEn },
+            description: { ar: (fullDescAr || shortDescAr).trim(), en: fullDescEn || initialFullDescEn },
+            seo: {
+              title: { ar: effectiveSeoTitleAr, en: seoTitleEn || initialSeoTitleEn },
+              description: { ar: effectiveSeoDescAr, en: seoDescEn || initialSeoDescEn },
+              keywords: parsedKeywords,
+              ...(coverUrl ? { ogImage: coverUrl } : {}),
             },
-            { merge: true }
-          );
+          });
+          await setDoc(doc(writeDb, COLLECTIONS.PRODUCTS, docId), cleanTranslationPatch, { merge: true });
         } catch {
           // Non-critical background enhancement
         }
@@ -2152,7 +2169,7 @@ function ProductFormInner() {
                 </div>
                 <div className="p-3.5 rounded-sm bg-white dark:bg-[#161616] border border-[var(--border-color)] space-y-1">
                   <p className="text-[11px] text-emerald-700 dark:text-emerald-400 truncate" dir="ltr">
-                    givora.com › ar › products › {nameAr.trim().replace(/\s+/g, '-') || 'product'}
+                    www.givoraegy.com › ar › products › {nameAr.trim().replace(/\s+/g, '-') || 'product'}
                   </p>
                   <p className="text-sm font-bold text-blue-700 dark:text-blue-400 line-clamp-1">
                     {previewSeoTitle}
@@ -2185,7 +2202,7 @@ function ProductFormInner() {
                     )}
                   </div>
                   <div className="p-3 min-w-0 flex-1 flex flex-col justify-center">
-                    <span className="text-[10px] font-bold uppercase text-neutral-400">GIVORA.COM</span>
+                    <span className="text-[10px] font-bold uppercase text-neutral-400">WWW.GIVORAEGY.COM</span>
                     <p className="text-xs sm:text-sm font-extrabold text-[var(--text-main)] line-clamp-1 mt-0.5">
                       {previewSeoTitle}
                     </p>

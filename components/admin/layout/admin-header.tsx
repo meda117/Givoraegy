@@ -16,32 +16,29 @@ export function AdminHeader({ locale }: { locale: Locale }) {
   const switchPath = pathname.replace(`/${locale}/`, `/${otherLocale}/`);
 
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [adminUser, setAdminUser] = useState<{ email: string; role: AdminRole } | null>(() => {
-    if (typeof window === 'undefined') return null;
-    try {
-      const cached = sessionStorage.getItem('givora_admin_user');
-      return cached ? JSON.parse(cached) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [adminUser, setAdminUser] = useState<{ email: string; role: AdminRole } | null>(null);
 
   useEffect(() => {
-    // Only fetch if not already cached in session
-    if (!adminUser) {
-      fetch('/api/admin/auth/me')
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (data?.authenticated && data.user) {
-            setAdminUser(data.user);
-            try {
-              sessionStorage.setItem('givora_admin_user', JSON.stringify(data.user));
-            } catch {}
-          }
-        })
-        .catch(() => {});
-    }
-  }, [adminUser]);
+    try {
+      const cached = sessionStorage.getItem('givora_admin_user');
+      if (cached) {
+        setAdminUser(JSON.parse(cached));
+        return;
+      }
+    } catch {}
+
+    fetch('/api/admin/auth/me')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.authenticated && data.user) {
+          setAdminUser(data.user);
+          try {
+            sessionStorage.setItem('givora_admin_user', JSON.stringify(data.user));
+          } catch {}
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSignOut = async () => {
     try {
