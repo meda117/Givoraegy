@@ -32,7 +32,7 @@ When translating from Egyptian Arabic to English:
 - Return ONLY the translated string without quotes, explanations, or metadata.`;
 
 // ----------------------------------------------------------------
-// PROVIDER: Gemini API
+// PROVIDER: Gemini API (Interactions API + Gemini 4 Hydrogen)
 // ----------------------------------------------------------------
 async function translateWithGemini(
   text: string,
@@ -47,34 +47,51 @@ async function translateWithGemini(
     : 'Translate into elegant international luxury English.';
 
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`,
+    'https://generativelanguage.googleapis.com/v1beta/interactions',
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+        'Api-Revision': '2026-05-20',
+      },
       body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: EGYPTIAN_ARABIC_PROMPT }]
+        model: 'gemini-4-hydrogen',
+        system_instruction: EGYPTIAN_ARABIC_PROMPT,
+        input: `${instruction}\n\n"${text}"`,
+        store: false,
+        generation_config: {
+          thinking_level: 'low',
         },
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: `${instruction}\n\n"${text}"` }]
-          }
-        ],
-        generationConfig: {
-          temperature: 0.3,
-        }
       }),
     }
   );
 
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
-    throw new Error(err?.error?.message || 'Gemini translation error');
+    throw new Error(err?.error?.message || `Gemini translation error (HTTP ${response.status})`);
   }
 
   const data = await response.json();
-  const translatedText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+
+  // Extract trailing model_output text blocks from Interactions steps
+  let translatedText = typeof data?.output_text === 'string' ? data.output_text.trim() : '';
+  if (!translatedText && Array.isArray(data?.steps)) {
+    const outputTexts: string[] = [];
+    for (const step of data.steps) {
+      if (step?.type === 'model_output' && Array.isArray(step.content)) {
+        for (const block of step.content) {
+          if (block?.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
+            outputTexts.push(block.text.trim());
+          }
+        }
+      }
+    }
+    translatedText = outputTexts.join('\n').trim();
+  }
+
+  // Strip surrounding quotes if the model returned quoted text
+  translatedText = translatedText.replace(/^["«»"]+|["«»"]+$/g, '').trim();
 
   if (!translatedText) throw new Error('Empty response from Gemini Translate');
 
