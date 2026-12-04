@@ -14,7 +14,6 @@ import {
   Calendar,
   Clock,
   MapPin,
-  Sparkles,
   CheckCircle,
   Copy,
   Check,

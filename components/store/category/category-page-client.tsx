@@ -7,13 +7,14 @@ import {
   SlidersHorizontal,
   ArrowUpDown,
   RotateCcw,
-  Sparkles,
+  Printer,
   ChevronDown,
   Layers,
   Tag,
   Check,
   ChevronRight,
   Package,
+  Flame,
 } from 'lucide-react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
@@ -450,18 +451,19 @@ function CategoryPageInner({
           </div>
         )}
 
-        {/* Filter and Sort Toolbar */}
-        <div className="bg-neutral-50 dark:bg-[#161616] border border-neutral-200 dark:border-neutral-800 rounded-sm p-4 mb-6 transition-colors">
-          <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
-            {/* Quick Feature Toggles */}
-            <div className="flex flex-wrap items-center gap-2">
+        {/* Filter and Sort Toolbar — Sleek Mobile-First Layout */}
+        <div className="bg-neutral-50/90 dark:bg-[#161616] border border-neutral-200 dark:border-neutral-800 rounded-md p-3 sm:p-4 mb-6 transition-colors space-y-3">
+          {/* Top Row on Mobile / Left Side on Desktop: Single-Row Scrollable Filter Chips + Selectors */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            {/* Quick Feature Filter Chips — Smooth Single Horizontal Row (no messy mobile wrapping) */}
+            <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide -mx-1 px-1 pb-0.5">
               <button
                 type="button"
                 onClick={() => setFilterDiscount(!filterDiscount)}
                 className={cn(
-                  'px-3 py-1.5 text-xs font-bold rounded-xs border transition-all cursor-pointer flex items-center gap-1.5 active:scale-[0.98]',
+                  'h-9 px-3.5 text-xs font-bold rounded-full border transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98]',
                   filterDiscount
-                    ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white'
+                    ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white shadow-xs'
                     : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:border-black dark:hover:border-white'
                 )}
               >
@@ -470,43 +472,60 @@ function CategoryPageInner({
                 {filterDiscount && <Check className="h-3 w-3" />}
               </button>
 
+              <button
+                type="button"
+                onClick={() => setFilterBestSeller(!filterBestSeller)}
+                className={cn(
+                  'h-9 px-3.5 text-xs font-bold rounded-full border transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98]',
+                  filterBestSeller
+                    ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white shadow-xs'
+                    : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:border-black dark:hover:border-white'
+                )}
+              >
+                <Flame className="h-3.5 w-3.5" />
+                <span>{isAr ? 'الأكثر طلباً' : 'Best Sellers'}</span>
+                {filterBestSeller && <Check className="h-3 w-3" />}
+              </button>
+
               {!isGiftBoxes && (
                 <button
                   type="button"
                   onClick={() => setFilterCustomizable(!filterCustomizable)}
                   className={cn(
-                    'px-3 py-1.5 text-xs font-bold rounded-xs border transition-all cursor-pointer flex items-center gap-1.5 active:scale-[0.98]',
+                    'h-9 px-3.5 text-xs font-bold rounded-full border transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98]',
                     filterCustomizable
-                      ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white'
+                      ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white shadow-xs'
                       : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:border-black dark:hover:border-white'
                   )}
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>{isAr ? 'منتجات قابلة للطباعة أو الحفر' : 'Printable or Engravable'}</span>
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'قابل للطباعة أو الحفر' : 'Printable / Engravable'}</span>
                   {filterCustomizable && <Check className="h-3 w-3" />}
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => setFilterBestSeller(!filterBestSeller)}
-                className={cn(
-                  'px-3 py-1.5 text-xs font-bold rounded-xs border transition-all cursor-pointer flex items-center gap-1.5 active:scale-[0.98]',
-                  filterBestSeller
-                    ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white'
-                    : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:border-black dark:hover:border-white'
-                )}
-              >
-                <span>{isAr ? 'الأكثر طلباً' : 'Best Sellers'}</span>
-                {filterBestSeller && <Check className="h-3 w-3" />}
-              </button>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="h-9 px-3 text-xs font-bold rounded-full text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/20 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  title={isAr ? 'إعادة ضبط كل الفلاتر' : 'Reset all filters'}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'مسح الفلاتر' : 'Reset'}</span>
+                </button>
+              )}
+            </div>
 
-              {/* Price Filter Select */}
+            {/* Price & Sort Controls — Crisp 2-Column Grid on Mobile, Inline on Desktop */}
+            <div className="grid grid-cols-2 lg:flex items-center gap-2.5 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-neutral-200/80 dark:border-neutral-800">
+              {/* Price Filter */}
               <div className="relative">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-neutral-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <select
                   value={priceRange}
                   onChange={(e) => setPriceRange(e.target.value as PriceRangeOption)}
-                  className="px-3 py-1.5 text-xs font-bold rounded-xs border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-800 dark:text-neutral-200 hover:border-black dark:hover:border-white focus:outline-none focus:border-black dark:focus:border-white transition-colors cursor-pointer"
+                  className="w-full lg:w-auto h-10 ps-8 pe-7 text-xs font-bold rounded-sm border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white hover:border-black dark:hover:border-white focus:outline-none focus:border-black dark:focus:border-white transition-colors cursor-pointer appearance-none"
                   aria-label={isAr ? 'تصفية بالسعر' : 'Price filter'}
                 >
                   <option value="all">{isAr ? 'كل الأسعار' : 'All Prices'}</option>
@@ -515,40 +534,25 @@ function CategoryPageInner({
                   <option value="600_1000">{isAr ? '600 - 1000 ج.م' : '600 - 1000 EGP'}</option>
                   <option value="above_1000">{isAr ? 'أكثر من 1000 ج.م' : 'Above 1000 EGP'}</option>
                 </select>
+                <ChevronDown className="h-3.5 w-3.5 text-neutral-400 absolute end-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
 
-              {/* Reset All Filters button */}
-              {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={handleResetFilters}
-                  className="px-3 py-1.5 text-xs font-bold rounded-xs text-neutral-600 dark:text-neutral-300 hover:text-black dark:hover:text-white hover:bg-neutral-200 dark:hover:bg-neutral-800 transition-colors flex items-center gap-1 cursor-pointer"
-                  title={isAr ? 'إعادة ضبط كل الفلاتر' : 'Reset all filters'}
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
-                </button>
-              )}
-            </div>
-
-            {/* Sort Dropdown */}
-            <div className="flex items-center gap-2 self-end md:self-center">
-              <span className="text-xs font-bold text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
-                {isAr ? 'الترتيب:' : 'Sort:'}
-              </span>
+              {/* Sort Dropdown */}
               <div className="relative">
+                <ArrowUpDown className="h-3.5 w-3.5 text-neutral-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as SortOption)}
-                  className="px-3.5 py-1.5 text-xs font-bold border border-neutral-200 dark:border-neutral-700 rounded-xs bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white focus:outline-none focus:border-black dark:focus:border-white transition-colors cursor-pointer"
+                  className="w-full lg:w-auto h-10 ps-8 pe-7 text-xs font-bold rounded-sm border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white hover:border-black dark:hover:border-white focus:outline-none focus:border-black dark:focus:border-white transition-colors cursor-pointer appearance-none"
                   aria-label={isAr ? 'ترتيب المنتجات' : 'Sort products'}
                 >
-                  <option value="featured">{isAr ? 'المميز' : 'Featured'}</option>
+                  <option value="featured">{isAr ? 'الترتيب: المميز' : 'Sort: Featured'}</option>
                   <option value="newest">{isAr ? 'الأحدث أولاً' : 'Newest'}</option>
-                  <option value="price_low">{isAr ? 'السعر: من الأقل للأعلى' : 'Price: Low to High'}</option>
-                  <option value="price_high">{isAr ? 'السعر: من الأعلى للأقل' : 'Price: High to Low'}</option>
+                  <option value="price_low">{isAr ? 'الأقل سعراً' : 'Price: Low to High'}</option>
+                  <option value="price_high">{isAr ? 'الأعلى سعراً' : 'Price: High to Low'}</option>
                   <option value="best_seller">{isAr ? 'الأكثر طلباً' : 'Best Sellers'}</option>
                 </select>
+                <ChevronDown className="h-3.5 w-3.5 text-neutral-400 absolute end-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             </div>
           </div>

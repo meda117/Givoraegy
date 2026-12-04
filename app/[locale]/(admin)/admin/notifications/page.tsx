@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { Bell, Send, Check, Sparkles, MessageSquare, Clock } from 'lucide-react';
+import { Bell, Send, Check, MessageSquare, Clock } from 'lucide-react';
 import { collection, getDocs, doc, setDoc, addDoc, query, orderBy, limit } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { Button } from '@/components/ui/button';

@@ -21,7 +21,6 @@ import {
   FileCheck,
   Edit2,
   Search,
-  Sparkles,
   Gift,
   ArrowRight,
   Lock,
@@ -1178,7 +1177,7 @@ I would like to follow up on order status and delivery.`
       `--------------------------------`,
       `لأي استفسار تواصل معنا واتساب: ${storeContact.whatsapp}`,
       storeContact.contactPhone ? `أو اتصل بنا: ${storeContact.contactPhone}` : '',
-      `شكراً لاختياركم ${storeContact.siteNameAr || 'جيفورا'} ✨`,
+      `شكراً لاختياركم ${storeContact.siteNameAr || 'جيفورا'}`,
     ].filter(Boolean).join('\n');
 
     navigator.clipboard.writeText(lines);
@@ -2318,7 +2317,7 @@ I would like to follow up on order status and delivery.`
                             {isItemEngravable && (
                               <div className="space-y-2 pt-2 border-t border-[var(--border-color)]">
                                 <label className="text-xs font-bold text-[var(--text-main)] flex items-center gap-1.5">
-                                  <Sparkles className="h-3.5 w-3.5" />
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
                                   <span>{isAr ? 'الاسم أو النص المطلوب حفره بالليزر:' : 'Name or Text to Engrave:'}</span>
                                 </label>
                                 <Input

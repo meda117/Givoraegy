@@ -1,5 +1,5 @@
 'use client';
-import { Sparkles } from 'lucide-react';
+import { ShoppingBag } from 'lucide-react';
 import { ProductCard } from '@/components/store/product/product-card';
 import type { Locale, Product } from '@/types';
 
@@ -20,7 +20,7 @@ export function RelatedProducts({ products, locale }: RelatedProductsProps) {
         <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 gap-3">
           <div>
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs bg-[var(--card-bg)] border border-[var(--border-color)] mb-2.5">
-              <Sparkles className="h-3.5 w-3.5 text-neutral-900 dark:text-white" />
+              <ShoppingBag className="h-3.5 w-3.5 text-neutral-900 dark:text-white" />
               <span className="text-[11px] font-bold tracking-wider uppercase text-[var(--text-secondary)]">
                 {isAr ? 'ترشيحات خاصة' : 'Handpicked For You'}
               </span>
@@ -29,7 +29,7 @@ export function RelatedProducts({ products, locale }: RelatedProductsProps) {
               {isAr ? 'ممكن يعجبك كمان' : 'You Might Also Like'}
             </h2>
             <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
-              {isAr ? 'هدايا شبه اختياراتك ومن نفس الذوق' : 'Similar curated gifts and personalized picks'}
+              {isAr ? 'منتجات شبه اختياراتك ومن نفس الذوق' : 'Similar curated picks for your style'}
             </p>
           </div>
         </div>

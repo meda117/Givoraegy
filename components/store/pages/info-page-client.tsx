@@ -10,7 +10,7 @@ import {
   Phone,
   Mail,
   MessageCircle,
-  Sparkles,
+  Award,
   ChevronDown,
   CheckCircle2,
   Lock,
@@ -22,7 +22,6 @@ import {
   Gift,
   Package,
   Layers,
-  Sparkle,
 } from 'lucide-react';
 import { formatPrice } from '@/lib/utils';
 import type { Locale } from '@/types';
@@ -237,7 +236,7 @@ export function InfoPageClient({
         ar: 'دار الهدايا الفاخرة وتنسيق المشاعر واللحظات الاستثنائية في مصر',
         en: 'The Egyptian house of luxury gifting, curated sentiments, and memorable moments',
       },
-      icon: Sparkles,
+      icon: Award,
       badge: { ar: 'قصة البراند', en: 'Brand Story' },
     },
     'privacy-policy': {
@@ -352,7 +351,7 @@ export function InfoPageClient({
         {activeContent && (
           <div className="p-6 sm:p-8 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] shadow-xs space-y-4">
             <div className="flex items-center gap-2 text-xs font-bold text-neutral-800 dark:text-neutral-200 uppercase tracking-wider pb-3 border-b border-[var(--border-color)]">
-              <Sparkle className="h-4 w-4 text-amber-500" />
+              <Award className="h-4 w-4 text-amber-500" />
               <span>{isAr ? 'بيان ومحتوى الصفحة الرسمي' : 'Official Page Content'}</span>
             </div>
             <div className="text-xs sm:text-sm text-[var(--text-main)] leading-relaxed whitespace-pre-line space-y-2">
@@ -613,7 +612,7 @@ export function InfoPageClient({
             {/* Golden Guarantee Card */}
             <div className="p-6 sm:p-8 rounded-sm border-2 border-amber-500/40 bg-gradient-to-br from-amber-500/5 via-[var(--card-bg)] to-[var(--bg-secondary)] space-y-4 shadow-xs">
               <div className="flex items-center gap-2.5 text-amber-700 dark:text-amber-400 font-bold text-base sm:text-lg">
-                <Sparkles className="h-6 w-6" />
+                <Award className="h-6 w-6" />
                 <span>{isAr ? 'ضمان جيفورا الذهبي للجودة (Givora Golden Guarantee)' : 'Givora Golden Quality Guarantee'}</span>
               </div>
               <p className="text-[var(--text-main)] font-medium leading-relaxed">

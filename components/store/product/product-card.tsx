@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Heart, ShoppingBag, Eye, Gift, Sparkles, ArrowRight } from 'lucide-react';
+import { Heart, ShoppingBag, Eye, Gift, Package, ArrowRight } from 'lucide-react';
 import { cn, formatPrice, calculateDiscount, t } from '@/lib/utils';
 import { imagekitPresets } from '@/lib/imagekit/service';
 import type { Locale, Product } from '@/types';
@@ -63,7 +63,7 @@ export function ProductCard({ product, locale }: ProductCardProps) {
                 {product.type === 'gift_box' || product.type === 'gift-box' ? (
                   <Gift className="h-10 w-10 stroke-[1.25]" />
                 ) : (
-                  <Sparkles className="h-10 w-10 stroke-[1.25]" />
+                  <Package className="h-10 w-10 stroke-[1.25]" />
                 )}
                 <span className="text-xs font-bold tracking-wider uppercase text-neutral-400">
                   {product.type === 'gift_box' || product.type === 'gift-box'

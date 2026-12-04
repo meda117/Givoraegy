@@ -1,4 +1,3 @@
-import { getTranslations } from 'next-intl/server';
 import { HeroBanner } from '@/components/store/home/hero-banner';
 import { CategoryCards } from '@/components/store/home/category-cards';
 import { CategoryShowcases } from '@/components/store/home/category-showcases';
@@ -12,19 +11,22 @@ export default async function HomePage({ params }: Props) {
   const { locale } = await params;
 
   return (
-    <div className="space-y-6">
-      {/* 1. Interactive Multi-Slide Hero Carousel */}
+    <div className="space-y-4 sm:space-y-6">
+      {/* 1. Full-Width Auto-Advancing Premium Hero Banner Carousel */}
       <HeroBanner locale={locale as 'ar' | 'en'} />
 
-      {/* 2. Main Shopping Category Cards */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
+      {/* 2. Chic Main Categories Shortcut Grid */}
+      <section
+        id="main-categories"
+        className="scroll-mt-20 max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-6 sm:py-12"
+      >
         <CategoryCards locale={locale as 'ar' | 'en'} />
       </section>
 
-      {/* 3. Bespoke Middle Category Showcases & Banners (Different layout for each section) */}
+      {/* 3. Category Showcases */}
       <CategoryShowcases locale={locale as 'ar' | 'en'} />
 
-      {/* 4. Customer Reviews & Testimonials (Admin-approved with product snippet) */}
+      {/* 4. Customer Reviews & Testimonials */}
       <TestimonialsSection locale={locale as 'ar' | 'en'} />
     </div>
   );

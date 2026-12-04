@@ -4,7 +4,6 @@ import Link from 'next/link';
 import {
   FileText,
   Check,
-  Sparkles,
   ExternalLink,
   Languages,
   RotateCcw,

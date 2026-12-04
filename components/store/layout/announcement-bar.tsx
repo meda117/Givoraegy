@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Truck, Gift, ShieldCheck, Flame, Clock, Sparkles, ArrowRight } from 'lucide-react';
+import { Truck, Gift, ShieldCheck, Flame, Clock, Tag, ArrowRight } from 'lucide-react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import type { Locale } from '@/types';
@@ -205,7 +205,7 @@ export function AnnouncementBar() {
         {/* MODE 3: AUTO ROTATING SLIDER */}
         {config.mode === 'slider' && (
           <div className="flex-1 flex items-center justify-center gap-2 text-center min-h-[22px]">
-            <Sparkles className="h-3.5 w-3.5 text-amber-400 flex-shrink-0 animate-pulse" />
+            <Tag className="h-3.5 w-3.5 text-amber-400 flex-shrink-0" />
             <p className="font-bold tracking-wide text-xs sm:text-sm text-neutral-100 transition-all duration-300">
               {messages[currentSlideIndex]?.[locale] || messages[currentSlideIndex]?.ar}
             </p>

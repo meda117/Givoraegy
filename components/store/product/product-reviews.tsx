@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { Star, CheckCircle, ShieldCheck, Send, Sparkles, User, MapPin } from 'lucide-react';
+import { Star, CheckCircle, ShieldCheck, Send, User, MapPin } from 'lucide-react';
 import { collection, addDoc, onSnapshot, query, where } from 'firebase/firestore';
 import { db, auth } from '@/lib/firebase/client';
 import { Button } from '@/components/ui/button';
@@ -186,7 +186,7 @@ export function ProductReviews({ product, locale }: ProductReviewsProps) {
         <div className="lg:col-span-5">
           <div className="bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] p-6 shadow-xs sticky top-24 space-y-4">
             <div className="flex items-center gap-2 pb-3 border-b border-[var(--border-color)]">
-              <Sparkles className="h-4 w-4 text-[var(--text-main)]" />
+              <Star className="h-4 w-4 text-[var(--text-main)]" />
               <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--text-main)]">
                 {isAr ? 'أضف تقييمك ورأيك في الهدية' : 'Write Your Review'}
               </h3>

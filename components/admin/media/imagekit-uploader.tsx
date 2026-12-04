@@ -1,8 +1,7 @@
 'use client';
 import { useState, useRef } from 'react';
-import { UploadCloud, CheckCircle, AlertCircle, X, Film, Image as ImageIcon, Loader2 } from 'lucide-react';
+import { UploadCloud, AlertCircle, X, Film, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { uploadToImageKit } from '@/lib/imagekit/service';
-import { Button } from '@/components/ui/button';
 
 export interface UploadedMediaItem {
   url: string;
@@ -16,9 +15,12 @@ interface ImageKitUploaderProps {
   folder?: string;
   accept?: string;
   maxSizeMB?: number;
+  maxDimension?: number;
+  multiple?: boolean;
   label?: string;
   hint?: string;
   className?: string;
+  compact?: boolean;
 }
 
 export function ImageKitUploader({
@@ -26,85 +28,107 @@ export function ImageKitUploader({
   folder = '/givora/products',
   accept = 'image/*,video/*',
   maxSizeMB = 50,
+  maxDimension = 1600,
+  multiple = false,
   label,
   hint,
   className = '',
+  compact = false,
 }: ImageKitUploaderProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadingCount, setUploadingCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [recentUpload, setRecentUpload] = useState<UploadedMediaItem | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFile = async (file: File) => {
+  const handleFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList).slice(0, multiple ? 12 : 1);
+    if (files.length === 0) return;
+
     setError(null);
 
-    // Validate size
-    if (file.size > maxSizeMB * 1024 * 1024) {
-      setError(`حجم الملف كبير جداً. الحد الأقصى المسموح به هو ${maxSizeMB} ميجابايت.`);
+    const oversized = files.find((f) => f.size > maxSizeMB * 1024 * 1024);
+    if (oversized) {
+      setError(`حجم الملف "${oversized.name}" كبير جداً. الحد الأقصى المسموح به هو ${maxSizeMB} ميجابايت.`);
       return;
     }
 
     setIsUploading(true);
-    setUploadProgress(20);
+    setUploadingCount(files.length);
+    setUploadProgress(5);
+
+    const progressMap = new Array(files.length).fill(0);
+    const updateCombinedProgress = (idx: number, pct: number) => {
+      progressMap[idx] = pct;
+      const avg = Math.round(progressMap.reduce((a, b) => a + b, 0) / files.length);
+      setUploadProgress(avg);
+    };
 
     try {
-      const simulatedProgress = setInterval(() => {
-        setUploadProgress((prev) => (prev && prev < 90 ? prev + 15 : prev));
-      }, 200);
+      const results = await Promise.all(
+        files.map(async (file, idx) => {
+          const res = await uploadToImageKit(file, folder, file.name, {
+            maxDimension,
+            onProgress: (pct) => updateCombinedProgress(idx, pct),
+          });
+          const isVideo = file.type.startsWith('video/');
+          const uploadedItem: UploadedMediaItem = {
+            url: res.url,
+            fileId: res.fileId,
+            name: file.name,
+            fileType: isVideo ? 'video' : 'image',
+          };
+          onUploadSuccess(uploadedItem);
+          return uploadedItem;
+        })
+      );
 
-      const res = await uploadToImageKit(file, folder, file.name);
-
-      clearInterval(simulatedProgress);
       setUploadProgress(100);
-
-      const isVideo = file.type.startsWith('video/');
-      const uploadedItem: UploadedMediaItem = {
-        url: res.url,
-        fileId: res.fileId,
-        name: file.name,
-        fileType: isVideo ? 'video' : 'image',
-      };
-
-      setRecentUpload(uploadedItem);
-      onUploadSuccess(uploadedItem);
+      if (results.length > 0) {
+        setRecentUpload(results[results.length - 1]);
+      }
 
       setTimeout(() => {
         setIsUploading(false);
         setUploadProgress(null);
-      }, 500);
+        setUploadingCount(0);
+      }, 300);
     } catch (err: any) {
       console.error('Upload failed:', err);
-      setError(err?.message || 'فشل رفع الملف إلى سيرفر ImageKit. يرجى المحاولة مرة أخرى.');
+      setError(err?.message || 'فشل رفع الملف إلى ImageKit. جرب مرة تانية.');
       setIsUploading(false);
       setUploadProgress(null);
+      setUploadingCount(0);
     }
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
-    const files = e.dataTransfer.files;
-    if (files && files[0]) {
-      handleFile(files[0]);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      handleFiles(e.dataTransfer.files);
     }
   };
 
   return (
     <div className={`space-y-2 ${className}`}>
       {label && (
-        <label className="text-xs font-medium text-[var(--text-main)] block">
+        <label className="text-xs font-bold text-[var(--text-main)] block">
           {label}
         </label>
       )}
 
       <div
-        onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragging(true);
+        }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
         onClick={() => !isUploading && fileInputRef.current?.click()}
-        className={`relative border border-dashed rounded-sm p-6 text-center transition-all cursor-pointer select-none ${
+        className={`relative border border-dashed rounded-sm ${compact ? 'p-3.5' : 'p-5 sm:p-6'} text-center transition-all cursor-pointer select-none ${
           isDragging
             ? 'border-[var(--text-main)] bg-[var(--bg-secondary)] scale-[0.99]'
             : 'border-[var(--border-color)] bg-[var(--card-bg)] hover:border-[var(--text-muted)] hover:bg-[var(--bg-secondary)]'
@@ -114,40 +138,46 @@ export function ImageKitUploader({
           ref={fileInputRef}
           type="file"
           accept={accept}
+          multiple={multiple}
           onChange={(e) => {
-            if (e.target.files && e.target.files[0]) {
-              handleFile(e.target.files[0]);
+            if (e.target.files && e.target.files.length > 0) {
+              handleFiles(e.target.files);
+              e.target.value = '';
             }
           }}
           className="hidden"
         />
 
         {isUploading ? (
-          <div className="flex flex-col items-center justify-center py-4 space-y-3">
-            <Loader2 className="h-7 w-7 text-[var(--text-main)] animate-spin" />
-            <p className="text-xs font-medium text-[var(--text-main)]">
-              جارِ رفع الملف إلى خوادم ImageKit السريعة...
+          <div className="flex flex-col items-center justify-center py-2 space-y-2.5">
+            <Loader2 className="h-6 w-6 text-[var(--text-main)] animate-spin" />
+            <p className="text-xs font-bold text-[var(--text-main)]">
+              {uploadingCount > 1
+                ? `جاري ضغط ورفع ${uploadingCount} صور بالتوازي... (${uploadProgress ?? 0}%)`
+                : `جاري الضغط والرفع السريع... (${uploadProgress ?? 0}%)`}
             </p>
             {uploadProgress !== null && (
-              <div className="w-48 h-1 bg-[var(--border-color)] rounded-full overflow-hidden">
+              <div className="w-48 max-w-full h-1.5 bg-[var(--border-color)] rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-[var(--text-main)] transition-all duration-200"
+                  className="h-full bg-[var(--text-main)] transition-all duration-150"
                   style={{ width: `${uploadProgress}%` }}
                 />
               </div>
             )}
           </div>
         ) : (
-          <div className="flex flex-col items-center justify-center py-2 space-y-2">
+          <div className="flex flex-col items-center justify-center py-1 space-y-2">
             <div className="w-10 h-10 rounded-full bg-[var(--bg-secondary)] border border-[var(--border-color)] flex items-center justify-center text-[var(--text-main)]">
               <UploadCloud className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-xs font-medium text-[var(--text-main)]">
-                اضغط لاختيار صورة أو فيديو، أو اسحب الملف وأفلته هنا
+              <p className="text-xs font-bold text-[var(--text-main)]">
+                {multiple
+                  ? 'اضغط لاختيار صورة أو عدة صور دفعة واحدة، أو اسحبها هنا'
+                  : 'اضغط لاختيار صورة، أو اسحب الملف وأفلته هنا'}
               </p>
               <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                {hint || `الصور (JPG, PNG, WEBP) والفيديوهات (MP4) حتى ${maxSizeMB}MB ترفع مباشرة إلى CDN ImageKit`}
+                {hint || 'ضغط تلقائي سريع ورفع مباشر على ImageKit بدون فقدان الجودة'}
               </p>
             </div>
           </div>
@@ -161,25 +191,28 @@ export function ImageKitUploader({
         </div>
       )}
 
-      {recentUpload && !isUploading && (
-        <div className="flex items-center justify-between p-2 rounded-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] text-xs">
+      {recentUpload && !isUploading && !compact && (
+        <div className="flex items-center justify-between gap-2 p-2 rounded-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] text-xs">
           <div className="flex items-center gap-2 min-w-0">
             {recentUpload.fileType === 'video' ? (
               <Film className="h-4 w-4 text-[var(--text-main)] flex-shrink-0" />
             ) : (
               <ImageIcon className="h-4 w-4 text-[var(--text-main)] flex-shrink-0" />
             )}
-            <span className="truncate max-w-[200px] sm:max-w-xs text-[var(--text-main)] font-medium">
+            <span className="truncate text-[var(--text-main)] font-medium">
               {recentUpload.name}
             </span>
-            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono">
-              تم الرفع بنجاح إلى ImageKit
+            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold flex-shrink-0">
+              تم الرفع
             </span>
           </div>
           <button
             type="button"
-            onClick={(e) => { e.stopPropagation(); setRecentUpload(null); }}
-            className="text-[var(--text-muted)] hover:text-red-500 p-1"
+            onClick={(e) => {
+              e.stopPropagation();
+              setRecentUpload(null);
+            }}
+            className="text-[var(--text-muted)] hover:text-red-500 p-1 flex-shrink-0"
           >
             <X className="h-3.5 w-3.5" />
           </button>

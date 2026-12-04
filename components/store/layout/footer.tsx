@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Phone, Mail, MapPin, ShieldCheck, Truck, Sparkles } from 'lucide-react';
+import { Phone, Mail, MapPin, ShieldCheck, Truck, Award } from 'lucide-react';
 import { doc, getDoc, collection, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
@@ -163,7 +163,7 @@ export function StoreFooter() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 text-center sm:text-start">
             <div className="flex items-center justify-center sm:justify-start gap-3">
               <div className="w-10 h-10 rounded-full bg-neutral-900 flex items-center justify-center text-amber-400 shrink-0 border border-neutral-800">
-                <Sparkles className="h-4 w-4" />
+                <Award className="h-4 w-4" />
               </div>
               <div>
                 <p className="text-xs font-bold text-white tracking-wide">

@@ -5,7 +5,6 @@ import {
   Star,
   Check,
   X,
-  Sparkles,
   Trash2,
   Plus,
   UserCheck,

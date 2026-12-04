@@ -6,7 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Gift,
-  Sparkles,
+  Tag,
   Flame,
   CheckCircle,
   Package,
@@ -149,7 +149,7 @@ export function CategoryShowcases({ locale }: CategoryShowcasesProps) {
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="text-center max-w-2xl mx-auto mb-10 space-y-2">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-[11px] font-bold uppercase tracking-wider">
-              <Sparkles className="h-3.5 w-3.5" />
+              <Tag className="h-3.5 w-3.5" />
               <span>{isAr ? 'وصل حديثاً • تشكيلة متنوعة' : 'New Arrivals • Curated Variety'}</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-[var(--text-main)] tracking-tight">

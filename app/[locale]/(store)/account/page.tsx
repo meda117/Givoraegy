@@ -16,7 +16,6 @@ import {
   LogOut,
   ShieldCheck,
   Clock,
-  Sparkles,
   Phone,
   Mail,
   Home,

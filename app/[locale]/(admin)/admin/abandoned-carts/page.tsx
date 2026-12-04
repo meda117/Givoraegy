@@ -192,7 +192,7 @@ export default function AdminAbandonedCartsPage() {
       `جهزنالك نفس السلة بنفس المنتجات وبياناتك عشان تكمل طلبك في ثواني من هنا 👇`,
       recoveryLink,
       '',
-      `ولو عندك أي استفسار رد علينا هنا واحنا معاك فوراً ✨`,
+      `ولو عندك أي استفسار رد علينا هنا واحنا معاك فوراً`,
     ];
 
     return `https://wa.me/${targetPhone}?text=${encodeURIComponent(msgLines.join('\n'))}`;

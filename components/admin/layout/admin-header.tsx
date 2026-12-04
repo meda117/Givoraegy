@@ -64,8 +64,8 @@ export function AdminHeader({ locale }: { locale: Locale }) {
   const initial = displayEmail.charAt(0).toUpperCase();
 
   return (
-    <header className="h-14 bg-[var(--card-bg)] border-b border-[var(--border-color)] flex items-center justify-between px-4 sm:px-6 gap-4 sticky top-0 z-30">
-      <div className="flex items-center gap-3">
+    <header className="h-14 bg-[var(--card-bg)] border-b border-[var(--border-color)] flex items-center justify-between px-3 sm:px-6 gap-2 sm:gap-4 sticky top-0 z-30">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         {/* Mobile hamburger — fires custom event picked up by AdminSidebar */}
         <button
           className="lg:hidden p-2 text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)] rounded-md transition-colors border border-[var(--border-color)]"
@@ -80,12 +80,12 @@ export function AdminHeader({ locale }: { locale: Locale }) {
         </span>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         {/* Store link */}
         <Link
           href={`/${locale}`}
           target="_blank"
-          className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-main)] transition-colors px-3 py-1.5 rounded-sm hover:bg-[var(--bg-secondary)] border border-[var(--border-color)]"
+          className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-main)] transition-colors px-2 sm:px-3 py-1.5 rounded-sm hover:bg-[var(--bg-secondary)] border border-[var(--border-color)]"
         >
           <ExternalLink className="h-3.5 w-3.5" />
           <span className="hidden md:inline">{isAr ? 'زيارة المتجر' : 'Visit Store'}</span>

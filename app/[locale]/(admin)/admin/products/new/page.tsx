@@ -22,7 +22,7 @@ import {
   Shapes,
   Gem,
   Printer,
-  Sparkles,
+  PenTool,
   X,
   Upload,
   Ruler,
@@ -699,7 +699,7 @@ function ProductFormInner() {
     return text.trim();
   };
 
-  // Save / Publish product
+  // Instant Save / Publish product (writes to Firestore immediately, translates English in background!)
   const handleSaveProduct = async (statusToSet: 'published' | 'draft') => {
     if (!nameAr.trim()) {
       setStep('basics');
@@ -719,15 +719,13 @@ function ProductFormInner() {
         seoDescAr.trim() ||
         shortDescAr.trim() ||
         fullDescAr.trim().slice(0, 160) ||
-        `اطلب ${nameAr.trim()} من جيفورا بتغليف فاخر وتوصيل لكل محافظات مصر.`;
+        `اطلب ${nameAr.trim()} من جيفورا بأفضل جودة وتوصيل سريع لكل محافظات مصر.`;
 
-      const [nameEn, shortDescEn, fullDescEn, seoTitleEn, seoDescEn] = await Promise.all([
-        translateToEnglish(nameAr),
-        translateToEnglish(shortDescAr || nameAr),
-        translateToEnglish(fullDescAr || shortDescAr || nameAr),
-        translateToEnglish(effectiveSeoTitleAr),
-        translateToEnglish(effectiveSeoDescAr),
-      ]);
+      const initialNameEn = nameAr.trim();
+      const initialShortDescEn = (shortDescAr || nameAr).trim();
+      const initialFullDescEn = (fullDescAr || shortDescAr || nameAr).trim();
+      const initialSeoTitleEn = effectiveSeoTitleAr;
+      const initialSeoDescEn = effectiveSeoDescAr;
 
       const docId = editId || `prod_${Date.now()}`;
       const slugAr =
@@ -736,10 +734,10 @@ function ProductFormInner() {
           .replace(/\s+/g, '-')
           .replace(/[^a-zA-Z0-9\u0621-\u064A-]/g, '') || docId;
       const slugEn =
-        (nameEn || 'product')
+        initialNameEn
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
-          .replace(/(^-|-$)/g, '') || `item-${Date.now().toString().slice(-4)}`;
+          .replace(/(^-|-$)/g, '') || `item-${docId.slice(-6)}`;
 
       const badges: string[] = [];
       if (isBestSeller) badges.push('best_seller');
@@ -756,10 +754,10 @@ function ProductFormInner() {
 
       const productPayload: Record<string, any> = {
         id: docId,
-        name: { ar: nameAr.trim(), en: nameEn },
+        name: { ar: nameAr.trim(), en: initialNameEn },
         slug: { ar: slugAr, en: slugEn },
-        shortDescription: { ar: shortDescAr.trim(), en: shortDescEn },
-        description: { ar: (fullDescAr || shortDescAr).trim(), en: fullDescEn },
+        shortDescription: { ar: shortDescAr.trim(), en: initialShortDescEn },
+        description: { ar: (fullDescAr || shortDescAr).trim(), en: initialFullDescEn },
         basePrice: numBase,
         discountedPrice: hasValidDiscount ? numDiscount : null,
         discountPercent: discountPct > 0 ? discountPct : null,
@@ -786,7 +784,7 @@ function ProductFormInner() {
           fileId: m.fileId,
           isCover: !!m.isCover,
           order: idx,
-          alt: { ar: nameAr.trim(), en: nameEn },
+          alt: { ar: nameAr.trim(), en: initialNameEn },
         })),
         socialVideos: (() => {
           const list = [...socialVideos];
@@ -800,8 +798,8 @@ function ProductFormInner() {
           return list;
         })(),
         seo: {
-          title: { ar: effectiveSeoTitleAr, en: seoTitleEn },
-          description: { ar: effectiveSeoDescAr, en: seoDescEn },
+          title: { ar: effectiveSeoTitleAr, en: initialSeoTitleEn },
+          description: { ar: effectiveSeoDescAr, en: initialSeoDescEn },
           keywords: parsedKeywords,
           ogImage: coverUrl || undefined,
         },
@@ -856,8 +854,45 @@ function ProductFormInner() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ productId: docId, slugAr, slugEn }),
       }).catch(() => {});
+
       setSavedProductId(docId);
       setSavedProductSlug(slugAr || docId);
+
+      // Fire non-blocking background English translation so publishing feels instant!
+      void (async () => {
+        try {
+          const [nameEn, shortDescEn, fullDescEn, seoTitleEn, seoDescEn] = await Promise.all([
+            translateToEnglish(nameAr),
+            translateToEnglish(shortDescAr || nameAr),
+            translateToEnglish(fullDescAr || shortDescAr || nameAr),
+            translateToEnglish(effectiveSeoTitleAr),
+            translateToEnglish(effectiveSeoDescAr),
+          ]);
+          const translatedSlugEn =
+            (nameEn || '')
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/(^-|-$)/g, '') || slugEn;
+          await setDoc(
+            doc(writeDb, COLLECTIONS.PRODUCTS, docId),
+            {
+              name: { ar: nameAr.trim(), en: nameEn || initialNameEn },
+              slug: { ar: slugAr, en: translatedSlugEn },
+              shortDescription: { ar: shortDescAr.trim(), en: shortDescEn || initialShortDescEn },
+              description: { ar: (fullDescAr || shortDescAr).trim(), en: fullDescEn || initialFullDescEn },
+              seo: {
+                title: { ar: effectiveSeoTitleAr, en: seoTitleEn || initialSeoTitleEn },
+                description: { ar: effectiveSeoDescAr, en: seoDescEn || initialSeoDescEn },
+                keywords: parsedKeywords,
+                ogImage: coverUrl || undefined,
+              },
+            },
+            { merge: true }
+          );
+        } catch {
+          // Non-critical background enhancement
+        }
+      })();
     } catch (err) {
       console.error('Failed to save product:', err);
       alert('حصل خطأ أثناء حفظ المنتج، برجاء المحاولة مرة أخرى');
@@ -914,13 +949,14 @@ function ProductFormInner() {
           </h1>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
           <Button
             type="button"
             variant="outline"
             size="md"
             isLoading={isSaving}
             onClick={() => handleSaveProduct('draft')}
+            className="w-full sm:w-auto"
           >
             حفظ مسودة
           </Button>
@@ -930,7 +966,7 @@ function ProductFormInner() {
             size="md"
             isLoading={isSaving}
             onClick={() => handleSaveProduct('published')}
-            className="font-extrabold px-5"
+            className="font-extrabold px-4 sm:px-5 w-full sm:w-auto"
           >
             {editId ? 'حفظ التعديلات' : 'نشر المنتج الآن'}
           </Button>
@@ -1291,7 +1327,9 @@ function ProductFormInner() {
               onUploadSuccess={handleMediaUpload}
               folder="/givora/products"
               accept="image/*"
-              hint="اضغط أو اسحب الصور هنا للرفع السريع على ImageKit"
+              multiple
+              maxDimension={1400}
+              hint="اختر صورة أو عدة صور دفعة واحدة — ضغط تلقائي سريع ورفع مباشر على ImageKit"
             />
 
             {uploadedMedia.length > 0 && (
@@ -1992,7 +2030,7 @@ function ProductFormInner() {
                     onChange={(e) => setIsEngravable(e.target.checked)}
                     className="w-4 h-4 accent-black dark:accent-white"
                   />
-                  <Sparkles className="h-4 w-4 text-[var(--text-main)]" />
+                  <PenTool className="h-4 w-4 text-[var(--text-main)]" />
                   <span className="text-sm font-extrabold text-[var(--text-main)]">قابل للحفر / النقش (كتابة نص)</span>
                 </label>
                 {isEngravable && (
@@ -2049,7 +2087,7 @@ function ProductFormInner() {
                 variant="outline"
                 size="sm"
                 onClick={handleAutoFillSeo}
-                leftIcon={<Sparkles className="h-3.5 w-3.5" />}
+                leftIcon={<Globe className="h-3.5 w-3.5" />}
               >
                 توليد تلقائي ذكي
               </Button>

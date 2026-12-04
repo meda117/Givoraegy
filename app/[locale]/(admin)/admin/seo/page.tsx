@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { Globe, Check, Sparkles } from 'lucide-react';
+import { Globe, Check } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { Button } from '@/components/ui/button';

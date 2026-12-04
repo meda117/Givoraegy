@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { Plus, Trash2, Sparkles } from 'lucide-react';
+import { Plus, Trash2, SlidersHorizontal } from 'lucide-react';
 import { collection, getDocs, doc, setDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { Button } from '@/components/ui/button';
@@ -246,7 +246,7 @@ export default function AdminCustomizationPage() {
           </table>
         ) : (
           <EmptyState
-            icon={<Sparkles className="h-8 w-8 text-[var(--text-secondary)]" />}
+            icon={<SlidersHorizontal className="h-8 w-8 text-[var(--text-secondary)]" />}
             title={isAr ? 'لا توجد حقول تخصيص بعد' : 'No customization fields yet'}
             description={
               isAr

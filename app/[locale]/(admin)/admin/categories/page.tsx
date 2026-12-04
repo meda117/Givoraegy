@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import {
   Plus,
   Trash2,
-  Sparkles,
+  Globe,
   RefreshCw,
   Tags,
   Eye,
@@ -17,10 +17,12 @@ import {
   FolderPlus,
   ArrowUpDown,
 } from 'lucide-react';
+import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { ImageKitUploader } from '@/components/admin/media/imagekit-uploader';
 import {
   getMainCategories,
   saveMainCategories,
@@ -48,6 +50,7 @@ export default function AdminCategoriesPage() {
   const [mainSlug, setMainSlug] = useState('');
   const [mainDescAr, setMainDescAr] = useState('');
   const [mainBadgeAr, setMainBadgeAr] = useState('');
+  const [mainImageUrl, setMainImageUrl] = useState('');
   const [isTranslatingMain, setIsTranslatingMain] = useState(false);
 
   // Modal: Add / Edit Subcategory
@@ -143,6 +146,7 @@ export default function AdminCategoriesPage() {
     setMainSlug('');
     setMainDescAr('');
     setMainBadgeAr('');
+    setMainImageUrl('');
     setShowMainCatModal(true);
   };
 
@@ -153,6 +157,7 @@ export default function AdminCategoriesPage() {
     setMainSlug(cat.slug || cat.id);
     setMainDescAr(cat.description?.ar || '');
     setMainBadgeAr(cat.badge?.ar || '');
+    setMainImageUrl(cat.imageUrl || '');
     setShowMainCatModal(true);
   };
 
@@ -223,6 +228,7 @@ export default function AdminCategoriesPage() {
             name: { ar: mainNameAr.trim(), en: finalEn },
             description: { ar: mainDescAr.trim(), en: c.description?.en || '' },
             badge: { ar: mainBadgeAr.trim(), en: c.badge?.en || '' },
+            imageUrl: mainImageUrl.trim() || undefined,
             updatedAt: new Date().toISOString(),
           };
         }
@@ -238,6 +244,7 @@ export default function AdminCategoriesPage() {
         name: { ar: mainNameAr.trim(), en: finalEn },
         description: { ar: mainDescAr.trim(), en: '' },
         badge: { ar: mainBadgeAr.trim(), en: '' },
+        imageUrl: mainImageUrl.trim() || undefined,
         order: mainCategories.length + 1,
         isVisible: true,
         subcategories: [],
@@ -747,8 +754,8 @@ export default function AdminCategoriesPage() {
 
       {/* MODAL 1: ADD / EDIT MAIN CATEGORY */}
       {showMainCatModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#1A1A1A] w-full max-w-lg rounded-sm border border-neutral-200 dark:border-neutral-800 p-6 space-y-4 shadow-2xl animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-[#1A1A1A] w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-sm border border-neutral-200 dark:border-neutral-800 p-5 sm:p-6 space-y-4 shadow-2xl animate-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-neutral-100 dark:border-neutral-800">
               <h2 className="text-base font-bold text-neutral-900 dark:text-white">
                 {editingMainCat
@@ -781,7 +788,7 @@ export default function AdminCategoriesPage() {
                     disabled={isTranslatingMain || !mainNameAr.trim()}
                     className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-40"
                   >
-                    <Sparkles className="h-3 w-3" />
+                    <Globe className="h-3 w-3" />
                     <span>{isTranslatingMain ? 'جاري الترجمة...' : 'ترجمة تلقائية'}</span>
                   </button>
                 </div>
@@ -841,7 +848,39 @@ export default function AdminCategoriesPage() {
                 <Input
                   value={mainBadgeAr}
                   onChange={(e) => setMainBadgeAr(e.target.value)}
-                  placeholder={isAr ? 'مثال: الأكثر طلباً أو حفر فوري' : 'e.g. Best Seller'}
+                  placeholder={isAr ? 'مثال: الأكثر طلباً أو جديد' : 'e.g. Best Seller'}
+                />
+              </div>
+
+              {/* Cover Image for Homepage Shortcut Card */}
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-neutral-900 dark:text-white block">
+                  {isAr ? 'صورة غلاف القسم (تظهر في كروت اختصارات الصفحة الرئيسية)' : 'Category Cover Image'}
+                </label>
+                {mainImageUrl && (
+                  <div className="flex items-center gap-3 p-2 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900">
+                    <div className="relative w-14 h-14 rounded-xs overflow-hidden shrink-0 border border-neutral-200 dark:border-neutral-700">
+                      <Image src={mainImageUrl} alt={mainNameAr || 'Category'} fill className="object-cover" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400">تم اختيار صورة الغلاف</p>
+                      <p className="text-[11px] text-neutral-500 truncate">{mainImageUrl}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMainImageUrl('')}
+                      className="text-xs font-bold text-red-500 hover:underline px-2 cursor-pointer"
+                    >
+                      حذف
+                    </button>
+                  </div>
+                )}
+                <ImageKitUploader
+                  folder="/givora/categories"
+                  accept="image/*"
+                  maxDimension={1000}
+                  compact
+                  onUploadSuccess={(item) => setMainImageUrl(item.url)}
                 />
               </div>
 
@@ -904,7 +943,7 @@ export default function AdminCategoriesPage() {
                     disabled={isTranslatingSub || !subNameAr.trim()}
                     className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-40"
                   >
-                    <Sparkles className="h-3 w-3" />
+                    <Globe className="h-3 w-3" />
                     <span>{isTranslatingSub ? 'جاري الترجمة...' : 'ترجمة تلقائية'}</span>
                   </button>
                 </div>

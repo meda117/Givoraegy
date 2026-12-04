@@ -22,7 +22,7 @@ export function AdminShell({ children, locale }: AdminShellProps) {
       <AdminSidebar locale={locale} />
       <div className="flex-1 flex flex-col min-w-0">
         <AdminHeader locale={locale} />
-        <main className="flex-1 p-6 overflow-auto">
+        <main className="flex-1 p-3 sm:p-5 lg:p-6 overflow-x-hidden">
           {children}
         </main>
       </div>

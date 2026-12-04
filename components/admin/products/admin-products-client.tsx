@@ -425,9 +425,132 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
         </div>
       )}
 
-      {/* Products Table */}
+      {/* Products List — Mobile Cards (< md) + Desktop Table (>= md) */}
       {!isLoading && products.length > 0 && (
-        <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 overflow-hidden shadow-xs">
+        <>
+          {/* Mobile Product Cards */}
+          <div className="md:hidden space-y-3">
+            {filtered.map((product) => {
+              const actualType = product.productType || product.type || 'standard';
+              const Icon = TYPE_ICONS[actualType] || Package;
+              const firstImg = product.images?.[0];
+              const imgUrl = typeof firstImg === 'string' ? firstImg : firstImg?.url;
+
+              return (
+                <div
+                  key={product.id}
+                  className="p-3.5 rounded-md border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] shadow-xs space-y-3"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="w-16 h-16 rounded-sm bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 overflow-hidden flex items-center justify-center flex-shrink-0 relative">
+                      {imgUrl ? (
+                        <Image
+                          src={imgUrl}
+                          alt={product.name[locale] || product.name.ar}
+                          fill
+                          className="object-cover"
+                        />
+                      ) : (
+                        <Icon className="h-5 w-5 text-neutral-500" />
+                      )}
+                    </div>
+
+                    <div className="flex-1 min-w-0">
+                      <p className="font-bold text-sm text-neutral-900 dark:text-white line-clamp-2 leading-snug">
+                        {product.name[locale] || product.name.ar || (isAr ? 'منتج بدون اسم' : 'Untitled')}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                        {product.discountedPrice && product.discountedPrice < (product.basePrice || 0) ? (
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-extrabold text-sm text-neutral-900 dark:text-white">
+                              {formatPrice(product.discountedPrice, 'EGP', locale)}
+                            </span>
+                            <span className="text-xs text-neutral-400 line-through">
+                              {formatPrice(product.basePrice || 0, 'EGP', locale)}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="font-extrabold text-sm text-neutral-900 dark:text-white">
+                            {formatPrice(product.basePrice || 0, 'EGP', locale)}
+                          </span>
+                        )}
+                        <span className="text-[11px] font-semibold text-neutral-500">
+                          • {product.inventory} {isAr ? 'قطعة' : 'units'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-neutral-100 dark:border-neutral-800">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleStatus(product)}
+                      disabled={isToggling === product.id}
+                      className="inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Badge variant={product.status === 'published' ? 'success' : 'default'}>
+                        {STATUS_LABELS[product.status]?.[locale] || product.status}
+                      </Badge>
+                      {product.status === 'published' ? (
+                        <ToggleRight className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <ToggleLeft className="h-4 w-4 text-neutral-400" />
+                      )}
+                    </button>
+
+                    <div className="flex items-center gap-1.5">
+                      <Link
+                        href={`/${locale}/admin/products/new?edit=${product.id}`}
+                        className="px-2.5 py-1.5 rounded-xs border border-neutral-200 dark:border-neutral-700 text-xs font-bold text-neutral-800 dark:text-neutral-200 inline-flex items-center gap-1"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        <span>{isAr ? 'تعديل' : 'Edit'}</span>
+                      </Link>
+                      <Link
+                        href={`/${locale}/products/${product.id}`}
+                        target="_blank"
+                        className="p-1.5 rounded-xs border border-neutral-200 dark:border-neutral-700 text-neutral-500"
+                        aria-label="معاينة"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                      </Link>
+                      {deleteConfirmId === product.id ? (
+                        <div className="inline-flex items-center gap-1 bg-red-50 dark:bg-red-950/40 p-1 rounded-xs border border-red-200 dark:border-red-800">
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(product.id)}
+                            disabled={isDeleting === product.id}
+                            className="px-2 py-0.5 bg-red-600 text-white text-[10px] font-bold rounded-xs"
+                          >
+                            {isAr ? 'حذف' : 'Yes'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteConfirmId(null)}
+                            className="px-1.5 py-0.5 text-neutral-500 text-[10px]"
+                          >
+                            {isAr ? 'إلغاء' : 'No'}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteConfirmId(product.id)}
+                          className="p-1.5 rounded-xs border border-red-200 dark:border-red-900/50 text-red-500"
+                          aria-label="حذف"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden md:block bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="admin-table">
               <thead>
@@ -611,7 +734,8 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
               </tbody>
             </table>
           </div>
-        </div>
+          </div>
+        </>
       )}
     </div>
   );
