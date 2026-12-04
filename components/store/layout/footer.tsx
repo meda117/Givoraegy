@@ -283,6 +283,15 @@ export function StoreFooter() {
             </h4>
             <ul className="space-y-3 text-xs">
               <li>
+                <Link
+                  href={`/${locale}/track-order`}
+                  className="text-white font-bold hover:text-amber-300 transition-colors inline-flex items-center gap-1.5"
+                >
+                  <Truck className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                  <span>{isAr ? 'تتبع طلبك' : 'Track Your Order'}</span>
+                </Link>
+              </li>
+              <li>
                 <Link href={`/${locale}/about-us`} className="hover:text-white transition-colors block">
                   {pageName('about-us')}
                 </Link>

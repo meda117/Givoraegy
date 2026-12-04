@@ -43,6 +43,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { ReceiptUploader } from './receipt-uploader';
+import { OrderStatusTracker } from '@/components/store/track/order-status-tracker';
 import { generateOrderNumber, formatPrice, isValidEgyptianPhone } from '@/lib/utils';
 import { EGYPTIAN_GOVERNORATES } from '@/lib/data/egyptian-locations';
 import { useCartStore } from '@/lib/store/cart';
@@ -219,6 +220,10 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
     }>
   >({});
   const [uploadingItemIds, setUploadingItemIds] = useState<Record<string, boolean>>({});
+  const [liveOrderStatus, setLiveOrderStatus] = useState<string>('new');
+  const [liveOrderUpdatedAt, setLiveOrderUpdatedAt] = useState<string>('');
+  const [livePaymentVerification, setLivePaymentVerification] = useState<string | null>(null);
+  const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
 
   useEffect(() => {
     getPaymentSettings().then((res) => {
@@ -1083,6 +1088,21 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
 
       setPlacedOrder(orderSnapshot);
       setOrderNumber(num);
+      setLiveOrderStatus('new');
+      setLiveOrderUpdatedAt(orderSnapshot.createdAt);
+      setLivePaymentVerification(
+        orderSnapshot.paymentReceipt
+          ? 'receipt_submitted'
+          : orderSnapshot.isCodWithAdvance
+          ? 'awaiting_receipt'
+          : null
+      );
+      try {
+        const stored = localStorage.getItem('givora_recent_order_codes');
+        const prevCodes: string[] = stored ? JSON.parse(stored) : [];
+        const updatedCodes = [num, ...prevCodes.filter((c) => c !== num)].slice(0, 6);
+        localStorage.setItem('givora_recent_order_codes', JSON.stringify(updatedCodes));
+      } catch {}
       markAbandonedCartRecovered(num);
       clearCart();
       setOrderSuccess(true);
@@ -1182,9 +1202,42 @@ I would like to follow up on order status and delivery.`
     setTimeout(() => setIsReceiptCopied(false), 3000);
   };
 
+  // Poll live order status from server while customer is on the confirmation screen
+  const refreshLiveOrderStatus = async (codeToFetch?: string) => {
+    const code = codeToFetch || placedOrder?.orderNumber || orderNumber;
+    if (!code) return;
+    setIsRefreshingStatus(true);
+    try {
+      const res = await fetch(`/api/orders/track?q=${encodeURIComponent(code)}`, {
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const found = Array.isArray(data.orders) ? data.orders[0] : null;
+        if (found) {
+          setLiveOrderStatus(found.status || 'new');
+          setLiveOrderUpdatedAt(found.updatedAt || found.createdAt || '');
+          setLivePaymentVerification(found.paymentVerificationStatus || null);
+        }
+      }
+    } catch {}
+    finally {
+      setIsRefreshingStatus(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!orderSuccess || !placedOrder?.orderNumber) return;
+    const code = placedOrder.orderNumber;
+    const interval = setInterval(() => {
+      refreshLiveOrderStatus(code);
+    }, 15000);
+    return () => clearInterval(interval);
+  }, [orderSuccess, placedOrder?.orderNumber]);
+
   if (orderSuccess && placedOrder) {
     return (
-      <div className="max-w-3xl mx-auto px-4 py-10">
+      <div className="max-w-3xl mx-auto px-4 py-8 sm:py-10 space-y-6">
         {/* Print Stylesheet for clean invoice printing */}
         <style jsx global>{`
           @media print {
@@ -1213,78 +1266,148 @@ I would like to follow up on order status and delivery.`
         `}</style>
 
         {/* Top Header & Confirmation Banner */}
-        <div className="text-center mb-8">
+        <div className="text-center">
           <div className="w-16 h-16 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto mb-4 border border-emerald-200 dark:border-emerald-800 shadow-xs">
             <CheckCircle2 className="h-9 w-9" />
           </div>
 
-          <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-main)] mb-2">
-            {isAr ? 'تم استلام وتأكيد طلبك بنجاح' : 'Order Placed & Confirmed Successfully'}
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[var(--text-main)] mb-2">
+            {isAr ? 'تم استلام طلبك بنجاح وهو الآن قيد المراجعة' : 'Order Received & Under Review'}
           </h1>
 
           <p className="text-[var(--text-secondary)] text-sm max-w-lg mx-auto leading-relaxed">
             {placedOrder.paymentReceipt
               ? (isAr
-                  ? 'شكراً لاختيارك جيفورا. تم استلام تفاصيل هديتك وإيصال التحويل، وجاري مراجعته وتجهيز طلبك للتسليم في الموعد المحدد.'
-                  : 'Thank you for choosing Givora. Your order and transfer proof have been received and are being processed.')
+                  ? 'شكراً لاختيارك جيفورا. تم استلام طلبك وإيصال التحويل بنجاح، وطلبك الآن قيد المراجعة وهتتحدث حالته هنا تلقائياً فور تأكيده.'
+                  : 'Thank you for choosing Givora. Your order and transfer receipt are now under review.')
               : (isAr
-                  ? 'شكراً لاختيارك جيفورا. تم تسجيل طلبك وبدأ فريقنا في تجهيز هديتك بأعلى معايير الجودة والدقة.'
-                  : 'Thank you for choosing Givora. Your gift order has been registered and is being prepared with utmost care.')}
+                  ? 'شكراً لاختيارك جيفورا. تم تسجيل طلبك بنجاح وهو الآن قيد المراجعة من فريقنا وهتتحدث حالته هنا تلقائياً أول بأول.'
+                  : 'Thank you for choosing Givora. Your order has been registered and is now under review.')}
           </p>
+        </div>
 
-          {/* Quick Action Buttons Toolbar */}
-          <div className="no-print mt-6 flex flex-wrap items-center justify-center gap-2.5">
-            {/* Save / Print Receipt */}
-            <button
-              type="button"
-              onClick={handlePrintReceipt}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-900 text-xs font-bold transition-all shadow-xs cursor-pointer"
-            >
-              <Printer className="h-4 w-4" />
-              <span>{isAr ? 'حفظ / طباعة الإيصال (PDF)' : 'Print / Save Receipt'}</span>
-            </button>
-
-            {/* Copy Full Receipt Text */}
-            <button
-              type="button"
-              onClick={handleCopyReceipt}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] hover:bg-[var(--bg-secondary)] text-[var(--text-main)] text-xs font-semibold transition-all shadow-xs cursor-pointer"
-            >
-              {isReceiptCopied ? (
-                <>
-                  <Check className="h-4 w-4 text-emerald-600" />
-                  <span className="text-emerald-600">{isAr ? 'تم نسخ الإيصال بنجاح' : 'Receipt Copied!'}</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-4 w-4" />
-                  <span>{isAr ? 'نسخ تفاصيل الإيصال لواتساب' : 'Copy Receipt for WhatsApp'}</span>
-                </>
-              )}
-            </button>
-
-            {/* WhatsApp Contact */}
-            <a
-              href={storeWhatsAppUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
-            >
-              <MessageCircle className="h-4 w-4" />
-              <span>{isAr ? 'تواصل معنا واتساب' : 'WhatsApp Support'}</span>
-            </a>
-
-            {/* Phone Call */}
-            {storeContact.contactPhone && (
-              <a
-                href={storePhoneTel}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm border border-neutral-300 dark:border-neutral-700 bg-[var(--card-bg)] hover:bg-[var(--bg-secondary)] text-[var(--text-main)] text-xs font-semibold transition-all cursor-pointer"
-              >
-                <Phone className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />
-                <span>{isAr ? 'اتصال بالمتجر' : 'Call Store'}</span>
-              </a>
-            )}
+        {/* IMPORTANT ALERT: Save Your Order Code Card */}
+        <div className="no-print rounded-md border-2 border-amber-500/40 bg-amber-500/10 p-4 sm:p-5 space-y-3">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0 mt-0.5">
+              <AlertCircle className="h-5 w-5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h2 className="text-sm sm:text-base font-extrabold text-amber-900 dark:text-amber-200">
+                {isAr ? 'تنبيه مهم: احتفظ بكود طلبك!' : 'Important: Save Your Order Code!'}
+              </h2>
+              <p className="text-xs sm:text-sm text-amber-900/80 dark:text-amber-200/80 mt-0.5 leading-relaxed">
+                {isAr
+                  ? 'احفظ كود الطلب ده (أو خُد سكرين شوت) عشان تقدر تتابع حالة شحنتك لحظة بلحظة من صفحة «تتبع طلبك» بكود الطلب أو برقم تليفونك.'
+                  : 'Keep this order code (or take a screenshot) so you can track your shipment anytime from the Track Order page using your code or phone number.'}
+              </p>
+            </div>
           </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-2 border-t border-amber-500/25">
+            <div className="flex items-center justify-between sm:justify-start gap-3 px-3.5 py-2.5 rounded-sm bg-white dark:bg-neutral-900 border border-amber-500/30">
+              <span className="text-xs font-bold text-neutral-500">
+                {isAr ? 'كود الطلب:' : 'Order Code:'}
+              </span>
+              <span className="font-mono text-base sm:text-lg font-black text-neutral-950 dark:text-white tracking-wider" dir="ltr">
+                {placedOrder.orderNumber}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => copyToClipboard(placedOrder.orderNumber, 'save-order-code')}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-sm bg-neutral-950 text-white dark:bg-white dark:text-black text-xs font-extrabold hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                {copiedKey === 'save-order-code' ? (
+                  <>
+                    <Check className="h-4 w-4 text-emerald-400 dark:text-emerald-600" />
+                    <span>{isAr ? 'تم النسخ!' : 'Copied!'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-4 w-4" />
+                    <span>{isAr ? 'نسخ كود الطلب' : 'Copy Code'}</span>
+                  </>
+                )}
+              </button>
+
+              <Link
+                href={`/${locale}/track-order?q=${encodeURIComponent(placedOrder.orderNumber)}`}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-sm border border-neutral-900 dark:border-white bg-white/80 dark:bg-neutral-900 text-neutral-950 dark:text-white text-xs font-extrabold hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+              >
+                <Truck className="h-4 w-4" />
+                <span>{isAr ? 'تتبع طلبك' : 'Track Order'}</span>
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        {/* LIVE ORDER STATUS TRACKER (Auto-updates when Admin changes status!) */}
+        <div className="no-print">
+          <OrderStatusTracker
+            status={liveOrderStatus}
+            updatedAt={liveOrderUpdatedAt || placedOrder.createdAt}
+            locale={locale}
+            isRefreshing={isRefreshingStatus}
+            onRefresh={() => refreshLiveOrderStatus(placedOrder.orderNumber)}
+            paymentVerificationStatus={livePaymentVerification}
+          />
+        </div>
+
+        {/* Quick Action Buttons Toolbar */}
+        <div className="no-print flex flex-wrap items-center justify-center gap-2.5">
+          {/* Save / Print Receipt */}
+          <button
+            type="button"
+            onClick={handlePrintReceipt}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-900 text-xs font-bold transition-all shadow-xs cursor-pointer"
+          >
+            <Printer className="h-4 w-4" />
+            <span>{isAr ? 'حفظ / طباعة الإيصال (PDF)' : 'Print / Save Receipt'}</span>
+          </button>
+
+          {/* Copy Full Receipt Text */}
+          <button
+            type="button"
+            onClick={handleCopyReceipt}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] hover:bg-[var(--bg-secondary)] text-[var(--text-main)] text-xs font-semibold transition-all shadow-xs cursor-pointer"
+          >
+            {isReceiptCopied ? (
+              <>
+                <Check className="h-4 w-4 text-emerald-600" />
+                <span className="text-emerald-600">{isAr ? 'تم نسخ الإيصال بنجاح' : 'Receipt Copied!'}</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-4 w-4" />
+                <span>{isAr ? 'نسخ تفاصيل الإيصال لواتساب' : 'Copy Receipt for WhatsApp'}</span>
+              </>
+            )}
+          </button>
+
+          {/* WhatsApp Contact */}
+          <a
+            href={storeWhatsAppUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+          >
+            <MessageCircle className="h-4 w-4" />
+            <span>{isAr ? 'تواصل معنا واتساب' : 'WhatsApp Support'}</span>
+          </a>
+
+          {/* Phone Call */}
+          {storeContact.contactPhone && (
+            <a
+              href={storePhoneTel}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm border border-neutral-300 dark:border-neutral-700 bg-[var(--card-bg)] hover:bg-[var(--bg-secondary)] text-[var(--text-main)] text-xs font-semibold transition-all cursor-pointer"
+            >
+              <Phone className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />
+              <span>{isAr ? 'اتصال بالمتجر' : 'Call Store'}</span>
+            </a>
+          )}
         </div>
 
         {/* Printable Receipt Wrapper */}
@@ -1299,7 +1422,7 @@ I would like to follow up on order status and delivery.`
                 {storeContact.siteNameAr || 'GIVORA'}
               </span>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                {isAr ? 'متجر الهدايا الفاخرة والمطبوعات المخصصة' : 'Luxury Gifts & Personalized Creations'}
+                {isAr ? 'متجر المنتجات التريندي وبوكسات الهدايا' : 'Trendy Lifestyle & Gift Boxes Store'}
               </p>
             </div>
 

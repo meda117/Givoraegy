@@ -1,6 +1,7 @@
 import { StoreHeader } from '@/components/store/layout/header';
 import { StoreFooter } from '@/components/store/layout/footer';
 import { AnnouncementBar } from '@/components/store/layout/announcement-bar';
+import { FloatingConcierge } from '@/components/store/layout/floating-concierge';
 
 export default function StoreLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -11,6 +12,7 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
         {children}
       </main>
       <StoreFooter />
+      <FloatingConcierge />
     </>
   );
 }
