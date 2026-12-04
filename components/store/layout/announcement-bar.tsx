@@ -51,12 +51,19 @@ const DEFAULT_CONFIG: AnnouncementBarConfig = {
   ],
 };
 
-export function AnnouncementBar() {
+export function AnnouncementBar({
+  initialConfig,
+}: {
+  initialConfig?: AnnouncementBarConfig | null;
+}) {
   const pathname = usePathname();
   const locale: Locale = pathname.startsWith('/en') ? 'en' : 'ar';
   const isAr = locale === 'ar';
 
-  const [config, setConfig] = useState<AnnouncementBarConfig>(DEFAULT_CONFIG);
+  // Use live SSR config immediately (zero flash of stale defaults!)
+  const [config, setConfig] = useState<AnnouncementBarConfig | null>(
+    initialConfig ? { ...DEFAULT_CONFIG, ...initialConfig } : null
+  );
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [timeLeft, setTimeLeft] = useState<{ hours: string; minutes: string; seconds: string }>({
     hours: '24',
@@ -71,14 +78,17 @@ export function AnnouncementBar() {
       (snap) => {
         if (snap.exists()) {
           const data = snap.data() as Partial<AnnouncementBarConfig>;
-          setConfig((prev) => ({
-            ...prev,
+          setConfig({
+            ...DEFAULT_CONFIG,
             ...data,
-          }));
+          });
+        } else {
+          setConfig(DEFAULT_CONFIG);
         }
       },
       (err) => {
         console.warn('Failed to listen to announcement bar config:', err);
+        setConfig((prev) => prev || DEFAULT_CONFIG);
       }
     );
 
@@ -87,7 +97,7 @@ export function AnnouncementBar() {
 
   // Slider mode rotation
   useEffect(() => {
-    if (config.mode !== 'slider') return;
+    if (!config || config.mode !== 'slider') return;
     const messages = config.messages || DEFAULT_CONFIG.messages || [];
     if (messages.length <= 1) return;
 
@@ -96,11 +106,11 @@ export function AnnouncementBar() {
     }, 4500);
 
     return () => clearInterval(interval);
-  }, [config.mode, config.messages]);
+  }, [config?.mode, config?.messages]);
 
   // Countdown timer clock
   useEffect(() => {
-    if (config.mode !== 'countdown') return;
+    if (!config || config.mode !== 'countdown') return;
 
     const target = config.countdownEndDate
       ? new Date(config.countdownEndDate).getTime()
@@ -124,10 +134,10 @@ export function AnnouncementBar() {
     updateTimer();
     const timerInterval = setInterval(updateTimer, 1000);
     return () => clearInterval(timerInterval);
-  }, [config.mode, config.countdownEndDate]);
+  }, [config?.mode, config?.countdownEndDate]);
 
-  // Don't render if explicitly hidden from admin
-  if (!config.isVisible) return null;
+  // Don't render until live config is known OR if explicitly hidden from admin
+  if (!config || !config.isVisible) return null;
 
   const messages = config.messages && config.messages.length > 0 ? config.messages : DEFAULT_CONFIG.messages!;
 

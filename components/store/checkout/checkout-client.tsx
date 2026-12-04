@@ -715,43 +715,25 @@ export function CheckoutClient({ locale }: CheckoutClientProps) {
     setUploadingItemIds((prev) => ({ ...prev, [itemId]: true }));
     try {
       const file = files[0];
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('folder', '/givora/customizations');
-      formData.append('fileName', `order-${Date.now()}-${file.name}`);
+      const { uploadToImageKit } = await import('@/lib/imagekit/service');
+      const uploaded = await uploadToImageKit(
+        file,
+        '/givora/customizations',
+        `order-${Date.now()}-${file.name}`,
+        { maxDimension: 1400, quality: 0.8 }
+      );
 
-      const res = await fetch('/api/imagekit/upload', {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        setItemCustomizations((prev) => ({
-          ...prev,
-          [itemId]: {
-            uploadedImages: [
-              ...(prev[itemId]?.uploadedImages || []),
-              { url: data.url, fileName: file.name, fileId: data.fileId },
-            ],
-            engravingText: prev[itemId]?.engravingText || '',
-            engravingDate: prev[itemId]?.engravingDate || '',
-          },
-        }));
-      } else {
-        const fallbackUrl = URL.createObjectURL(file);
-        setItemCustomizations((prev) => ({
-          ...prev,
-          [itemId]: {
-            uploadedImages: [
-              ...(prev[itemId]?.uploadedImages || []),
-              { url: fallbackUrl, fileName: file.name },
-            ],
-            engravingText: prev[itemId]?.engravingText || '',
-            engravingDate: prev[itemId]?.engravingDate || '',
-          },
-        }));
-      }
+      setItemCustomizations((prev) => ({
+        ...prev,
+        [itemId]: {
+          uploadedImages: [
+            ...(prev[itemId]?.uploadedImages || []),
+            { url: uploaded.url, fileName: file.name, fileId: uploaded.fileId },
+          ],
+          engravingText: prev[itemId]?.engravingText || '',
+          engravingDate: prev[itemId]?.engravingDate || '',
+        },
+      }));
     } catch (err) {
       console.warn('Image upload error:', err);
     } finally {

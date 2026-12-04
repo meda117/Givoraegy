@@ -92,11 +92,14 @@ export const DEFAULT_HERO_SLIDES: HeroSlide[] = [
 
 interface HeroBannerProps {
   locale: Locale;
+  initialSlides?: HeroSlide[];
 }
 
-export function HeroBanner({ locale }: HeroBannerProps) {
+export function HeroBanner({ locale, initialSlides }: HeroBannerProps) {
   const isAr = locale === 'ar';
-  const [slides, setSlides] = useState<HeroSlide[]>(DEFAULT_HERO_SLIDES);
+  const [slides, setSlides] = useState<HeroSlide[]>(
+    initialSlides && initialSlides.length > 0 ? initialSlides : DEFAULT_HERO_SLIDES
+  );
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const timerRef = useRef<NodeJS.Timeout | null>(null);

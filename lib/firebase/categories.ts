@@ -36,29 +36,19 @@ export const DEFAULT_MAIN_CATEGORIES: MainCategoryConfig[] = [
   },
 ];
 
-let memoryCategoriesCache: { data: MainCategoryConfig[]; timestamp: number } | null = null;
-
-export async function getMainCategories(forceRefresh = false): Promise<MainCategoryConfig[]> {
-  const now = Date.now();
-  if (!forceRefresh && memoryCategoriesCache && now - memoryCategoriesCache.timestamp < 30000) {
-    return memoryCategoriesCache.data;
-  }
-
+export async function getMainCategories(_forceRefresh = false): Promise<MainCategoryConfig[]> {
   try {
     const snap = await getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'main_categories'));
     if (snap.exists()) {
       const data = snap.data();
       if (Array.isArray(data.items) && data.items.length > 0) {
-        const sorted = (data.items as MainCategoryConfig[]).sort((a, b) => (a.order || 0) - (b.order || 0));
-        memoryCategoriesCache = { data: sorted, timestamp: now };
-        return sorted;
+        return (data.items as MainCategoryConfig[]).sort((a, b) => (a.order || 0) - (b.order || 0));
       }
     }
   } catch (err) {
     console.warn('Failed to load main categories from Firestore, using defaults:', err);
   }
 
-  memoryCategoriesCache = { data: DEFAULT_MAIN_CATEGORIES, timestamp: now };
   return DEFAULT_MAIN_CATEGORIES;
 }
 
@@ -89,7 +79,6 @@ export async function saveMainCategories(items: MainCategoryConfig[]): Promise<v
     },
     { merge: true }
   );
-  memoryCategoriesCache = { data: sorted, timestamp: Date.now() };
 }
 
 export function listenMainCategories(callback: (categories: MainCategoryConfig[]) => void): () => void {
@@ -100,7 +89,6 @@ export function listenMainCategories(callback: (categories: MainCategoryConfig[]
         const data = snap.data();
         if (Array.isArray(data.items) && data.items.length > 0) {
           const sorted = (data.items as MainCategoryConfig[]).sort((a, b) => (a.order || 0) - (b.order || 0));
-          memoryCategoriesCache = { data: sorted, timestamp: Date.now() };
           callback(sorted);
           return;
         }

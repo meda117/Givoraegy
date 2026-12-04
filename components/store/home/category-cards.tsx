@@ -8,9 +8,17 @@ import { db } from '@/lib/firebase/client';
 import { listenMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
 import type { MainCategoryConfig, Locale } from '@/types';
 
-export function CategoryCards({ locale }: { locale: Locale }) {
+export function CategoryCards({
+  locale,
+  initialCategories,
+}: {
+  locale: Locale;
+  initialCategories?: MainCategoryConfig[];
+}) {
   const isAr = locale === 'ar';
-  const [categories, setCategories] = useState<MainCategoryConfig[]>(DEFAULT_MAIN_CATEGORIES);
+  const [categories, setCategories] = useState<MainCategoryConfig[]>(
+    initialCategories && initialCategories.length > 0 ? initialCategories : DEFAULT_MAIN_CATEGORIES
+  );
   const [fallbackImages, setFallbackImages] = useState<Record<string, string>>({});
 
   useEffect(() => {

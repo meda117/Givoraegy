@@ -1,5 +1,5 @@
 'use client';
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import Image from 'next/image';
 import { UploadCloud, CheckCircle2, AlertCircle, X, Loader2, FileImage } from 'lucide-react';
 import { uploadToImageKit } from '@/lib/imagekit/service';
@@ -27,8 +27,16 @@ export function ReceiptUploader({
     fileName: string;
     size: number;
   } | null>(null);
+  const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
   const [errorMessage, setErrorMessage] = useState('');
+
+  useEffect(() => {
+    return () => {
+      if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
+    };
+  }, [localPreviewUrl]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -36,53 +44,68 @@ export function ReceiptUploader({
 
     setErrorMessage('');
 
-    // Validate type
-    const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
-    if (!validTypes.includes(file.type)) {
+    if (!file.type.startsWith('image/')) {
       setErrorMessage(
         isAr
-          ? 'صيغة الملف غير مدعومة. يرجى رفع صورة بصيغة JPG أو PNG أو WEBP.'
-          : 'Unsupported file format. Please upload JPG, PNG, or WEBP.'
+          ? 'يرجى اختيار صورة صحيحة للإيصال (JPG أو PNG أو WEBP).'
+          : 'Please select a valid image file (JPG, PNG, or WEBP).'
       );
       return;
     }
 
-    // Validate size (max 6MB)
-    if (file.size > 6 * 1024 * 1024) {
+    if (file.size > 15 * 1024 * 1024) {
       setErrorMessage(
         isAr
-          ? 'حجم الصورة كبير جداً. الحد الأقصى المسموح به 6 ميجابايت.'
-          : 'File size too large. Maximum allowed size is 6MB.'
+          ? 'حجم الصورة كبير جداً. الحد الأقصى المسموح به 15 ميجابايت.'
+          : 'File size is too large. Maximum allowed size is 15MB.'
       );
       return;
     }
+
+    // Show instant local preview immediately while compressing & uploading in < 1s
+    if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
+    const instantPreview = URL.createObjectURL(file);
+    setLocalPreviewUrl(instantPreview);
 
     setIsUploading(true);
+    setUploadProgress(10);
     try {
       const sanitizedName = `receipt_${Date.now()}_${file.name.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
-      const res = await uploadToImageKit(file, '/givora/receipts', sanitizedName);
+      const res = await uploadToImageKit(file, '/givora/receipts', sanitizedName, {
+        maxDimension: 1200,
+        quality: 0.78,
+        onProgress: (pct) => setUploadProgress(pct),
+      });
       const receiptData = {
         url: res.url,
         fileId: res.fileId,
         fileName: file.name,
         size: file.size,
       };
+      setUploadProgress(100);
       setUploadedReceipt(receiptData);
       onUploadSuccess(receiptData);
     } catch (err) {
       console.error('Receipt upload failed:', err);
+      setLocalPreviewUrl(null);
       setErrorMessage(
         isAr
-          ? 'تعذر رفع صورة الإيصال. يرجى التحقق من الاتصال وإعادة المحاولة.'
-          : 'Failed to upload receipt. Please check connection and try again.'
+          ? 'تعذر رفع صورة الإيصال. تأكد من الاتصال بالإنترنت وجرب مرة تانية.'
+          : 'Could not upload receipt. Please check your connection and try again.'
       );
     } finally {
       setIsUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
   const handleRemove = () => {
     setUploadedReceipt(null);
+    if (localPreviewUrl) {
+      URL.revokeObjectURL(localPreviewUrl);
+      setLocalPreviewUrl(null);
+    }
+    setUploadProgress(0);
     setErrorMessage('');
     if (fileInputRef.current) fileInputRef.current.value = '';
     onRemove();
@@ -96,13 +119,13 @@ export function ReceiptUploader({
           <span>{isAr ? 'صورة إيصال أو سكرين شوت التحويل' : 'Transfer Receipt Screenshot'}</span>
           {required && <span className="text-red-500">*</span>}
         </label>
-        <span className="text-[11px] text-[var(--text-secondary)]">JPG, PNG, WEBP (Max 6MB)</span>
+        <span className="text-[11px] text-[var(--text-secondary)]">JPG, PNG, WEBP</span>
       </div>
 
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/jpg"
+        accept="image/*"
         onChange={handleFileChange}
         className="hidden"
       />
@@ -112,16 +135,17 @@ export function ReceiptUploader({
           <div className="flex items-center gap-3 min-w-0">
             <div className="relative w-12 h-12 rounded-sm overflow-hidden border border-emerald-200 dark:border-emerald-800 flex-shrink-0 bg-white">
               <Image
-                src={uploadedReceipt.url}
+                src={localPreviewUrl || uploadedReceipt.url}
                 alt="Receipt preview"
                 fill
+                unoptimized={!!localPreviewUrl}
                 className="object-cover"
               />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
                 <CheckCircle2 className="h-3.5 w-3.5 flex-shrink-0" />
-                <span className="truncate">{isAr ? 'تم رفع الإيصال بنجاح' : 'Receipt uploaded successfully'}</span>
+                <span className="truncate">{isAr ? 'تم إرفاق الإيصال بنجاح' : 'Receipt attached successfully'}</span>
               </div>
               <p className="text-[11px] text-[var(--text-secondary)] truncate font-mono mt-0.5">
                 {uploadedReceipt.fileName}
@@ -143,14 +167,28 @@ export function ReceiptUploader({
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={isUploading}
-          className="w-full border-2 border-dashed border-[var(--border-color)] hover:border-black dark:hover:border-white rounded-sm p-6 flex flex-col items-center justify-center text-center bg-[var(--card-bg)] hover:bg-[var(--bg-secondary)] transition-all cursor-pointer group disabled:opacity-50"
+          className="w-full border-2 border-dashed border-[var(--border-color)] hover:border-black dark:hover:border-white rounded-sm p-5 sm:p-6 flex flex-col items-center justify-center text-center bg-[var(--card-bg)] hover:bg-[var(--bg-secondary)] transition-all cursor-pointer group disabled:opacity-90"
         >
           {isUploading ? (
-            <div className="flex flex-col items-center gap-2 py-2">
-              <Loader2 className="h-6 w-6 animate-spin text-[var(--text-main)]" />
-              <span className="text-xs font-medium text-[var(--text-secondary)]">
-                {isAr ? 'جاري رفع الإيصال إلى ImageKit...' : 'Uploading receipt...'}
+            <div className="flex flex-col items-center gap-2.5 py-1 w-full max-w-xs">
+              {localPreviewUrl ? (
+                <div className="relative w-14 h-14 rounded-sm overflow-hidden border border-[var(--border-color)] opacity-80">
+                  <Image src={localPreviewUrl} alt="" fill unoptimized className="object-cover" />
+                </div>
+              ) : (
+                <Loader2 className="h-6 w-6 animate-spin text-[var(--text-main)]" />
+              )}
+              <span className="text-xs font-bold text-[var(--text-main)]">
+                {isAr
+                  ? `جاري إرفاق إيصال التحويل... (${uploadProgress}%)`
+                  : `Attaching transfer receipt... (${uploadProgress}%)`}
               </span>
+              <div className="w-full h-1.5 bg-[var(--border-color)] rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-emerald-600 transition-all duration-150"
+                  style={{ width: `${uploadProgress}%` }}
+                />
+              </div>
             </div>
           ) : (
             <div className="flex flex-col items-center gap-2">

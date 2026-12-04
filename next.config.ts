@@ -46,6 +46,19 @@ const nextConfig: NextConfig = {
   },
   serverExternalPackages: ['firebase-admin'],
   devIndicators: false,
+  async headers() {
+    const noStoreHeaders = [
+      {
+        key: 'Cache-Control',
+        value: 'no-store, no-cache, must-revalidate, proxy-revalidate',
+      },
+    ];
+    return [
+      { source: '/:locale(ar|en)', headers: noStoreHeaders },
+      { source: '/:locale(ar|en)/:path*', headers: noStoreHeaders },
+      { source: '/api/:path*', headers: [{ key: 'Cache-Control', value: 'no-store, max-age=0' }] },
+    ];
+  },
 };
 
 export default withNextIntl(nextConfig);
