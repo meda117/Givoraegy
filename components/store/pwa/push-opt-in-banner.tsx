@@ -11,8 +11,8 @@ import {
   syncExistingPushSubscription,
 } from '@/lib/push/client';
 
-const DISMISS_KEY = 'givora_push_optin_dismissed_at';
-const ENABLED_KEY = 'givora_push_optin_enabled';
+const DISMISS_KEY = 'givora_push_optin_dismissed_v2';
+const ENABLED_KEY = 'givora_push_optin_enabled_v2';
 const DISMISS_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function PushOptInBanner() {
@@ -26,19 +26,28 @@ export function PushOptInBanner() {
   const [enabledSuccess, setEnabledSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Silently sync existing granted push subscription with signed-in customer info
+  // Silently sync existing granted push subscription with signed-in customer info (on mount & app resume)
   useEffect(() => {
     if (!isPushSupported()) return;
+    const syncPayload = {
+      role: 'customer' as const,
+      customerId: customer?.uid || '',
+      email: customer?.email || '',
+      phone: customer?.phone || '',
+      isStandalone: isStandalone || isAppInstalled,
+    };
+
     if (getNotificationPermission() === 'granted') {
-      syncExistingPushSubscription({
-        role: 'customer',
-        customerId: customer?.uid || '',
-        email: customer?.email || '',
-        phone: customer?.phone || '',
-        isStandalone: isStandalone || isAppInstalled,
-      });
+      syncExistingPushSubscription(syncPayload);
       setVisible(false);
-      return;
+
+      const handleResume = () => {
+        if (document.visibilityState === 'visible') {
+          syncExistingPushSubscription(syncPayload);
+        }
+      };
+      document.addEventListener('visibilitychange', handleResume);
+      return () => document.removeEventListener('visibilitychange', handleResume);
     }
 
     // Show clean opt-in bar inside installed app OR for signed-in customers if permission is still 'default'

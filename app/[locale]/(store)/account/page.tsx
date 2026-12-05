@@ -45,6 +45,7 @@ import { useCartStore } from '@/lib/store/cart';
 import { EGYPTIAN_GOVERNORATES } from '@/lib/data/egyptian-locations';
 import { GivoraLogo } from '@/components/shared/givora-logo';
 import { GivoraAuthForm } from '@/components/store/auth/auth-form';
+import { DevicePushStatusCard } from '@/components/store/pwa/device-push-status-card';
 import type { Locale, Order, Product } from '@/types';
 
 export default function AccountPage() {
@@ -539,6 +540,9 @@ export default function AccountPage() {
           </button>
         </div>
       )}
+
+      {/* Mobile / Device Push Notification Status & 1-Tap Activation Card */}
+      <DevicePushStatusCard locale={locale} />
 
       {/* Profile Header Bar */}
       <div className="bg-white dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800 rounded-sm p-6 sm:p-8 mb-8 shadow-xs">
