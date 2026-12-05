@@ -402,7 +402,7 @@ export default function AccountPage() {
 
           {/* Unified Luxury Sign-In & Sign-Up Form (Username/Email + Password + Google) */}
           <div className="max-w-md mx-auto mb-10">
-            <GivoraAuthForm locale={locale} fromApp={isStandalone} />
+            <GivoraAuthForm locale={locale} fromApp={isStandalone || isAppInstalled} />
           </div>
 
           {/* 3 Customer Benefits Cards */}

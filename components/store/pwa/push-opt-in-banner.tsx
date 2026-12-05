@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { Bell, X, CheckCircle2, Loader2 } from 'lucide-react';
+import { Bell, X, CheckCircle2, Loader2, AlertCircle } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useCustomerAuth } from '@/lib/store/customer-auth-context';
 import { usePwa } from '@/lib/store/pwa-context';
@@ -12,17 +12,19 @@ import {
 } from '@/lib/push/client';
 
 const DISMISS_KEY = 'givora_push_optin_dismissed_at';
+const ENABLED_KEY = 'givora_push_optin_enabled';
 const DISMISS_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function PushOptInBanner() {
   const pathname = usePathname();
   const isAr = !pathname.startsWith('/en');
   const { customer } = useCustomerAuth();
-  const { isStandalone } = usePwa();
+  const { isStandalone, isAppInstalled } = usePwa();
 
   const [visible, setVisible] = useState(false);
   const [enabling, setEnabling] = useState(false);
   const [enabledSuccess, setEnabledSuccess] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Silently sync existing granted push subscription with signed-in customer info
   useEffect(() => {
@@ -33,24 +35,30 @@ export function PushOptInBanner() {
         customerId: customer?.uid || '',
         email: customer?.email || '',
         phone: customer?.phone || '',
-        isStandalone,
+        isStandalone: isStandalone || isAppInstalled,
       });
       setVisible(false);
       return;
     }
 
     // Show clean opt-in bar inside installed app OR for signed-in customers if permission is still 'default'
-    if (getNotificationPermission() !== 'default') return;
+    if (getNotificationPermission() !== 'default') {
+      setVisible(false);
+      return;
+    }
     if (!isStandalone && !customer?.uid) return;
 
     try {
+      if (localStorage.getItem(ENABLED_KEY) === '1' && getNotificationPermission() === 'granted') {
+        return;
+      }
       const dismissedAt = Number(localStorage.getItem(DISMISS_KEY) || '0');
       if (dismissedAt && Date.now() - dismissedAt < DISMISS_TTL_MS) return;
     } catch {}
 
-    const timer = setTimeout(() => setVisible(true), 4500);
+    const timer = setTimeout(() => setVisible(true), 3500);
     return () => clearTimeout(timer);
-  }, [customer?.uid, customer?.email, customer?.phone, isStandalone]);
+  }, [customer?.uid, customer?.email, customer?.phone, isStandalone, isAppInstalled]);
 
   if (!visible || pathname.includes('/admin') || pathname.includes('/checkout')) return null;
 
@@ -63,27 +71,48 @@ export function PushOptInBanner() {
 
   const handleEnable = async () => {
     setEnabling(true);
+    setErrorMsg(null);
+
     const res = await subscribeToPush({
       role: 'customer',
       customerId: customer?.uid || '',
       email: customer?.email || '',
       phone: customer?.phone || '',
-      isStandalone,
+      isStandalone: isStandalone || isAppInstalled,
     });
     setEnabling(false);
-    if (res.success) {
+
+    if (res.success || res.permission === 'granted') {
       setEnabledSuccess(true);
-      setTimeout(() => setVisible(false), 2000);
+      try {
+        localStorage.setItem(ENABLED_KEY, '1');
+        localStorage.setItem(DISMISS_KEY, String(Date.now()));
+      } catch {}
+      setTimeout(() => setVisible(false), 1600);
     } else if (res.permission === 'denied') {
+      try {
+        localStorage.setItem(DISMISS_KEY, String(Date.now()));
+      } catch {}
       setVisible(false);
+    } else {
+      setErrorMsg(
+        res.error || (isAr ? 'تعذر تفعيل الإشعارات، حاول مرة أخرى' : 'Could not enable notifications')
+      );
     }
   };
 
   return (
-    <div className="fixed top-20 start-3 end-3 sm:start-auto sm:end-6 sm:w-[370px] z-40 print:hidden animate-in fade-in slide-in-from-top-3 duration-300">
-      <div className="rounded-xl bg-white/95 dark:bg-[#141414]/95 backdrop-blur-xl border border-neutral-200 dark:border-neutral-800 shadow-[0_18px_45px_-12px_rgba(0,0,0,0.3)] p-3.5 flex items-start gap-3">
+    <div
+      className="fixed start-3 end-3 sm:start-auto sm:end-6 sm:w-[375px] z-[70] print:hidden animate-in fade-in slide-in-from-top-3 duration-300"
+      style={{ top: 'calc(env(safe-area-inset-top, 0px) + 112px)' }}
+    >
+      <div className="rounded-xl bg-white/98 dark:bg-[#141414]/98 backdrop-blur-xl border border-neutral-200 dark:border-neutral-800 shadow-[0_18px_45px_-12px_rgba(0,0,0,0.35)] p-3.5 flex items-start gap-3">
         <div className="w-9 h-9 rounded-full bg-neutral-950 text-[#D4AF37] dark:bg-white dark:text-neutral-950 flex items-center justify-center shrink-0">
-          {enabledSuccess ? <CheckCircle2 className="h-4 w-4 text-emerald-500" /> : <Bell className="h-4 w-4" />}
+          {enabledSuccess ? (
+            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+          ) : (
+            <Bell className="h-4 w-4" />
+          )}
         </div>
 
         <div className="flex-1 min-w-0">
@@ -101,6 +130,12 @@ export function PushOptInBanner() {
                   ? 'خليك أول واحد يعرف بالمنتجات الجديدة والعروض والخصومات وتحديثات طلبك.'
                   : 'Be the first to know about new drops, exclusive discounts & order updates.'}
               </p>
+              {errorMsg && (
+                <p className="text-[11px] font-bold text-red-600 dark:text-red-400 mt-1.5 flex items-center gap-1">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                  <span>{errorMsg}</span>
+                </p>
+              )}
               <div className="flex items-center gap-2 mt-2.5">
                 <button
                   type="button"
@@ -108,7 +143,11 @@ export function PushOptInBanner() {
                   disabled={enabling}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-[11px] font-extrabold hover:opacity-90 cursor-pointer disabled:opacity-60"
                 >
-                  {enabling ? <Loader2 className="h-3 w-3 animate-spin" /> : <Bell className="h-3 w-3" />}
+                  {enabling ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Bell className="h-3 w-3" />
+                  )}
                   <span>{isAr ? 'تفعيل الإشعارات' : 'Enable Now'}</span>
                 </button>
                 <button

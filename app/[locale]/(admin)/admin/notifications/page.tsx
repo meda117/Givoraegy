@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { EmptyState } from '@/components/ui/empty-state';
 import { subscribeToPush, getNotificationPermission, isPushSupported } from '@/lib/push/client';
+import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import { usePwa } from '@/lib/store/pwa-context';
 
 interface BroadcastRecord {
@@ -96,20 +97,33 @@ export default function AdminNotificationsPage() {
   const loadStatsAndHistory = async () => {
     setIsLoading(true);
     try {
+      const authHeaders = await getAdminAuthHeaders();
       const [statsRes, historyApiRes] = await Promise.all([
-        fetch('/api/push/subscribe', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch('/api/push/history', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch('/api/push/subscribe', { cache: 'no-store', headers: authHeaders }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch('/api/push/history', { cache: 'no-store', headers: authHeaders }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
 
-      if (statsRes) {
-        setStats({
-          customerSubscribers: Number(statsRes.customerSubscribers) || 0,
-          adminSubscribers: Number(statsRes.adminSubscribers) || 0,
-          isConfigured: Boolean(statsRes.isConfigured),
-        });
+      let customerSubscribers = Number(statsRes?.customerSubscribers) || 0;
+      let adminSubscribers = Number(statsRes?.adminSubscribers) || 0;
+
+      // Client Firestore fallback for subscriber counts if API returned 0
+      if (customerSubscribers === 0 && adminSubscribers === 0) {
+        const subSnap = await getDocs(collection(db, 'push_subscriptions')).catch(() => null);
+        if (subSnap && !subSnap.empty) {
+          subSnap.forEach((d) => {
+            if (d.data()?.role === 'admin') adminSubscribers += 1;
+            else customerSubscribers += 1;
+          });
+        }
       }
 
-      if (historyApiRes && Array.isArray(historyApiRes.history)) {
+      setStats({
+        customerSubscribers,
+        adminSubscribers,
+        isConfigured: statsRes ? Boolean(statsRes.isConfigured) : true,
+      });
+
+      if (historyApiRes && Array.isArray(historyApiRes.history) && historyApiRes.history.length > 0) {
         setHistory(historyApiRes.history);
       } else {
         const snap = await getDocs(collection(db, 'notifications')).catch(() => null);
@@ -120,6 +134,8 @@ export default function AdminNotificationsPage() {
           });
           loaded.sort((a, b) => new Date(b.sentAt).getTime() - new Date(a.sentAt).getTime());
           setHistory(loaded);
+        } else if (historyApiRes && Array.isArray(historyApiRes.history)) {
+          setHistory(historyApiRes.history);
         }
       }
     } finally {
@@ -172,9 +188,10 @@ export default function AdminNotificationsPage() {
     setSentFeedback(null);
 
     try {
+      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
       const res = await fetch('/api/push/send', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           type: campaignType,
           target: 'customers',

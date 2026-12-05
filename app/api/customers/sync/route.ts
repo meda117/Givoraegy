@@ -1,11 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { restGetDoc, restSetDoc } from '@/lib/firebase/server-firestore';
 
 export const runtime = 'nodejs';
 
 function normalizeUsername(raw?: string): string {
   if (!raw) return '';
   return raw.trim().toLowerCase().replace(/^@+/, '');
+}
+
+function decodeJwtPayload(token: string): { uid?: string; email?: string; name?: string; picture?: string } | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = Buffer.from(base64, 'base64').toString('utf8');
+    const parsed = JSON.parse(json);
+    const uid = parsed.user_id || parsed.sub;
+    if (!uid || typeof uid !== 'string') return null;
+    return {
+      uid,
+      email: typeof parsed.email === 'string' ? parsed.email : '',
+      name: typeof parsed.name === 'string' ? parsed.name : '',
+      picture: typeof parsed.picture === 'string' ? parsed.picture : '',
+    };
+  } catch {
+    return null;
+  }
 }
 
 async function tryGetAdmin() {
@@ -33,57 +54,130 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Missing auth token' }, { status: 401 });
     }
 
-    const admin = await tryGetAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: 'Admin SDK not configured' }, { status: 503 });
-    }
-
-    const decoded = await admin.adminAuth.verifyIdToken(idToken);
-    const uid = decoded.uid;
     const body = await req.json();
+    const admin = await tryGetAdmin();
+
+    let uid = '';
+    let tokenEmail = '';
+    let tokenName = '';
+    let tokenPicture = '';
+
+    if (admin) {
+      const decoded = await admin.adminAuth.verifyIdToken(idToken);
+      uid = decoded.uid;
+      tokenEmail = decoded.email || '';
+      tokenName = decoded.name || '';
+      tokenPicture = decoded.picture || '';
+    } else {
+      // Firestore REST verifies the Firebase Auth JWT signature & rules (isOwner(uid)) server-side at Google!
+      const claims = decodeJwtPayload(idToken);
+      if (!claims?.uid) {
+        return NextResponse.json({ success: false, error: 'Invalid auth token' }, { status: 401 });
+      }
+      uid = claims.uid;
+      tokenEmail = claims.email || '';
+      tokenName = claims.name || '';
+      tokenPicture = claims.picture || '';
+    }
 
     const firstName = String(body?.firstName || '').trim();
     const lastName = String(body?.lastName || '').trim();
     const displayName =
       String(body?.displayName || '').trim() ||
       `${firstName} ${lastName}`.trim() ||
-      decoded.name ||
+      tokenName ||
       'عميل جيفورا';
     const username = normalizeUsername(body?.username);
-    const email = String(body?.email || decoded.email || '').trim().toLowerCase();
+    const email = String(body?.email || tokenEmail || '').trim().toLowerCase();
     const phone = String(body?.phone || '').trim();
     const whatsappNumber = String(body?.whatsappNumber || phone || '').trim();
-    const photoURL = String(body?.photoURL || decoded.picture || '').trim();
+    const photoURL = String(body?.photoURL || tokenPicture || '').trim();
     const authProvider = body?.authProvider === 'password' ? 'password' : 'google';
     const registeredFromApp = Boolean(body?.registeredFromApp);
 
     const nowIso = new Date().toISOString();
 
-    // Reserve username atomically if provided
+    if (admin) {
+      if (username && username.length >= 3) {
+        const unameRef = admin.adminDb.collection(COLLECTIONS.USERNAMES).doc(username);
+        const existingUname = await unameRef.get();
+        if (existingUname.exists && existingUname.data()?.uid !== uid) {
+          return NextResponse.json(
+            { success: false, error: 'اسم المستخدم مستخدم بالفعل، اختر اسماً آخر.' },
+            { status: 409 }
+          );
+        }
+        await unameRef.set({ uid, username, email, updatedAt: nowIso }, { merge: true });
+      }
+
+      const custRef = admin.adminDb.collection(COLLECTIONS.CUSTOMERS).doc(uid);
+      const existingSnap = await custRef.get();
+      const existingData = existingSnap.exists ? existingSnap.data() || {} : {};
+
+      const profilePayload: Record<string, any> = {
+        uid,
+        email: email || existingData.email || '',
+        firstName: firstName || existingData.firstName || '',
+        lastName: lastName || existingData.lastName || '',
+        displayName: displayName || existingData.displayName || 'عميل جيفورا',
+        name: displayName || existingData.name || 'عميل جيفورا',
+        ...(username ? { username } : existingData.username ? { username: existingData.username } : {}),
+        phone: phone || existingData.phone || '',
+        whatsappNumber: whatsappNumber || existingData.whatsappNumber || phone || existingData.phone || '',
+        photoURL: photoURL || existingData.photoURL || '',
+        authProvider: existingData.authProvider || authProvider,
+        registeredFromApp: Boolean(existingData.registeredFromApp) || registeredFromApp,
+        usedApp: Boolean(existingData.usedApp) || Boolean(existingData.registeredFromApp) || registeredFromApp,
+        savedAddresses: Array.isArray(existingData.savedAddresses) ? existingData.savedAddresses : [],
+        ordersCount: typeof existingData.ordersCount === 'number' ? existingData.ordersCount : 0,
+        totalSpent: typeof existingData.totalSpent === 'number' ? existingData.totalSpent : 0,
+        createdAt: existingData.createdAt || nowIso,
+        lastLoginAt: nowIso,
+        lastActiveAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      await custRef.set(profilePayload, { merge: true });
+      await admin.adminDb
+        .collection(COLLECTIONS.USERS)
+        .doc(uid)
+        .set(
+          {
+            uid,
+            email: profilePayload.email,
+            displayName: profilePayload.displayName,
+            username: profilePayload.username || '',
+            phone: profilePayload.phone,
+            whatsappNumber: profilePayload.whatsappNumber,
+            role: 'customer',
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+
+      return NextResponse.json({ success: true, profile: profilePayload });
+    }
+
+    // Zero-Admin-SDK path: Firestore REST API authenticated with the customer's verified Firebase ID token!
     if (username && username.length >= 3) {
-      const unameRef = admin.adminDb.collection(COLLECTIONS.USERNAMES).doc(username);
-      const existingUname = await unameRef.get();
-      if (existingUname.exists && existingUname.data()?.uid !== uid) {
+      const existingUname = await restGetDoc(COLLECTIONS.USERNAMES, username, idToken).catch(() => null);
+      if (existingUname && existingUname.uid && existingUname.uid !== uid) {
         return NextResponse.json(
           { success: false, error: 'اسم المستخدم مستخدم بالفعل، اختر اسماً آخر.' },
           { status: 409 }
         );
       }
-      await unameRef.set(
-        {
-          uid,
-          username,
-          email,
-          updatedAt: nowIso,
-        },
-        { merge: true }
-      );
+      await restSetDoc(
+        COLLECTIONS.USERNAMES,
+        username,
+        { uid, username, email, updatedAt: nowIso },
+        idToken,
+        false
+      ).catch(() => {});
     }
 
-    const custRef = admin.adminDb.collection(COLLECTIONS.CUSTOMERS).doc(uid);
-    const existingSnap = await custRef.get();
-    const existingData = existingSnap.exists ? existingSnap.data() || {} : {};
-
+    const existingData: Record<string, any> =
+      (await restGetDoc(COLLECTIONS.CUSTOMERS, uid, idToken).catch(() => null)) || {};
     const profilePayload: Record<string, any> = {
       uid,
       email: email || existingData.email || '',
@@ -107,24 +201,7 @@ export async function POST(req: NextRequest) {
       updatedAt: nowIso,
     };
 
-    await custRef.set(profilePayload, { merge: true });
-    await admin.adminDb
-      .collection(COLLECTIONS.USERS)
-      .doc(uid)
-      .set(
-        {
-          uid,
-          email: profilePayload.email,
-          displayName: profilePayload.displayName,
-          username: profilePayload.username || '',
-          phone: profilePayload.phone,
-          whatsappNumber: profilePayload.whatsappNumber,
-          role: 'customer',
-          updatedAt: nowIso,
-        },
-        { merge: true }
-      );
-
+    await restSetDoc(COLLECTIONS.CUSTOMERS, uid, profilePayload, idToken, true);
     return NextResponse.json({ success: true, profile: profilePayload });
   } catch (err: any) {
     console.error('[API /customers/sync] Error:', err);

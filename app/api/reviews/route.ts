@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { sendLuxuryPushNotification } from '@/lib/push/server';
+import { extractBearerToken, restSetDoc } from '@/lib/firebase/server-firestore';
 
 export const runtime = 'nodejs';
 
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest) {
     const customerCity = String(body?.customerCity || '').trim();
     const customerPhone = String(body?.customerPhone || '').trim();
     const comment = String(body?.comment || '').trim();
-    const rating = Math.min(5, Math.max(1, Number(body?.rating) || 5));
+    const rating = Math.min(5, Math.max(1, Math.round(Number(body?.rating) || 5)));
 
     if (!productId || !customerName || !comment) {
       return NextResponse.json(
@@ -67,7 +68,8 @@ export async function POST(req: NextRequest) {
       const ref = await adminDb.collection(COLLECTIONS.REVIEWS).add(reviewDoc);
       reviewId = ref.id;
     } else {
-      return NextResponse.json({ success: false, error: 'Database unavailable' }, { status: 503 });
+      const idToken = extractBearerToken(req);
+      await restSetDoc(COLLECTIONS.REVIEWS, reviewId, reviewDoc, idToken, false);
     }
 
     // Send instant luxury push notification to ALL subscribed GIVORA Admin devices (supports multiple supervisors!)

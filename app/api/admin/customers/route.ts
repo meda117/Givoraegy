@@ -4,6 +4,11 @@ import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { getAdminSession } from '@/lib/firebase/admin-auth';
 import { normalizeOrderCode, normalizePhoneDigits } from '@/lib/firebase/order-tracking';
+import {
+  extractBearerToken,
+  restListCollection,
+  restDeleteDoc,
+} from '@/lib/firebase/server-firestore';
 
 export const runtime = 'nodejs';
 
@@ -26,9 +31,10 @@ async function tryGetAdminDb() {
 
 /**
  * GET /api/admin/customers
- * Returns all registered customer profiles from Firestore using Firebase Admin SDK.
+ * Returns all registered customer profiles merged with push subscription status
+ * using Firebase Admin SDK OR authenticated Admin Firestore REST API.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const session = await getAdminSession();
     if (!session) {
@@ -36,46 +42,74 @@ export async function GET() {
     }
 
     const adminDb = await tryGetAdminDb();
-    if (!adminDb) {
-      return NextResponse.json({ customers: [] });
-    }
+    let customerDocs: Array<{ id: string; [key: string]: any }> = [];
+    let pushDocs: Array<{ id: string; [key: string]: any }> = [];
 
-    const [snap, pushSnap] = await Promise.all([
-      adminDb.collection(COLLECTIONS.CUSTOMERS).get(),
-      adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS).get().catch(() => null),
-    ]);
+    if (adminDb) {
+      const [snap, pushSnap] = await Promise.all([
+        adminDb.collection(COLLECTIONS.CUSTOMERS).get(),
+        adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS).get().catch(() => null),
+      ]);
+      customerDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      if (pushSnap) {
+        pushDocs = pushSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      }
+    } else {
+      const idToken = extractBearerToken(req);
+      if (!idToken) {
+        return NextResponse.json({ customers: [], fallbackToClient: true });
+      }
+      const [cList, pList] = await Promise.all([
+        restListCollection(COLLECTIONS.CUSTOMERS, idToken).catch(() => []),
+        restListCollection(COLLECTIONS.PUSH_SUBSCRIPTIONS, idToken).catch(() => []),
+      ]);
+      customerDocs = cList;
+      pushDocs = pList;
+    }
 
     const pushByUid = new Map<string, { hasPush: boolean; isStandalone: boolean }>();
     const pushByPhone = new Map<string, { hasPush: boolean; isStandalone: boolean }>();
-    if (pushSnap) {
-      pushSnap.forEach((pDoc) => {
-        const pd = pDoc.data();
-        if (pd?.role === 'admin') return;
-        const info = { hasPush: true, isStandalone: Boolean(pd?.isStandalone) };
-        if (pd?.customerId) {
-          const prev = pushByUid.get(pd.customerId);
-          pushByUid.set(pd.customerId, {
-            hasPush: true,
-            isStandalone: Boolean(prev?.isStandalone || info.isStandalone),
-          });
-        }
-        if (pd?.phoneDigits) {
-          const prev = pushByPhone.get(pd.phoneDigits);
-          pushByPhone.set(pd.phoneDigits, {
-            hasPush: true,
-            isStandalone: Boolean(prev?.isStandalone || info.isStandalone),
-          });
-        }
-      });
+    const pushByEmail = new Map<string, { hasPush: boolean; isStandalone: boolean }>();
+
+    for (const pd of pushDocs) {
+      if (pd?.role === 'admin') continue;
+      const info = { hasPush: true, isStandalone: Boolean(pd?.isStandalone) };
+      if (pd?.customerId) {
+        const prev = pushByUid.get(pd.customerId);
+        pushByUid.set(pd.customerId, {
+          hasPush: true,
+          isStandalone: Boolean(prev?.isStandalone || info.isStandalone),
+        });
+      }
+      if (pd?.phoneDigits) {
+        const prev = pushByPhone.get(pd.phoneDigits);
+        pushByPhone.set(pd.phoneDigits, {
+          hasPush: true,
+          isStandalone: Boolean(prev?.isStandalone || info.isStandalone),
+        });
+      }
+      if (pd?.customerEmail) {
+        const em = String(pd.customerEmail).trim().toLowerCase();
+        const prev = pushByEmail.get(em);
+        pushByEmail.set(em, {
+          hasPush: true,
+          isStandalone: Boolean(prev?.isStandalone || info.isStandalone),
+        });
+      }
     }
 
-    const customers = snap.docs.map((d) => {
-      const data = d.data();
+    const customers = customerDocs.map((data) => {
       const phoneDigits = normalizePhoneDigits(data.phone || data.whatsappNumber || '');
-      const pInfo = pushByUid.get(d.id) || (phoneDigits ? pushByPhone.get(phoneDigits) : undefined);
+      const emailLower = (data.email || '').trim().toLowerCase();
+      const pInfo =
+        pushByUid.get(data.id) ||
+        (data.uid ? pushByUid.get(data.uid) : undefined) ||
+        (phoneDigits ? pushByPhone.get(phoneDigits) : undefined) ||
+        (emailLower ? pushByEmail.get(emailLower) : undefined);
+
       return {
-        id: d.id,
         ...data,
+        id: data.id,
         hasPushEnabled: Boolean(pInfo?.hasPush),
         registeredFromApp: Boolean(data.registeredFromApp || data.usedApp || pInfo?.isStandalone),
       };
@@ -97,7 +131,6 @@ export async function GET() {
 /**
  * DELETE /api/admin/customers
  * Permanently removes a customer profile (and optionally their linked orders + tracking mirrors)
- * from Firebase Firestore to reclaim storage & document limits.
  */
 export async function DELETE(request: NextRequest) {
   try {
@@ -122,18 +155,16 @@ export async function DELETE(request: NextRequest) {
     );
 
     const adminDb = await tryGetAdminDb();
+    const idToken = extractBearerToken(request);
     let deletedCount = 0;
 
     if (adminDb) {
-      // 1. Delete customer docs by direct candidate IDs
       for (const cid of candidateCustomerDocIds) {
         try {
           await adminDb.collection(COLLECTIONS.CUSTOMERS).doc(cid).delete();
           deletedCount++;
         } catch {}
       }
-
-      // 2. Also scan & delete any customer docs matching phone or email
       if (phone) {
         try {
           const byPhone = await adminDb
@@ -158,13 +189,9 @@ export async function DELETE(request: NextRequest) {
           }
         } catch {}
       }
-
-      // 3. Delete user profile doc if uid exists
       if (uid) {
         await adminDb.collection(COLLECTIONS.USERS).doc(uid).delete().catch(() => {});
       }
-
-      // 4. Delete linked orders & order_tracking mirrors if requested
       if (deleteOrders && orderIds.length > 0) {
         for (const o of orderIds) {
           if (o?.id) {
@@ -174,6 +201,26 @@ export async function DELETE(request: NextRequest) {
           if (o?.orderNumber) {
             const code = normalizeOrderCode(o.orderNumber);
             await adminDb.collection(COLLECTIONS.ORDER_TRACKING).doc(code).delete().catch(() => {});
+          }
+        }
+      }
+    } else if (idToken) {
+      for (const cid of candidateCustomerDocIds) {
+        await restDeleteDoc(COLLECTIONS.CUSTOMERS, cid, idToken).catch(() => {});
+        deletedCount++;
+      }
+      if (uid) {
+        await restDeleteDoc(COLLECTIONS.USERS, uid, idToken).catch(() => {});
+      }
+      if (deleteOrders && orderIds.length > 0) {
+        for (const o of orderIds) {
+          if (o?.id) {
+            await restDeleteDoc(COLLECTIONS.ORDERS, o.id, idToken).catch(() => {});
+            deletedCount++;
+          }
+          if (o?.orderNumber) {
+            const code = normalizeOrderCode(o.orderNumber);
+            await restDeleteDoc(COLLECTIONS.ORDER_TRACKING, code, idToken).catch(() => {});
           }
         }
       }

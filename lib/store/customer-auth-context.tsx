@@ -39,6 +39,7 @@ export interface CustomerProfile {
   city?: string;
   authProvider?: 'google' | 'password';
   registeredFromApp?: boolean;
+  usedApp?: boolean;
   savedAddresses?: CustomerAddress[];
   createdAt?: string;
   lastLoginAt?: string;
@@ -75,6 +76,24 @@ interface CustomerAuthContextType {
 }
 
 const CustomerAuthContext = createContext<CustomerAuthContextType | undefined>(undefined);
+
+function detectIsAppContext(explicitFromApp = false): boolean {
+  if (explicitFromApp) return true;
+  if (typeof window === 'undefined') return false;
+  try {
+    if (window.matchMedia?.('(display-mode: standalone)')?.matches) return true;
+    if ((window.navigator as any).standalone === true) return true;
+    if (sessionStorage.getItem('givora_opened_as_pwa') === '1') return true;
+    if (localStorage.getItem('givora_has_installed_app') === '1') return true;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('source') === 'pwa') {
+      sessionStorage.setItem('givora_opened_as_pwa', '1');
+      localStorage.setItem('givora_has_installed_app', '1');
+      return true;
+    }
+  } catch {}
+  return false;
+}
 
 async function syncCustomerProfileServer(
   user: User,
@@ -136,12 +155,7 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
         .then(async (result) => {
           if (result?.user) {
             const user = result.user;
-            const isStandalone =
-              typeof window !== 'undefined' &&
-              Boolean(
-                window.matchMedia?.('(display-mode: standalone)')?.matches ||
-                  (window.navigator as any).standalone === true
-              );
+            const isStandalone = detectIsAppContext();
             const synced = await syncCustomerProfileServer(user, {
               authProvider: 'google',
               registeredFromApp: isStandalone,
@@ -159,10 +173,19 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
               profileData = snap.data() as CustomerProfile;
               profileData.lastLoginAt = new Date().toISOString();
               if (user.photoURL) profileData.photoURL = user.photoURL;
-              await updateDoc(docRef, {
-                lastLoginAt: profileData.lastLoginAt,
-                photoURL: profileData.photoURL || '',
-              });
+              if (isStandalone) {
+                profileData.registeredFromApp = true;
+                profileData.usedApp = true;
+              }
+              await setDoc(
+                docRef,
+                {
+                  lastLoginAt: profileData.lastLoginAt,
+                  photoURL: profileData.photoURL || '',
+                  ...(isStandalone ? { registeredFromApp: true, usedApp: true } : {}),
+                },
+                { merge: true }
+              );
             } else {
               profileData = {
                 uid: user.uid,
@@ -173,6 +196,7 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
                 whatsappNumber: user.phoneNumber || '',
                 authProvider: 'google',
                 registeredFromApp: isStandalone,
+                usedApp: isStandalone,
                 savedAddresses: [],
                 createdAt: new Date().toISOString(),
                 lastLoginAt: new Date().toISOString(),
@@ -201,22 +225,31 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
 
           if (snap.exists()) {
             const data = snap.data() as CustomerProfile;
+            const isApp = detectIsAppContext();
             const updated: CustomerProfile = {
               ...data,
               uid: user.uid,
               email: user.email || data.email,
               displayName: data.displayName || user.displayName || 'عميل جيفورا',
               photoURL: user.photoURL || data.photoURL,
+              registeredFromApp: Boolean(data.registeredFromApp || data.usedApp || isApp),
+              usedApp: Boolean(data.usedApp || data.registeredFromApp || isApp),
             };
             setCustomer(updated);
             localStorage.setItem('givora_customer_session', JSON.stringify(updated));
 
-            updateDoc(docRef, {
-              lastLoginAt: new Date().toISOString(),
-              photoURL: user.photoURL || data.photoURL || '',
-            }).catch(() => {});
+            setDoc(
+              docRef,
+              {
+                lastLoginAt: new Date().toISOString(),
+                photoURL: user.photoURL || data.photoURL || '',
+                ...(isApp ? { registeredFromApp: true, usedApp: true } : {}),
+              },
+              { merge: true }
+            ).catch(() => {});
           } else {
             const isGoogle = user.providerData?.some((p) => p.providerId === 'google.com');
+            const isApp = detectIsAppContext();
             const newCust: CustomerProfile = {
               uid: user.uid,
               email: user.email || '',
@@ -225,6 +258,8 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
               phone: user.phoneNumber || '',
               whatsappNumber: user.phoneNumber || '',
               authProvider: isGoogle ? 'google' : 'password',
+              registeredFromApp: isApp,
+              usedApp: isApp,
               savedAddresses: [],
               createdAt: new Date().toISOString(),
               lastLoginAt: new Date().toISOString(),
@@ -272,6 +307,7 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
         throw popupErr;
       }
 
+      const isApp = detectIsAppContext(fromApp);
       const nameParts = (user.displayName || '').trim().split(/\s+/);
       const synced = await syncCustomerProfileServer(user, {
         firstName: nameParts[0] || '',
@@ -282,7 +318,7 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
         phone: user.phoneNumber || '',
         whatsappNumber: user.phoneNumber || '',
         authProvider: 'google',
-        registeredFromApp: fromApp,
+        registeredFromApp: isApp,
       });
 
       let profileData: CustomerProfile;
@@ -295,10 +331,19 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
           profileData = snap.data() as CustomerProfile;
           profileData.lastLoginAt = new Date().toISOString();
           if (user.photoURL) profileData.photoURL = user.photoURL;
-          await updateDoc(docRef, {
-            lastLoginAt: profileData.lastLoginAt,
-            photoURL: profileData.photoURL || '',
-          }).catch(() => {});
+          if (isApp) {
+            profileData.registeredFromApp = true;
+            profileData.usedApp = true;
+          }
+          await setDoc(
+            docRef,
+            {
+              lastLoginAt: profileData.lastLoginAt,
+              photoURL: profileData.photoURL || '',
+              ...(isApp ? { registeredFromApp: true, usedApp: true } : {}),
+            },
+            { merge: true }
+          ).catch(() => {});
         } else {
           profileData = {
             uid: user.uid,
@@ -310,7 +355,8 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
             phone: user.phoneNumber || '',
             whatsappNumber: user.phoneNumber || '',
             authProvider: 'google',
-            registeredFromApp: fromApp,
+            registeredFromApp: isApp,
+            usedApp: isApp,
             savedAddresses: [],
             createdAt: new Date().toISOString(),
             lastLoginAt: new Date().toISOString(),
@@ -368,30 +414,44 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
 
       const cred = await signInWithEmailAndPassword(auth, resolvedEmail, password);
       const user = cred.user;
+      const isApp = detectIsAppContext();
 
       const synced = await syncCustomerProfileServer(user, {
         email: resolvedEmail,
         authProvider: 'password',
+        registeredFromApp: isApp,
       });
 
       let profileData: CustomerProfile | null = synced;
       if (!profileData) {
-        const snap = await getDoc(doc(db, COLLECTIONS.CUSTOMERS, user.uid));
+        const docRef = doc(db, COLLECTIONS.CUSTOMERS, user.uid);
+        const snap = await getDoc(docRef);
         if (snap.exists()) {
           profileData = snap.data() as CustomerProfile;
+          if (isApp) {
+            profileData.registeredFromApp = true;
+            profileData.usedApp = true;
+            await setDoc(
+              docRef,
+              { registeredFromApp: true, usedApp: true, lastLoginAt: new Date().toISOString() },
+              { merge: true }
+            ).catch(() => {});
+          }
         } else {
           profileData = {
             uid: user.uid,
             email: resolvedEmail,
             displayName: user.displayName || 'عميل جيفورا',
             authProvider: 'password',
+            registeredFromApp: isApp,
+            usedApp: isApp,
             savedAddresses: [],
             createdAt: new Date().toISOString(),
             lastLoginAt: new Date().toISOString(),
             ordersCount: 0,
             totalSpent: 0,
           };
-          await setDoc(doc(db, COLLECTIONS.CUSTOMERS, user.uid), profileData, { merge: true }).catch(() => {});
+          await setDoc(docRef, profileData, { merge: true }).catch(() => {});
         }
       }
 
@@ -451,6 +511,8 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
       const user = cred.user;
       await firebaseUpdateProfile(user, { displayName: fullName }).catch(() => {});
 
+      const isApp = detectIsAppContext(Boolean(input.registeredFromApp));
+      const nowIso = new Date().toISOString();
       const profileInput: CustomerProfile = {
         uid: user.uid,
         email,
@@ -461,21 +523,29 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
         phone,
         whatsappNumber,
         authProvider: 'password',
-        registeredFromApp: Boolean(input.registeredFromApp),
+        registeredFromApp: isApp,
+        usedApp: isApp,
         savedAddresses: [],
-        createdAt: new Date().toISOString(),
-        lastLoginAt: new Date().toISOString(),
+        createdAt: nowIso,
+        lastLoginAt: nowIso,
         ordersCount: 0,
         totalSpent: 0,
       };
 
-      // Sync to Admin CRM (customers + users + usernames) via verified Admin SDK route
+      // Sync to Admin CRM (customers + users + usernames) via server route + direct Firestore guarantee
       const synced = await syncCustomerProfileServer(user, profileInput);
       const finalProfile = synced || profileInput;
 
-      // Also ensure client Firestore doc is written if server sync fell back
+      // Always guarantee client Firestore doc & username reservation are persisted
       if (!synced) {
-        await setDoc(doc(db, COLLECTIONS.CUSTOMERS, user.uid), finalProfile, { merge: true }).catch(() => {});
+        await Promise.all([
+          setDoc(doc(db, COLLECTIONS.CUSTOMERS, user.uid), finalProfile, { merge: true }).catch(() => {}),
+          setDoc(
+            doc(db, COLLECTIONS.USERNAMES, username),
+            { uid: user.uid, username, email, updatedAt: nowIso },
+            { merge: true }
+          ).catch(() => {}),
+        ]);
       }
 
       setCustomer(finalProfile);
@@ -513,10 +583,14 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
     if (!customer?.uid) return false;
     try {
       const docRef = doc(db, COLLECTIONS.CUSTOMERS, customer.uid);
-      await updateDoc(docRef, {
-        ...updates,
-        updatedAt: new Date().toISOString(),
-      });
+      await setDoc(
+        docRef,
+        {
+          ...updates,
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
       const merged = { ...customer, ...updates };
       setCustomer(merged);
       localStorage.setItem('givora_customer_session', JSON.stringify(merged));

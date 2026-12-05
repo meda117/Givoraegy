@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/firebase/admin-auth';
 import { sendLuxuryPushNotification } from '@/lib/push/server';
+import { extractBearerToken } from '@/lib/firebase/server-firestore';
 
 export const runtime = 'nodejs';
 
@@ -19,6 +20,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Title and body are required' }, { status: 400 });
     }
 
+    const adminIdToken = extractBearerToken(req);
+
     const result = await sendLuxuryPushNotification({
       title,
       body: message,
@@ -29,6 +32,7 @@ export async function POST(req: NextRequest) {
       customerId: typeof body?.customerId === 'string' ? body.customerId : undefined,
       customerPhone: typeof body?.customerPhone === 'string' ? body.customerPhone : undefined,
       logToHistory: body?.logToHistory !== false,
+      adminIdToken,
     });
 
     return NextResponse.json(result);

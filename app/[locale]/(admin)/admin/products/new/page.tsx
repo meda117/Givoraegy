@@ -36,6 +36,7 @@ import {
 import { collection, doc, setDoc, getDoc, getDocs } from 'firebase/firestore';
 import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import { getMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
 import { invalidateCache } from '@/lib/cache/admin-cache';
 import { Button } from '@/components/ui/button';
@@ -984,35 +985,43 @@ function ProductFormInner() {
         const targetUrl = `/ar/products/${encodeURIComponent(slugAr || docId)}`;
 
         if (!editId) {
-          fetch('/api/push/send', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              type: hasDiscount ? 'discount' : 'new_product',
-              target: 'customers',
-              title: hasDiscount
-                ? `وصل حديثاً بخصم ${calcDiscountPct}% — ${capturedNameAr}`
-                : `وصل حديثاً في GIVORA — ${capturedNameAr}`,
-              body: hasDiscount
-                ? `الآن بسعر ${pDisc} ج.م بدلاً من ${pBase} ج.م • اطلبه الآن قبل نفاد الكمية!`
-                : `${capturedShortDescAr ? `${capturedShortDescAr.slice(0, 85)} • ` : ''}بسعر ${activePrice} ج.م — اكتشفه الآن في جيفورا!`,
-              image: coverUrl || '',
-              url: targetUrl,
-            }),
-          }).catch(() => {});
+          getAdminAuthHeaders({ 'Content-Type': 'application/json' })
+            .then((headers) =>
+              fetch('/api/push/send', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                  type: hasDiscount ? 'discount' : 'new_product',
+                  target: 'customers',
+                  title: hasDiscount
+                    ? `وصل حديثاً بخصم ${calcDiscountPct}% — ${capturedNameAr}`
+                    : `وصل حديثاً في GIVORA — ${capturedNameAr}`,
+                  body: hasDiscount
+                    ? `الآن بسعر ${pDisc} ج.م بدلاً من ${pBase} ج.م • اطلبه الآن قبل نفاد الكمية!`
+                    : `${capturedShortDescAr ? `${capturedShortDescAr.slice(0, 85)} • ` : ''}بسعر ${activePrice} ج.م — اكتشفه الآن في جيفورا!`,
+                  image: coverUrl || '',
+                  url: targetUrl,
+                }),
+              })
+            )
+            .catch(() => {});
         } else if (hasDiscount) {
-          fetch('/api/push/send', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              type: 'discount',
-              target: 'customers',
-              title: `خصم خاص ${calcDiscountPct}% في GIVORA — ${capturedNameAr}`,
-              body: `احصل عليه الآن بسعر ${pDisc} ج.م بدلاً من ${pBase} ج.م لفترة محدودة!`,
-              image: coverUrl || '',
-              url: targetUrl,
-            }),
-          }).catch(() => {});
+          getAdminAuthHeaders({ 'Content-Type': 'application/json' })
+            .then((headers) =>
+              fetch('/api/push/send', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                  type: 'discount',
+                  target: 'customers',
+                  title: `خصم خاص ${calcDiscountPct}% في GIVORA — ${capturedNameAr}`,
+                  body: `احصل عليه الآن بسعر ${pDisc} ج.م بدلاً من ${pBase} ج.م لفترة محدودة!`,
+                  image: coverUrl || '',
+                  url: targetUrl,
+                }),
+              })
+            )
+            .catch(() => {});
         }
       }
 

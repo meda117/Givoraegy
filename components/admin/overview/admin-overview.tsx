@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { formatPrice } from '@/lib/utils';
 import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
+import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import { collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
 import { getCachedData, setCachedData } from '@/lib/cache/admin-cache';
 import type { Locale, Order } from '@/types';
@@ -50,10 +51,11 @@ export function AdminOverview({ locale }: { locale: Locale }) {
       // 1. Fetch real orders via authenticated /api/orders first (fallback to adminClientDb)
       let allOrders: any[] = [];
       try {
-        const res = await fetch('/api/orders', { cache: 'no-store' });
+        const headers = await getAdminAuthHeaders();
+        const res = await fetch('/api/orders', { cache: 'no-store', headers });
         if (res.ok) {
           const json = await res.json();
-          if (Array.isArray(json.orders)) {
+          if (Array.isArray(json.orders) && !json.fallbackToClient) {
             allOrders = json.orders;
           }
         }

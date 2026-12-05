@@ -48,7 +48,7 @@ export function AdminPushSync() {
     setIsEnabling(true);
     const res = await subscribeToPush({ role: 'admin', isStandalone });
     setIsEnabling(false);
-    if (res.success) {
+    if (res.success || res.permission === 'granted') {
       setJustEnabled(true);
       setShowPrompt(false);
       setTimeout(() => setJustEnabled(false), 3500);

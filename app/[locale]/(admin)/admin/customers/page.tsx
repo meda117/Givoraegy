@@ -33,6 +33,7 @@ import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc } from 'firebase
 import { adminClientDb as db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { normalizeOrderCode, normalizePhoneDigits } from '@/lib/firebase/order-tracking';
+import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
@@ -166,9 +167,10 @@ function AdminCustomersContent() {
 
       let apiDeleted = false;
       try {
+        const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
         const res = await fetch('/api/admin/customers', {
           method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             uid: customer.uid || '',
             phone: customer.phone || '',
@@ -230,13 +232,15 @@ function AdminCustomersContent() {
   const fetchCustomers = async (isBackground = false) => {
     if (!isBackground && !cached) setIsLoading(true);
     try {
+      const authHeaders = await getAdminAuthHeaders();
+
       // 1. Fetch Orders via authenticated /api/orders first (fallback to adminClientDb)
       let rawOrders: Array<{ id: string; data: any }> = [];
       try {
-        const res = await fetch('/api/orders', { cache: 'no-store' });
+        const res = await fetch('/api/orders', { cache: 'no-store', headers: authHeaders });
         if (res.ok) {
           const json = await res.json();
-          if (Array.isArray(json.orders)) {
+          if (Array.isArray(json.orders) && !json.fallbackToClient) {
             rawOrders = json.orders.map((o: any) => ({ id: o.id, data: o }));
           }
         }
@@ -248,13 +252,13 @@ function AdminCustomersContent() {
         } catch {}
       }
 
-      // 2. Fetch Customers via Admin SDK API first (with client Firestore fallback)
+      // 2. Fetch Customers via authenticated API first (with client Firestore + push_subscriptions fallback)
       let customersDocs: Array<{ id: string; data: () => any }> = [];
       try {
-        const custRes = await fetch('/api/admin/customers', { cache: 'no-store' });
+        const custRes = await fetch('/api/admin/customers', { cache: 'no-store', headers: authHeaders });
         if (custRes.ok) {
           const custJson = await custRes.json();
-          if (Array.isArray(custJson.customers)) {
+          if (Array.isArray(custJson.customers) && !custJson.fallbackToClient) {
             customersDocs = custJson.customers.map((c: any) => ({
               id: c.id || c.uid,
               data: () => c,
@@ -264,8 +268,60 @@ function AdminCustomersContent() {
       } catch {}
       if (customersDocs.length === 0) {
         try {
-          const customersSnap = await getDocs(collection(db, COLLECTIONS.CUSTOMERS));
-          customersDocs = customersSnap.docs;
+          const [customersSnap, pushSnap] = await Promise.all([
+            getDocs(collection(db, COLLECTIONS.CUSTOMERS)),
+            getDocs(collection(db, COLLECTIONS.PUSH_SUBSCRIPTIONS)).catch(() => null),
+          ]);
+          const pushByUid = new Map<string, { hasPush: boolean; isStandalone: boolean }>();
+          const pushByPhone = new Map<string, { hasPush: boolean; isStandalone: boolean }>();
+          const pushByEmail = new Map<string, { hasPush: boolean; isStandalone: boolean }>();
+          if (pushSnap) {
+            pushSnap.forEach((pDoc) => {
+              const pd = pDoc.data();
+              if (pd?.role === 'admin') return;
+              const info = { hasPush: true, isStandalone: Boolean(pd?.isStandalone) };
+              if (pd?.customerId) {
+                const prev = pushByUid.get(pd.customerId);
+                pushByUid.set(pd.customerId, {
+                  hasPush: true,
+                  isStandalone: Boolean(prev?.isStandalone || info.isStandalone),
+                });
+              }
+              if (pd?.phoneDigits) {
+                const prev = pushByPhone.get(pd.phoneDigits);
+                pushByPhone.set(pd.phoneDigits, {
+                  hasPush: true,
+                  isStandalone: Boolean(prev?.isStandalone || info.isStandalone),
+                });
+              }
+              if (pd?.customerEmail) {
+                const em = String(pd.customerEmail).trim().toLowerCase();
+                const prev = pushByEmail.get(em);
+                pushByEmail.set(em, {
+                  hasPush: true,
+                  isStandalone: Boolean(prev?.isStandalone || info.isStandalone),
+                });
+              }
+            });
+          }
+
+          customersDocs = customersSnap.docs.map((d) => {
+            const data = d.data();
+            const phoneDigits = normalizePhoneDigits(data.phone || data.whatsappNumber || '');
+            const emailLower = (data.email || '').trim().toLowerCase();
+            const pInfo =
+              pushByUid.get(d.id) ||
+              (phoneDigits ? pushByPhone.get(phoneDigits) : undefined) ||
+              (emailLower ? pushByEmail.get(emailLower) : undefined);
+            return {
+              id: d.id,
+              data: () => ({
+                ...data,
+                hasPushEnabled: Boolean(data.hasPushEnabled || pInfo?.hasPush),
+                registeredFromApp: Boolean(data.registeredFromApp || data.usedApp || pInfo?.isStandalone),
+              }),
+            };
+          });
         } catch {}
       }
       let couponsDocs: any[] = [];

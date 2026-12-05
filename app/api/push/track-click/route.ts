@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { restIncrementNotificationClick } from '@/lib/firebase/server-firestore';
 
 export const runtime = 'nodejs';
 
@@ -30,19 +31,19 @@ export async function POST(req: NextRequest) {
     }
 
     const adminDb = await tryGetAdminDb();
-    if (!adminDb) {
-      return NextResponse.json({ success: false }, { status: 503 });
+    if (adminDb) {
+      const ref = adminDb.collection(COLLECTIONS.NOTIFICATIONS).doc(campaignId);
+      const snap = await ref.get();
+      if (snap.exists) {
+        await ref.update({
+          clickedCount: FieldValue.increment(1),
+          lastClickedAt: new Date().toISOString(),
+        });
+      }
+      return NextResponse.json({ success: true });
     }
 
-    const ref = adminDb.collection(COLLECTIONS.NOTIFICATIONS).doc(campaignId);
-    const snap = await ref.get();
-    if (snap.exists) {
-      await ref.update({
-        clickedCount: FieldValue.increment(1),
-        lastClickedAt: new Date().toISOString(),
-      });
-    }
-
+    await restIncrementNotificationClick(COLLECTIONS.NOTIFICATIONS, campaignId).catch(() => false);
     return NextResponse.json({ success: true });
   } catch (err) {
     console.warn('[API /push/track-click] Error:', err);

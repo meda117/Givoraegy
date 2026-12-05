@@ -37,6 +37,7 @@ import { collection, getDocs, getDoc, updateDoc, setDoc, deleteDoc, doc, query, 
 import { adminClientDb, adminAuth, db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { buildPublicTrackingDoc, normalizeOrderCode } from '@/lib/firebase/order-tracking';
+import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import { printShippingWaybill, type WaybillStoreInfo } from './shipping-waybill';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -250,11 +251,12 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
   const fetchOrders = async (isBackground = false) => {
     if (!isBackground) setIsLoading(true);
     try {
-      // Primary: authenticated admin API route (uses Admin SDK, immune to client rule/hydration races)
-      const res = await fetch('/api/orders', { cache: 'no-store' });
+      // Primary: authenticated admin API route (Admin SDK or authenticated Firestore REST)
+      const authHeaders = await getAdminAuthHeaders();
+      const res = await fetch('/api/orders', { cache: 'no-store', headers: authHeaders });
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json.orders)) {
+        if (Array.isArray(json.orders) && !json.fallbackToClient) {
           const list = json.orders.map((raw: any) => normalizeOrderDoc(raw.id, raw));
           setOrders(list);
           setCachedData(CACHE_KEY, list);
@@ -403,9 +405,10 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
     let trackingSyncedByApi = false;
 
     try {
+      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
       const res = await fetch('/api/orders', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           orderId,
           orderNumber: orderCode || undefined,
@@ -503,9 +506,10 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
       const code = normalizeOrderCode(order.orderNumber);
       let apiDeleted = false;
       try {
+        const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
         const res = await fetch('/api/orders', {
           method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ orderId: order.id, orderNumber: code }),
         });
         if (res.ok) apiDeleted = true;

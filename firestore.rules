@@ -3,7 +3,9 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper functions
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
     function isAuthenticated() {
       return request.auth != null;
     }
@@ -13,14 +15,14 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isAuthenticated() && 
+      return isAuthenticated() &&
         (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
          exists(/databases/$(database)/documents/admin_users/$(request.auth.uid)) ||
          request.auth.token.role in ['super_admin', 'product_manager', 'order_manager', 'content_manager']);
     }
 
     function isSuperAdmin() {
-      return isAuthenticated() && 
+      return isAuthenticated() &&
         ((exists(/databases/$(database)/documents/admins/$(request.auth.uid)) && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin') ||
          (exists(/databases/$(database)/documents/admin_users/$(request.auth.uid)) && get(/databases/$(database)/documents/admin_users/$(request.auth.uid)).data.role == 'super_admin') ||
          request.auth.token.role == 'super_admin');
@@ -49,6 +51,11 @@ service cloud.firestore {
       return !(field in data) || data[field] == null ||
         data[field] is timestamp ||
         (data[field] is string && data[field].size() <= 64);
+    }
+
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is list && data[field].size() <= maxSize);
     }
 
     // Recovery token ID guard: unguessable session ID (>= 16 chars, bounded <= 128 chars)
@@ -224,6 +231,270 @@ service cloud.firestore {
         isValidOptionalDate(data, 'updatedAt');
     }
 
+    // ===============================================================
+    // Assumed Data Model: push_subscriptions/{subId}
+    // ===============================================================
+    // Document ID: hashed Web Push endpoint (e.g. 40-char SHA-256 hex)
+    // Required fields:
+    //   - endpoint: string (11..2048 chars, must start with https://, immutable on non-admin update)
+    //   - keys: map (only 'p256dh' and 'auth', both non-empty strings <= 512)
+    //   - role: string ('customer' | 'admin'; 'admin' requires isAdmin())
+    // Optional fields:
+    //   - customerId: null or string <= 128 (non-empty requires auth uid match unless admin)
+    //   - customerEmail: null or string <= 254
+    //   - phoneDigits: null or digit string <= 20
+    //   - isStandalone: null or bool
+    //   - userAgent: null or string <= 300
+    //   - createdAt, updatedAt: timestamp or ISO string <= 64
+    // ===============================================================
+    function isValidPushSubscription(data) {
+      return data.keys().hasAll(['endpoint', 'keys', 'role']) &&
+        data.keys().hasOnly([
+          'endpoint', 'keys', 'role', 'customerId', 'customerEmail',
+          'phoneDigits', 'isStandalone', 'userAgent', 'createdAt', 'updatedAt'
+        ]) &&
+        data.endpoint is string &&
+        data.endpoint.size() > 10 &&
+        data.endpoint.size() <= 2048 &&
+        data.endpoint.matches("^https://.*") &&
+        data['keys'] is map &&
+        data['keys'].keys().hasAll(['p256dh', 'auth']) &&
+        data['keys'].keys().hasOnly(['p256dh', 'auth']) &&
+        data['keys'].p256dh is string &&
+        data['keys'].p256dh.size() > 0 &&
+        data['keys'].p256dh.size() <= 512 &&
+        data['keys'].auth is string &&
+        data['keys'].auth.size() > 0 &&
+        data['keys'].auth.size() <= 512 &&
+        data.role in ['customer', 'admin'] &&
+        isValidOptionalString(data, 'customerId', 128) &&
+        isValidOptionalString(data, 'customerEmail', 254) &&
+        isValidOptionalDigits(data, 'phoneDigits', 20) &&
+        isValidOptionalBool(data, 'isStandalone') &&
+        isValidOptionalString(data, 'userAgent', 300) &&
+        isValidOptionalDate(data, 'createdAt') &&
+        isValidOptionalDate(data, 'updatedAt');
+    }
+
+    function isValidPushCustomerId(data) {
+      return !('customerId' in data) ||
+        data.customerId == null ||
+        data.customerId == '' ||
+        (isAuthenticated() && data.customerId == request.auth.uid);
+    }
+
+    // ===============================================================
+    // Assumed Data Model: notifications/{campaignId}
+    // ===============================================================
+    // Admin push notification campaign history & click analytics.
+    // Fields:
+    //   - id, title, body, type, url, image, target
+    //   - recipientCount, deliveredCount, failedCount, clickedCount
+    //   - sentAt, lastClickedAt, createdAt, updatedAt
+    // Public update allowed ONLY for +1 click counter increment + lastClickedAt.
+    // ===============================================================
+    function isValidNotificationCampaign(data) {
+      return data.keys().hasAll(['title', 'body']) &&
+        data.keys().hasOnly([
+          'id', 'title', 'body', 'type', 'url', 'image', 'target',
+          'recipientCount', 'deliveredCount', 'failedCount', 'clickedCount',
+          'sentAt', 'lastClickedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 300 &&
+        data.body is string && data.body.size() > 0 && data.body.size() <= 2000 &&
+        isValidOptionalString(data, 'id', 128) &&
+        isValidOptionalString(data, 'type', 64) &&
+        isValidOptionalString(data, 'url', 2048) &&
+        isValidOptionalString(data, 'image', 2048) &&
+        isValidOptionalString(data, 'target', 32) &&
+        isValidOptionalNumber(data, 'recipientCount', 0, 10000000) &&
+        isValidOptionalNumber(data, 'deliveredCount', 0, 10000000) &&
+        isValidOptionalNumber(data, 'failedCount', 0, 10000000) &&
+        isValidOptionalNumber(data, 'clickedCount', 0, 10000000) &&
+        isValidOptionalDate(data, 'sentAt') &&
+        isValidOptionalDate(data, 'lastClickedAt') &&
+        isValidOptionalDate(data, 'createdAt') &&
+        isValidOptionalDate(data, 'updatedAt');
+    }
+
+    function isValidNotificationClickIncrement() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clickedCount', 'lastClickedAt']) &&
+        'clickedCount' in request.resource.data &&
+        request.resource.data.clickedCount is int &&
+        request.resource.data.clickedCount == (resource.data.get('clickedCount', 0) + 1) &&
+        isValidOptionalDate(request.resource.data, 'lastClickedAt');
+    }
+
+    // ===============================================================
+    // Assumed Data Model: usernames/{username}
+    // ===============================================================
+    // Single-doc username-to-email resolution and uniqueness reservation.
+    // Document ID: normalized lowercase username (3..40 chars, [a-z0-9._-])
+    // Fields:
+    //   - uid: string (owner auth UID, immutable)
+    //   - username: string (3..40 chars, matches doc ID, immutable)
+    //   - email: string (1..254 chars)
+    //   - updatedAt: optional timestamp or ISO string <= 64
+    // ===============================================================
+    function isValidUsernameMapping(data, username) {
+      return username is string &&
+        username.size() >= 3 &&
+        username.size() <= 40 &&
+        username.matches("^[a-z0-9._-]+$") &&
+        data.keys().hasAll(['uid', 'username', 'email']) &&
+        data.keys().hasOnly(['uid', 'username', 'email', 'updatedAt']) &&
+        data.uid is string &&
+        data.uid.size() > 0 &&
+        data.uid.size() <= 128 &&
+        data.username is string &&
+        data.username == username &&
+        data.username.size() >= 3 &&
+        data.username.size() <= 40 &&
+        data.email is string &&
+        data.email.size() > 0 &&
+        data.email.size() <= 254 &&
+        isValidOptionalDate(data, 'updatedAt');
+    }
+
+    // ===============================================================
+    // Assumed Data Model: reviews/{reviewId}
+    // ===============================================================
+    // Product/store reviews submitted by guests or customers (moderated by admins).
+    // Required fields on submission:
+    //   - rating: number (1..5)
+    //   - comment: string (1..2000)
+    //   - customerName or authorName: string (1..120)
+    //   - status: 'pending' | 'approved' | 'rejected' (non-admins restricted to 'pending')
+    //   - showOnProductPage, showOnHomepage: bool (non-admins restricted to false)
+    //   - productId: required non-empty string (1..128) for non-admins
+    // ===============================================================
+    function hasValidReviewAuthor(data) {
+      return (('customerName' in data && data.customerName is string && data.customerName.size() > 0 && data.customerName.size() <= 120) ||
+              ('authorName' in data && data.authorName is string && data.authorName.size() > 0 && data.authorName.size() <= 120)) &&
+        isValidOptionalString(data, 'customerName', 120) &&
+        isValidOptionalString(data, 'authorName', 120);
+    }
+
+    function isValidReviewCreate(data) {
+      return data.keys().hasAll(['rating', 'comment', 'status']) &&
+        data.keys().hasOnly([
+          'productId', 'productName', 'productSlug', 'productImage',
+          'orderId', 'customerId', 'customerName', 'authorName',
+          'customerCity', 'location', 'customerPhone', 'isGuest',
+          'rating', 'title', 'comment', 'body', 'date', 'images',
+          'status', 'showOnProductPage', 'showOnHomepage', 'isFeatured',
+          'adminReply', 'createdAt', 'updatedAt'
+        ]) &&
+        hasValidReviewAuthor(data) &&
+        data.rating is number &&
+        data.rating >= 1 &&
+        data.rating <= 5 &&
+        data.comment is string &&
+        data.comment.size() > 0 &&
+        data.comment.size() <= 2000 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        isValidOptionalString(data, 'productId', 128) &&
+        isValidOptionalString(data, 'productName', 300) &&
+        isValidOptionalString(data, 'productSlug', 300) &&
+        isValidOptionalString(data, 'productImage', 2048) &&
+        isValidOptionalString(data, 'orderId', 128) &&
+        isValidOptionalString(data, 'customerId', 128) &&
+        isValidOptionalString(data, 'customerCity', 120) &&
+        isValidOptionalString(data, 'location', 120) &&
+        isValidOptionalString(data, 'customerPhone', 32) &&
+        isValidOptionalBool(data, 'isGuest') &&
+        isValidOptionalString(data, 'title', 200) &&
+        isValidOptionalString(data, 'body', 2000) &&
+        isValidOptionalString(data, 'date', 32) &&
+        isValidOptionalList(data, 'images', 10) &&
+        isValidOptionalBool(data, 'showOnProductPage') &&
+        isValidOptionalBool(data, 'showOnHomepage') &&
+        isValidOptionalBool(data, 'isFeatured') &&
+        isValidOptionalString(data, 'adminReply', 2000) &&
+        isValidOptionalDate(data, 'createdAt') &&
+        isValidOptionalDate(data, 'updatedAt');
+    }
+
+    function isValidReviewUpdate(data) {
+      return (!('status' in data) || data.status in ['pending', 'approved', 'rejected']) &&
+        isValidOptionalNumber(data, 'rating', 1, 5) &&
+        isValidOptionalString(data, 'comment', 2000) &&
+        isValidOptionalString(data, 'body', 2000) &&
+        isValidOptionalString(data, 'adminReply', 2000) &&
+        isValidOptionalBool(data, 'showOnProductPage') &&
+        isValidOptionalBool(data, 'showOnHomepage') &&
+        isValidOptionalBool(data, 'isFeatured') &&
+        isValidOptionalDate(data, 'updatedAt');
+    }
+
+    // ===============================================================
+    // Assumed Data Model: customers/{customerId}
+    // ===============================================================
+    // Customer profile & CRM record (owner read/update; admin full access).
+    // Owner-editable fields:
+    //   - firstName, lastName, displayName, name, username, email, phone,
+    //     whatsapp, whatsappNumber, photoURL, avatarUrl, governorate, city,
+    //     address, defaultAddress, savedAddresses, addresses, savedRecipients,
+    //     wishlist, viewedProducts, authProvider, registeredFromApp, usedApp,
+    //     preferredLanguage, newsletterSubscribed, lastOrderDate, lastLoginAt,
+    //     lastActiveAt, createdAt (immutable once set), updatedAt
+    // Admin-only / protected fields:
+    //   - ordersCount, totalOrders, totalSpent, notes, tags, role, isActive
+    // ===============================================================
+    function isValidCustomerProfile(data, customerId) {
+      return data.keys().hasOnly([
+          'uid', 'email', 'username', 'authProvider', 'role',
+          'firstName', 'lastName', 'displayName', 'name',
+          'phone', 'whatsapp', 'whatsappNumber', 'photoURL', 'avatarUrl',
+          'preferredLanguage', 'newsletterSubscribed',
+          'governorate', 'city', 'address', 'defaultAddress',
+          'savedAddresses', 'addresses', 'savedRecipients', 'wishlist',
+          'registeredFromApp', 'usedApp', 'viewedProducts',
+          'lastOrderDate', 'lastLoginAt', 'lastActiveAt', 'createdAt', 'updatedAt',
+          'ordersCount', 'totalOrders', 'totalSpent', 'notes', 'tags', 'isActive'
+        ]) &&
+        (!('uid' in data) || data.uid == null || (data.uid is string && data.uid == customerId && data.uid.size() <= 128)) &&
+        isValidOptionalString(data, 'email', 254) &&
+        isValidOptionalString(data, 'username', 40) &&
+        isValidOptionalString(data, 'authProvider', 32) &&
+        isValidOptionalString(data, 'role', 32) &&
+        isValidOptionalString(data, 'firstName', 100) &&
+        isValidOptionalString(data, 'lastName', 100) &&
+        isValidOptionalString(data, 'displayName', 200) &&
+        isValidOptionalString(data, 'name', 200) &&
+        isValidOptionalString(data, 'phone', 32) &&
+        isValidOptionalString(data, 'whatsapp', 32) &&
+        isValidOptionalString(data, 'whatsappNumber', 32) &&
+        isValidOptionalString(data, 'photoURL', 2048) &&
+        isValidOptionalString(data, 'avatarUrl', 2048) &&
+        isValidOptionalString(data, 'preferredLanguage', 10) &&
+        isValidOptionalBool(data, 'newsletterSubscribed') &&
+        isValidOptionalString(data, 'governorate', 120) &&
+        isValidOptionalString(data, 'city', 120) &&
+        isValidOptionalString(data, 'address', 500) &&
+        (!('defaultAddress' in data) || data.defaultAddress == null ||
+          (data.defaultAddress is string && data.defaultAddress.size() <= 500) ||
+          (data.defaultAddress is map && data.defaultAddress.size() <= 20)) &&
+        isValidOptionalList(data, 'savedAddresses', 20) &&
+        isValidOptionalList(data, 'addresses', 20) &&
+        isValidOptionalList(data, 'savedRecipients', 30) &&
+        isValidOptionalList(data, 'wishlist', 200) &&
+        isValidOptionalBool(data, 'registeredFromApp') &&
+        isValidOptionalBool(data, 'usedApp') &&
+        isValidOptionalList(data, 'viewedProducts', 200) &&
+        isValidOptionalDate(data, 'lastOrderDate') &&
+        isValidOptionalDate(data, 'lastLoginAt') &&
+        isValidOptionalDate(data, 'lastActiveAt') &&
+        isValidOptionalDate(data, 'createdAt') &&
+        isValidOptionalDate(data, 'updatedAt') &&
+        isValidOptionalNumber(data, 'ordersCount', 0, 1000000) &&
+        isValidOptionalNumber(data, 'totalOrders', 0, 1000000) &&
+        isValidOptionalNumber(data, 'totalSpent', 0, 100000000) &&
+        isValidOptionalString(data, 'notes', 5000) &&
+        isValidOptionalList(data, 'tags', 50) &&
+        isValidOptionalBool(data, 'isActive');
+    }
+
     // Public readable catalogs (Products, Categories, Homepage, Banners, Settings, Shipping)
     match /products/{productId} {
       allow read: if true;
@@ -265,11 +536,85 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Reviews: Public can read approved reviews, customers can submit, admin can moderate
+    // Reviews: Public reads approved reviews; Guests/Customers submit pending reviews only; Admins moderate
     match /reviews/{reviewId} {
       allow read: if resource.data.status == 'approved' || isAdmin();
-      allow create: if isAuthenticated();
-      allow update, delete: if isAdmin();
+
+      allow create: if isValidReviewCreate(request.resource.data) && (
+        isAdmin() || (
+          'productId' in request.resource.data &&
+          request.resource.data.productId is string &&
+          request.resource.data.productId.size() > 0 &&
+          request.resource.data.status == 'pending' &&
+          request.resource.data.showOnProductPage == false &&
+          request.resource.data.showOnHomepage == false &&
+          (!('isFeatured' in request.resource.data) || request.resource.data.isFeatured == false) &&
+          (!('adminReply' in request.resource.data) || request.resource.data.adminReply == null || request.resource.data.adminReply == '') &&
+          isValidShopperCustomerIdOnCreate(request.resource.data)
+        )
+      );
+
+      allow update: if isAdmin() && isValidReviewUpdate(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Push Subscriptions: Validated registration for guests/customers; Admin role strictly restricted to isAdmin()
+    match /push_subscriptions/{subId} {
+      allow get: if isAdmin() || (isAuthenticated() && resource != null && resource.data.customerId == request.auth.uid);
+      allow list: if isAdmin();
+
+      allow create: if isValidPushSubscription(request.resource.data) && (
+        isAdmin() || (
+          request.resource.data.role == 'customer' &&
+          isValidPushCustomerId(request.resource.data)
+        )
+      );
+
+      allow update: if isValidPushSubscription(request.resource.data) && (
+        isAdmin() || (
+          resource.data.role == 'customer' &&
+          request.resource.data.role == 'customer' &&
+          request.resource.data.endpoint == resource.data.endpoint &&
+          isValidPushCustomerId(request.resource.data) &&
+          (
+            !('customerId' in resource.data) ||
+            resource.data.customerId == null ||
+            resource.data.customerId == '' ||
+            (isAuthenticated() && resource.data.customerId == request.auth.uid)
+          )
+        )
+      );
+
+      allow delete: if isAdmin() || (isAuthenticated() && resource != null && resource.data.customerId == request.auth.uid);
+    }
+
+    // Push Notification Campaigns: Admin management; Public atomic +1 click counter update only
+    match /notifications/{campaignId} {
+      allow read, delete: if isAdmin();
+      allow create: if isAdmin() && isValidNotificationCampaign(request.resource.data);
+      allow update: if (isAdmin() && isValidNotificationCampaign(request.resource.data)) ||
+        isValidNotificationClickIncrement();
+    }
+
+    // Usernames: Public single-doc get (no list scraping); Owner-only create/update/delete
+    match /usernames/{username} {
+      allow get: if true;
+      allow list: if isAdmin();
+
+      allow create: if isValidUsernameMapping(request.resource.data, username) && (
+        isAdmin() || (isAuthenticated() && request.resource.data.uid == request.auth.uid)
+      );
+
+      allow update: if isValidUsernameMapping(request.resource.data, username) &&
+        areImmutableFieldsUnchanged(['uid', 'username']) && (
+          isAdmin() || (
+            isAuthenticated() &&
+            resource.data.uid == request.auth.uid &&
+            request.resource.data.uid == request.auth.uid
+          )
+        );
+
+      allow delete: if isAdmin() || (isAuthenticated() && resource != null && resource.data.uid == request.auth.uid);
     }
 
     // Orders: Customers read their own; Admins read/update all
@@ -341,14 +686,48 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Customers: Only the customer themselves or an admin can access
+    // Customers: Owner read/validated profile writes (with admin-only CRM fields locked); Admins full access
     match /customers/{customerId} {
-      allow read, write: if isOwner(customerId) || isAdmin();
+      allow read: if isOwner(customerId) || isAdmin();
+
+      allow create: if isAdmin() || (
+        isOwner(customerId) &&
+        isValidCustomerProfile(request.resource.data, customerId) &&
+        (!('role' in request.resource.data) || request.resource.data.role == 'customer') &&
+        (!('ordersCount' in request.resource.data) || request.resource.data.ordersCount == 0) &&
+        (!('totalOrders' in request.resource.data) || request.resource.data.totalOrders == 0) &&
+        (!('totalSpent' in request.resource.data) || request.resource.data.totalSpent == 0) &&
+        (!('notes' in request.resource.data) || request.resource.data.notes == null || request.resource.data.notes == '') &&
+        (!('tags' in request.resource.data) || request.resource.data.tags == null || (request.resource.data.tags is list && request.resource.data.tags.size() == 0)) &&
+        (!('isActive' in request.resource.data) || request.resource.data.isActive == true)
+      );
+
+      allow update: if isAdmin() || (
+        isOwner(customerId) &&
+        isValidCustomerProfile(request.resource.data, customerId) &&
+        (!('uid' in resource.data) || request.resource.data.uid == resource.data.uid) &&
+        (!('createdAt' in resource.data) || resource.data.createdAt == null || request.resource.data.createdAt == resource.data.createdAt) &&
+        areImmutableFieldsUnchanged(['notes', 'tags', 'role', 'isActive']) &&
+        (areImmutableFieldsUnchanged(['ordersCount']) || (!('ordersCount' in resource.data) && request.resource.data.ordersCount == 0)) &&
+        (areImmutableFieldsUnchanged(['totalOrders']) || (!('totalOrders' in resource.data) && request.resource.data.totalOrders == 0)) &&
+        (areImmutableFieldsUnchanged(['totalSpent']) || (!('totalSpent' in resource.data) && request.resource.data.totalSpent == 0))
+      );
+
+      allow delete: if isAdmin();
     }
 
-    // User Profile
+    // User Profile: Owner read/write (cannot self-escalate role); Admins full access
     match /users/{userId} {
-      allow read, write: if isOwner(userId) || isAdmin();
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAdmin() || (
+        isOwner(userId) &&
+        (!('role' in request.resource.data) || request.resource.data.role == 'customer')
+      );
+      allow update: if isAdmin() || (
+        isOwner(userId) &&
+        (areImmutableFieldsUnchanged(['role']) || (!('role' in resource.data) && request.resource.data.role == 'customer'))
+      );
+      allow delete: if isAdmin();
     }
 
     // Coupons: Public can read active coupons; Only Admin writes
@@ -366,6 +745,11 @@ service cloud.firestore {
     match /admin_users/{adminId} {
       allow read: if isAdmin();
       allow write: if isSuperAdmin();
+    }
+
+    // Default deny for all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

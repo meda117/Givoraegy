@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { QuickPushModal, type QuickPushDraft } from '@/components/admin/notifications/quick-push-modal';
+import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
 import type { Locale, DiscountType } from '@/types';
 
@@ -118,20 +119,24 @@ export default function AdminCouponsPage() {
       setCoupons((prev) => [...prev, newCoupon]);
 
       // Auto-broadcast luxury offer push notification to all app subscribers (non-blocking)
-      fetch('/api/push/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'offer',
-          target: 'customers',
-          title:
-            newCoupon.discountType === 'percentage'
-              ? `عرض حصري من GIVORA — خصم ${newCoupon.discountValue}%`
-              : `عرض حصري من GIVORA — خصم ${newCoupon.discountValue} ج.م`,
-          body: `استخدم كود الخصم ${newCoupon.code} عند إتمام طلبك الآن واستمتع بالعرض فوراً!`,
-          url: '/ar',
-        }),
-      }).catch(() => {});
+      getAdminAuthHeaders({ 'Content-Type': 'application/json' })
+        .then((headers) =>
+          fetch('/api/push/send', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              type: 'offer',
+              target: 'customers',
+              title:
+                newCoupon.discountType === 'percentage'
+                  ? `عرض حصري من GIVORA — خصم ${newCoupon.discountValue}%`
+                  : `عرض حصري من GIVORA — خصم ${newCoupon.discountValue} ج.م`,
+              body: `استخدم كود الخصم ${newCoupon.code} عند إتمام طلبك الآن واستمتع بالعرض فوراً!`,
+              url: '/ar',
+            }),
+          })
+        )
+        .catch(() => {});
 
       setCode('');
       setValue('');

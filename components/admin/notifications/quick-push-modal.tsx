@@ -6,6 +6,7 @@ import { BellRing, Send, X, CheckCircle2, AlertCircle, ExternalLink } from 'luci
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 
 export interface QuickPushDraft {
   type: 'new_product' | 'discount' | 'offer' | 'custom';
@@ -51,9 +52,10 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
     setResult(null);
 
     try {
+      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
       const res = await fetch('/api/push/send', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           type: draft.type,
           target: 'customers',
@@ -117,7 +119,9 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
               <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-800 dark:text-emerald-300">
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <span>
-                  تم إرسال الإشعار بنجاح! استقبله {result.delivered} من أصل {result.total} جهاز مفعّل.
+                  {result.total > 0
+                    ? `تم إرسال الإشعار بنجاح! استقبله ${result.delivered} من أصل ${result.total} جهاز مفعّل.`
+                    : 'تم حفظ الإشعار في السجل — لا توجد أجهزة عملاء مفعّلة للإشعارات بعد (0 جهاز). بمجرد تفعيل العملاء للإشعارات سيصلهم الإشعار فوراً.'}
                 </span>
               </div>
               <Link

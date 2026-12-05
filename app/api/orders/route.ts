@@ -6,6 +6,13 @@ import { COLLECTIONS } from '@/lib/firebase/collections';
 import { getAdminSession } from '@/lib/firebase/admin-auth';
 import { buildPublicTrackingDoc, normalizeOrderCode } from '@/lib/firebase/order-tracking';
 import { sendLuxuryPushNotification } from '@/lib/push/server';
+import {
+  extractBearerToken,
+  restListCollection,
+  restGetDoc,
+  restSetDoc,
+  restDeleteDoc,
+} from '@/lib/firebase/server-firestore';
 
 export const runtime = 'nodejs';
 
@@ -47,7 +54,7 @@ async function tryGetAdminDb() {
 /**
  * GET /api/orders — Admin-authenticated live fetch of all orders (newest first)
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const session = await getAdminSession();
     if (!session) {
@@ -61,15 +68,23 @@ export async function GET() {
       const snap = await adminDb.collection(COLLECTIONS.ORDERS).get();
       orders = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     } else {
-      const snap = await getDocs(collection(db, COLLECTIONS.ORDERS));
-      orders = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const idToken = extractBearerToken(request);
+      if (idToken) {
+        orders = await restListCollection(COLLECTIONS.ORDERS, idToken);
+      } else {
+        // Without Admin SDK or Bearer token, return empty so client smoothly uses adminClientDb without a noisy 500 error
+        return NextResponse.json({ success: true, orders: [], fallbackToClient: true });
+      }
     }
 
     orders.sort(
       (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
     );
 
-    return NextResponse.json({ success: true, orders });
+    return NextResponse.json(
+      { success: true, orders },
+      { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+    );
   } catch (error: any) {
     console.error('Admin GET /api/orders error:', error);
     return NextResponse.json(
@@ -269,6 +284,7 @@ export async function PATCH(request: NextRequest) {
     });
 
     const adminDb = await tryGetAdminDb();
+    const idToken = extractBearerToken(request);
     let trackingSynced = false;
 
     if (adminDb) {
@@ -346,6 +362,57 @@ export async function PATCH(request: NextRequest) {
       } catch (syncErr) {
         console.warn('order_tracking sync on PATCH warning:', syncErr);
       }
+    } else if (idToken) {
+      await restSetDoc(COLLECTIONS.ORDERS, orderId, cleanUpdates, idToken, true);
+      try {
+        const orderData = await restGetDoc(COLLECTIONS.ORDERS, orderId, idToken);
+        if (orderData) {
+          const trackingDoc = stripUndefinedDeep(buildPublicTrackingDoc(orderId, orderData));
+          await restSetDoc(COLLECTIONS.ORDER_TRACKING, trackingDoc.orderNumber, trackingDoc, idToken, true);
+          trackingSynced = true;
+
+          if (updates.status) {
+            const statusMessages: Record<string, { title: string; body: string }> = {
+              confirmed: {
+                title: `تم تأكيد طلبك #${trackingDoc.orderNumber}`,
+                body: 'تمت مراجعة وتأكيد طلبك في GIVORA بنجاح وسيبدأ تجهيزه قريباً.',
+              },
+              preparing: {
+                title: `جاري تجهيز طلبك #${trackingDoc.orderNumber}`,
+                body: 'فريق GIVORA يقوم الآن بتجهيز وتغليف طلبك بأعلى عناية.',
+              },
+              ready_for_shipping: {
+                title: `طلبك #${trackingDoc.orderNumber} جاهز للشحن`,
+                body: 'تم تغليف طلبك بالكامل وجاري تسليمه لشركة الشحن.',
+              },
+              shipped: {
+                title: `طلبك #${trackingDoc.orderNumber} في الطريق إليك!`,
+                body: 'طلبك خرج الآن مع المندوب — تابع حالة التوصيل لحظة بلحظة من تطبيق GIVORA.',
+              },
+              delivered: {
+                title: `تم تسليم طلبك #${trackingDoc.orderNumber}`,
+                body: 'شكراً لتسوقك من GIVORA — نتمنى أن ينال طلبك إعجابك!',
+              },
+            };
+            const msg = statusMessages[String(updates.status)];
+            if (msg) {
+              sendLuxuryPushNotification({
+                type: 'order_status',
+                target: 'user',
+                customerId: orderData.customerId || '',
+                customerPhone: orderData.phone || orderData.shippingAddress?.phone || '',
+                title: msg.title,
+                body: msg.body,
+                url: '/ar/track-order',
+                logToHistory: false,
+                adminIdToken: idToken,
+              }).catch(() => {});
+            }
+          }
+        }
+      } catch (syncErr) {
+        console.warn('REST order_tracking sync on PATCH warning:', syncErr);
+      }
     } else {
       await updateDoc(doc(db, COLLECTIONS.ORDERS, orderId), cleanUpdates);
       if (orderNumber) {
@@ -394,6 +461,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     const adminDb = await tryGetAdminDb();
+    const idToken = extractBearerToken(request);
     if (adminDb) {
       if (!orderNumber) {
         try {
@@ -409,6 +477,16 @@ export async function DELETE(request: NextRequest) {
       if (orderNumber) {
         const code = normalizeOrderCode(orderNumber);
         await adminDb.collection(COLLECTIONS.ORDER_TRACKING).doc(code).delete().catch(() => {});
+      }
+    } else if (idToken) {
+      if (!orderNumber) {
+        const existing = await restGetDoc(COLLECTIONS.ORDERS, orderId, idToken).catch(() => null);
+        if (existing?.orderNumber) orderNumber = existing.orderNumber;
+      }
+      await restDeleteDoc(COLLECTIONS.ORDERS, orderId, idToken);
+      if (orderNumber) {
+        const code = normalizeOrderCode(orderNumber);
+        await restDeleteDoc(COLLECTIONS.ORDER_TRACKING, code, idToken).catch(() => {});
       }
     } else {
       await deleteDoc(doc(db, COLLECTIONS.ORDERS, orderId));

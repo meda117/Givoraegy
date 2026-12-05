@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { restGetDoc } from '@/lib/firebase/server-firestore';
 
 export const runtime = 'nodejs';
 
@@ -36,22 +37,22 @@ export async function GET(req: NextRequest) {
     }
 
     const adminDb = await tryGetAdminDb();
-    if (!adminDb) {
-      return NextResponse.json({ available: true });
+    if (adminDb) {
+      const directSnap = await adminDb.collection(COLLECTIONS.USERNAMES).doc(username).get();
+      if (directSnap.exists) {
+        return NextResponse.json({ available: false });
+      }
+      const custSnap = await adminDb
+        .collection(COLLECTIONS.CUSTOMERS)
+        .where('username', '==', username)
+        .limit(1)
+        .get();
+      return NextResponse.json({ available: custSnap.empty });
     }
 
-    const directSnap = await adminDb.collection(COLLECTIONS.USERNAMES).doc(username).get();
-    if (directSnap.exists) {
-      return NextResponse.json({ available: false });
-    }
-
-    const custSnap = await adminDb
-      .collection(COLLECTIONS.CUSTOMERS)
-      .where('username', '==', username)
-      .limit(1)
-      .get();
-
-    return NextResponse.json({ available: custSnap.empty });
+    // Zero-Admin-SDK fallback via Firestore REST single-doc GET on usernames/{username}
+    const existing = await restGetDoc(COLLECTIONS.USERNAMES, username).catch(() => null);
+    return NextResponse.json({ available: !existing });
   } catch (err) {
     console.error('[API /auth/resolve-username GET] Error:', err);
     return NextResponse.json({ available: true });
@@ -74,28 +75,33 @@ export async function POST(req: NextRequest) {
 
     const username = normalizeUsername(rawIdentifier);
     const adminDb = await tryGetAdminDb();
-    if (!adminDb) {
-      return NextResponse.json({ found: false, error: 'Service unavailable' }, { status: 503 });
+
+    if (adminDb) {
+      const uSnap = await adminDb.collection(COLLECTIONS.USERNAMES).doc(username).get();
+      if (uSnap.exists && uSnap.data()?.email) {
+        return NextResponse.json({ found: true, email: String(uSnap.data()!.email).toLowerCase() });
+      }
+
+      const cSnap = await adminDb
+        .collection(COLLECTIONS.CUSTOMERS)
+        .where('username', '==', username)
+        .limit(1)
+        .get();
+
+      if (!cSnap.empty && cSnap.docs[0].data()?.email) {
+        return NextResponse.json({
+          found: true,
+          email: String(cSnap.docs[0].data().email).toLowerCase(),
+        });
+      }
+
+      return NextResponse.json({ found: false, error: 'Username not found' }, { status: 404 });
     }
 
-    // 1. Direct fast lookup in usernames/{username}
-    const uSnap = await adminDb.collection(COLLECTIONS.USERNAMES).doc(username).get();
-    if (uSnap.exists && uSnap.data()?.email) {
-      return NextResponse.json({ found: true, email: String(uSnap.data()!.email).toLowerCase() });
-    }
-
-    // 2. Fallback lookup in customers collection
-    const cSnap = await adminDb
-      .collection(COLLECTIONS.CUSTOMERS)
-      .where('username', '==', username)
-      .limit(1)
-      .get();
-
-    if (!cSnap.empty && cSnap.docs[0].data()?.email) {
-      return NextResponse.json({
-        found: true,
-        email: String(cSnap.docs[0].data().email).toLowerCase(),
-      });
+    // Zero-Admin-SDK fallback via Firestore REST single-doc GET on usernames/{username}
+    const uDoc = await restGetDoc(COLLECTIONS.USERNAMES, username).catch(() => null);
+    if (uDoc?.email) {
+      return NextResponse.json({ found: true, email: String(uDoc.email).toLowerCase() });
     }
 
     return NextResponse.json({ found: false, error: 'Username not found' }, { status: 404 });

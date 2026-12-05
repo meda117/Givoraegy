@@ -54,7 +54,7 @@ const PwaContext = createContext<PwaContextValue>({
 });
 
 export function PwaProvider({ children }: { children: React.ReactNode }) {
-  const { customer, firebaseUser } = useCustomerAuth();
+  const { customer, firebaseUser, updateProfile } = useCustomerAuth();
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
@@ -75,12 +75,37 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
       });
     }
 
-    // Detect standalone app mode (Android, iOS, Desktop installed PWA)
+    // Detect standalone app mode (Android, iOS, Desktop installed PWA + ?source=pwa start_url)
     const checkStandalone = () => {
       const mql = window.matchMedia?.('(display-mode: standalone)');
-      const standalone = Boolean(mql?.matches || (window.navigator as any).standalone === true);
+      let fromPwaQuery = false;
+      try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('source') === 'pwa') {
+          fromPwaQuery = true;
+          sessionStorage.setItem('givora_opened_as_pwa', '1');
+          localStorage.setItem('givora_has_installed_app', '1');
+        } else if (sessionStorage.getItem('givora_opened_as_pwa') === '1') {
+          fromPwaQuery = true;
+        }
+      } catch {}
+
+      const standalone = Boolean(
+        mql?.matches || (window.navigator as any).standalone === true || fromPwaQuery
+      );
       setIsStandalone(standalone);
-      if (standalone) setIsAppInstalled(true);
+      if (standalone) {
+        setIsAppInstalled(true);
+        try {
+          localStorage.setItem('givora_has_installed_app', '1');
+        } catch {}
+      } else {
+        try {
+          if (localStorage.getItem('givora_has_installed_app') === '1') {
+            setIsAppInstalled(true);
+          }
+        } catch {}
+      }
     };
     checkStandalone();
 
@@ -104,6 +129,9 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     const handleAppInstalled = () => {
       setDeferredPrompt(null);
       setIsAppInstalled(true);
+      try {
+        localStorage.setItem('givora_has_installed_app', '1');
+      } catch {}
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
@@ -173,9 +201,9 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     recheckEligibility();
   }, [recheckEligibility]);
 
-  // 4. Automatically tag customer as an App Customer whenever signed in inside installed standalone app
+  // 4. Automatically tag customer as an App Customer whenever signed in inside installed app or right after installing
   useEffect(() => {
-    if (!isStandalone || !firebaseUser || !customer?.uid) return;
+    if ((!isStandalone && !isAppInstalled) || !firebaseUser || !customer?.uid) return;
     if (customer.registeredFromApp) return;
     const syncKey = `givora_app_tagged_${customer.uid}`;
     try {
@@ -183,6 +211,10 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
       sessionStorage.setItem(syncKey, '1');
     } catch {}
 
+    // Direct client Firestore write (works immediately with 0 server dependencies)
+    updateProfile({ registeredFromApp: true, usedApp: true }).catch(() => {});
+
+    // Also sync via server route for username/CRM consistency
     firebaseUser
       .getIdToken()
       .then((token) =>
@@ -198,7 +230,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
         })
       )
       .catch(() => {});
-  }, [isStandalone, firebaseUser, customer?.uid, customer?.registeredFromApp]);
+  }, [isStandalone, isAppInstalled, firebaseUser, customer?.uid, customer?.registeredFromApp, updateProfile]);
 
   const triggerInstall = useCallback(
     async (mode: 'store' | 'admin' = 'store'): Promise<'accepted' | 'dismissed' | 'guide'> => {

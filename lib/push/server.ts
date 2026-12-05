@@ -2,10 +2,16 @@
 // GIVORA — SERVER-SIDE WEB PUSH ENGINE (VAPID) + CLICK TRACKING
 // Sends rich, luxury branded push notifications even when the app is closed,
 // and tracks exact deliveredCount, failedCount, and clickedCount per campaign.
+// Works seamlessly with Firebase Admin SDK OR authenticated Firestore REST API.
 // ============================================================
 import crypto from 'crypto';
 import * as webpush from 'web-push';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import {
+  restListCollection,
+  restSetDoc,
+  restDeleteDoc,
+} from '@/lib/firebase/server-firestore';
 
 export interface LuxuryPushPayload {
   title: string;
@@ -18,6 +24,8 @@ export interface LuxuryPushPayload {
   customerId?: string;
   customerPhone?: string;
   logToHistory?: boolean;
+  /** Admin Firebase ID token from browser for Firestore REST auth when Admin SDK is absent */
+  adminIdToken?: string;
 }
 
 function normalizePhoneDigits(raw?: string | null): string {
@@ -99,6 +107,15 @@ async function tryGetAdminDb() {
   }
 }
 
+interface StoredSub {
+  id: string;
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  role?: string;
+  customerId?: string;
+  phoneDigits?: string;
+}
+
 export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Promise<{
   success: boolean;
   configured: boolean;
@@ -107,32 +124,65 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
   deliveredCount: number;
   failedCount: number;
   removedExpired: number;
+  error?: string;
 }> {
   const configured = ensureVapidConfigured();
-  const adminDb = await tryGetAdminDb();
-  const target = input.target || 'customers';
-
-  if (!adminDb) {
+  if (!configured) {
     return {
       success: false,
-      configured,
+      configured: false,
       totalTargets: 0,
       deliveredCount: 0,
       failedCount: 0,
       removedExpired: 0,
+      error: 'مفاتيح الإشعارات (VAPID) غير مهيأة على السيرفر.',
     };
   }
 
+  const adminDb = await tryGetAdminDb();
+  const target = input.target || 'customers';
   const shouldLog = input.logToHistory !== false && target !== 'admins' && target !== 'user';
-  const campaignRef = shouldLog ? adminDb.collection(COLLECTIONS.NOTIFICATIONS).doc() : null;
-  const campaignId = campaignRef ? campaignRef.id : '';
 
-  const subsCol = adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS);
-  const allSnap = await subsCol.get();
+  let allSubs: StoredSub[] = [];
+  let campaignId = '';
+
+  if (adminDb) {
+    const subsSnap = await adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS).get();
+    allSubs = subsSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as any),
+    }));
+    if (shouldLog) {
+      campaignId = adminDb.collection(COLLECTIONS.NOTIFICATIONS).doc().id;
+    }
+  } else {
+    try {
+      const restDocs = await restListCollection(
+        COLLECTIONS.PUSH_SUBSCRIPTIONS,
+        input.adminIdToken
+      );
+      allSubs = restDocs as StoredSub[];
+      if (shouldLog) {
+        campaignId = `push_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      }
+    } catch (err: any) {
+      console.warn('[Push] REST list push_subscriptions failed:', err?.message || err);
+      return {
+        success: false,
+        configured,
+        totalTargets: 0,
+        deliveredCount: 0,
+        failedCount: 0,
+        removedExpired: 0,
+        error: input.adminIdToken
+          ? 'تعذر قراءة قائمة الأجهزة المشتركة من Firestore — تأكد من نشر قواعد firestore.rules المحدثة في Firebase Console.'
+          : 'تعذر الوصول لقائمة الأجهزة بدون صلاحية الأدمن.',
+      };
+    }
+  }
 
   const targetPhone = normalizePhoneDigits(input.customerPhone);
-  const matchingDocs = allSnap.docs.filter((d) => {
-    const data = d.data();
+  const matchingSubs = allSubs.filter((data) => {
     if (!data?.endpoint || !data?.keys?.p256dh || !data?.keys?.auth) return false;
     const role = data.role || 'customer';
 
@@ -153,7 +203,7 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
 
   const normalizedImage = normalizePushImageUrl(input.image);
 
-  if (configured && matchingDocs.length > 0) {
+  if (matchingSubs.length > 0) {
     const iconPath = target === 'admins' ? '/admin-icon-192.png' : '/icon-192.png';
     const pushData = JSON.stringify({
       campaignId,
@@ -168,8 +218,7 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
     });
 
     await Promise.all(
-      matchingDocs.map(async (docSnap) => {
-        const sub = docSnap.data();
+      matchingSubs.map(async (sub) => {
         try {
           await webpush.sendNotification(
             {
@@ -187,7 +236,19 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
           failedCount += 1;
           const statusCode = err?.statusCode;
           if (statusCode === 404 || statusCode === 410) {
-            await docSnap.ref.delete().catch(() => {});
+            if (adminDb) {
+              await adminDb
+                .collection(COLLECTIONS.PUSH_SUBSCRIPTIONS)
+                .doc(sub.id)
+                .delete()
+                .catch(() => {});
+            } else {
+              await restDeleteDoc(
+                COLLECTIONS.PUSH_SUBSCRIPTIONS,
+                sub.id,
+                input.adminIdToken
+              ).catch(() => {});
+            }
             removedExpired += 1;
           }
         }
@@ -195,30 +256,42 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
     );
   }
 
-  if (campaignRef) {
+  if (shouldLog && campaignId) {
+    const campaignDoc = {
+      id: campaignId,
+      title: input.title,
+      body: input.body,
+      type: input.type || 'custom',
+      url: input.url || '/ar',
+      image: input.image || '',
+      target,
+      recipientCount: matchingSubs.length,
+      deliveredCount,
+      failedCount,
+      clickedCount: 0,
+      sentAt: new Date().toISOString(),
+    };
     try {
-      await campaignRef.set({
-        id: campaignId,
-        title: input.title,
-        body: input.body,
-        type: input.type || 'custom',
-        url: input.url || '/ar',
-        image: input.image || '',
-        target,
-        recipientCount: matchingDocs.length,
-        deliveredCount,
-        failedCount,
-        clickedCount: 0,
-        sentAt: new Date().toISOString(),
-      });
-    } catch {}
+      if (adminDb) {
+        await adminDb.collection(COLLECTIONS.NOTIFICATIONS).doc(campaignId).set(campaignDoc);
+      } else {
+        await restSetDoc(
+          COLLECTIONS.NOTIFICATIONS,
+          campaignId,
+          campaignDoc,
+          input.adminIdToken
+        );
+      }
+    } catch (logErr) {
+      console.warn('[Push] Failed to save campaign log:', logErr);
+    }
   }
 
   return {
     success: true,
     configured,
     campaignId: campaignId || undefined,
-    totalTargets: matchingDocs.length,
+    totalTargets: matchingSubs.length,
     deliveredCount,
     failedCount,
     removedExpired,

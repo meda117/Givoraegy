@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { getAdminSession } from '@/lib/firebase/admin-auth';
 import { hashSubscriptionEndpoint } from '@/lib/push/server';
+import {
+  extractBearerToken,
+  restListCollection,
+  restSetDoc,
+  restDeleteDoc,
+} from '@/lib/firebase/server-firestore';
 
 export const runtime = 'nodejs';
 
@@ -31,7 +37,7 @@ async function tryGetAdminDb() {
 }
 
 // GET /api/push/subscribe -> returns public VAPID key (and subscriber counts if admin)
-export async function GET() {
+export async function GET(req: NextRequest) {
   const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || '';
   const isConfigured = Boolean(publicKey && process.env.VAPID_PRIVATE_KEY?.trim());
 
@@ -50,8 +56,19 @@ export async function GET() {
         if (d.data()?.role === 'admin') adminSubscribers += 1;
         else customerSubscribers += 1;
       });
+    } else {
+      const idToken = extractBearerToken(req);
+      if (idToken) {
+        const docs = await restListCollection(COLLECTIONS.PUSH_SUBSCRIPTIONS, idToken);
+        for (const d of docs) {
+          if (d.role === 'admin') adminSubscribers += 1;
+          else customerSubscribers += 1;
+        }
+      }
     }
-  } catch {}
+  } catch (err) {
+    console.warn('[API /push/subscribe GET] Count lookup skipped:', err);
+  }
 
   return NextResponse.json(
     {
@@ -65,7 +82,7 @@ export async function GET() {
   );
 }
 
-// POST /api/push/subscribe -> saves device push subscription
+// POST /api/push/subscribe -> saves device push subscription (Admin SDK OR Firestore REST)
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -80,40 +97,44 @@ export async function POST(req: NextRequest) {
       if (session) role = 'admin';
     }
 
-    const adminDb = await tryGetAdminDb();
-    if (!adminDb) {
-      return NextResponse.json({ success: false, error: 'Database unavailable' }, { status: 503 });
-    }
-
     const docId = hashSubscriptionEndpoint(String(sub.endpoint));
     const nowIso = new Date().toISOString();
+    const payload = {
+      endpoint: String(sub.endpoint),
+      keys: {
+        p256dh: String(sub.keys.p256dh),
+        auth: String(sub.keys.auth),
+      },
+      role,
+      customerId: typeof body?.customerId === 'string' && body.customerId.trim() ? body.customerId.trim() : null,
+      customerEmail: typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '',
+      phoneDigits: normalizePhoneDigits(body?.phone),
+      isStandalone: Boolean(body?.isStandalone),
+      userAgent: req.headers.get('user-agent')?.slice(0, 180) || '',
+      updatedAt: nowIso,
+      createdAt: nowIso,
+    };
 
-    await adminDb
-      .collection(COLLECTIONS.PUSH_SUBSCRIPTIONS)
-      .doc(docId)
-      .set(
-        {
-          endpoint: String(sub.endpoint),
-          keys: {
-            p256dh: String(sub.keys.p256dh),
-            auth: String(sub.keys.auth),
-          },
-          role,
-          customerId: typeof body?.customerId === 'string' ? body.customerId.trim() : '',
-          customerEmail: typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '',
-          phoneDigits: normalizePhoneDigits(body?.phone),
-          isStandalone: Boolean(body?.isStandalone),
-          userAgent: req.headers.get('user-agent')?.slice(0, 180) || '',
-          updatedAt: nowIso,
-          createdAt: nowIso,
-        },
-        { merge: true }
-      );
+    const adminDb = await tryGetAdminDb();
+    if (adminDb) {
+      await adminDb
+        .collection(COLLECTIONS.PUSH_SUBSCRIPTIONS)
+        .doc(docId)
+        .set(payload, { merge: true });
+    } else {
+      const idToken = extractBearerToken(req);
+      // If unauthenticated guest/customer doesn't pass token, ensure customerId is null so Firestore rule passes
+      const restPayload = idToken ? payload : { ...payload, customerId: null };
+      await restSetDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, docId, restPayload, idToken, false);
+    }
 
     return NextResponse.json({ success: true, id: docId, role });
   } catch (err: any) {
     console.error('[API /push/subscribe POST] Error:', err);
-    return NextResponse.json({ success: false, error: 'Failed to save subscription' }, { status: 500 });
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed to save subscription' },
+      { status: 500 }
+    );
   }
 }
 
@@ -125,10 +146,13 @@ export async function DELETE(req: NextRequest) {
     if (!endpoint) {
       return NextResponse.json({ success: false, error: 'Missing endpoint' }, { status: 400 });
     }
+    const docId = hashSubscriptionEndpoint(endpoint);
     const adminDb = await tryGetAdminDb();
     if (adminDb) {
-      const docId = hashSubscriptionEndpoint(endpoint);
       await adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS).doc(docId).delete().catch(() => {});
+    } else {
+      const idToken = extractBearerToken(req);
+      await restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, docId, idToken).catch(() => {});
     }
     return NextResponse.json({ success: true });
   } catch {

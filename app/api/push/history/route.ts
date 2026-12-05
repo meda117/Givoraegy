@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/firebase/admin-auth';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { extractBearerToken, restListCollection } from '@/lib/firebase/server-firestore';
 
 export const runtime = 'nodejs';
 
@@ -21,28 +22,29 @@ async function tryGetAdminDb() {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const session = await getAdminSession();
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    let history: any[] = [];
     const adminDb = await tryGetAdminDb();
-    if (!adminDb) {
-      return NextResponse.json({ history: [] });
+    if (adminDb) {
+      const snap = await adminDb.collection(COLLECTIONS.NOTIFICATIONS).get();
+      history = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } else {
+      const idToken = extractBearerToken(req);
+      if (idToken) {
+        history = await restListCollection(COLLECTIONS.NOTIFICATIONS, idToken).catch(() => []);
+      }
     }
 
-    const snap = await adminDb.collection(COLLECTIONS.NOTIFICATIONS).get();
-    const history = snap.docs
-      .map((d) => ({
-        id: d.id,
-        ...d.data(),
-      }))
-      .sort(
-        (a: any, b: any) =>
-          new Date(b.sentAt || 0).getTime() - new Date(a.sentAt || 0).getTime()
-      );
+    history.sort(
+      (a: any, b: any) =>
+        new Date(b.sentAt || 0).getTime() - new Date(a.sentAt || 0).getTime()
+    );
 
     return NextResponse.json(
       { history },
