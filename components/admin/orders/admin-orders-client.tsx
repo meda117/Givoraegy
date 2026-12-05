@@ -38,6 +38,7 @@ import { adminClientDb, adminAuth, db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { buildPublicTrackingDoc, normalizeOrderCode } from '@/lib/firebase/order-tracking';
 import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
+import { getSeenOrderIds, markOrderAsSeen, SEEN_ORDERS_EVENT } from '@/lib/admin/seen-orders';
 import { printShippingWaybill, type WaybillStoreInfo } from './shipping-waybill';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -152,6 +153,26 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
   const [selectedDate, setSelectedDate] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<RealAdminOrder | null>(null);
+  const [seenIds, setSeenIds] = useState<Set<string>>(() => getSeenOrderIds());
+
+  // Sync activeTab when navigating between ?tab=today / ?tab=history
+  useEffect(() => {
+    setActiveTab(defaultTab);
+  }, [defaultTab]);
+
+  // Keep seenIds updated and automatically mark an order as seen the moment the admin opens it
+  useEffect(() => {
+    const sync = () => setSeenIds(getSeenOrderIds());
+    sync();
+    window.addEventListener(SEEN_ORDERS_EVENT, sync);
+    return () => window.removeEventListener(SEEN_ORDERS_EVENT, sync);
+  }, []);
+
+  useEffect(() => {
+    if (selectedOrder?.id) {
+      markOrderAsSeen(selectedOrder.id);
+    }
+  }, [selectedOrder?.id]);
 
   // Copy to clipboard state & status feedback
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -469,6 +490,7 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
   };
 
   const handleUpdateStatus = async (orderId: string, newStatus: OrderStatus) => {
+    markOrderAsSeen(orderId);
     setUpdatingStatusOrderId(orderId);
     try {
       await patchOrderInDb(orderId, { status: newStatus });
@@ -683,14 +705,31 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
           className={`px-4 py-2 rounded-xs text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
             activeTab === 'today'
               ? 'bg-black text-white dark:bg-white dark:text-black shadow-xs'
+              : todayOrders.some((o) => o.status === 'new' && !seenIds.has(o.id))
+              ? 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/35'
               : 'text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white'
           }`}
         >
           <Calendar className="h-3.5 w-3.5" />
           <span>{isAr ? 'طلبات اليوم' : "Today's Orders"}</span>
-          <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-black">
-            {todayOrders.length}
-          </span>
+          {(() => {
+            const unopenedToday = todayOrders.filter((o) => o.status === 'new' && !seenIds.has(o.id)).length;
+            if (unopenedToday > 0) {
+              return (
+                <span className="relative inline-flex items-center justify-center ms-0.5">
+                  <span className="absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-80 animate-ping" />
+                  <span className="relative px-1.5 py-0.2 rounded-full bg-red-600 text-white text-[10px] font-black">
+                    {unopenedToday} جديد
+                  </span>
+                </span>
+              );
+            }
+            return (
+              <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-black">
+                {todayOrders.length}
+              </span>
+            );
+          })()}
         </button>
 
         <button
@@ -949,11 +988,27 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
           <div className="md:hidden space-y-3">
             {filteredOrders.map((order) => {
               const statusConf = STATUS_CONFIG[order.status] || STATUS_CONFIG.new;
+              const isUnopened = order.status === 'new' && !seenIds.has(order.id);
               return (
                 <div
                   key={order.id}
-                  className="p-4 rounded-md border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] shadow-xs space-y-3"
+                  className={`p-4 rounded-md border bg-white dark:bg-[#1A1A1A] shadow-xs space-y-3 ${
+                    isUnopened
+                      ? 'border-red-500/60 border-s-4 border-s-red-600 ring-1 ring-red-500/20'
+                      : 'border-neutral-200 dark:border-neutral-800'
+                  }`}
                 >
+                  {isUnopened && (
+                    <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-red-500/20">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-red-600 dark:text-red-400">
+                        <span className="relative flex h-2.5 w-2.5">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-80" />
+                          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-600" />
+                        </span>
+                        <span>طلب جديد — لم يُفتح بعد</span>
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-1.5">
@@ -1069,15 +1124,29 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
                     const verifConf = order.paymentVerificationStatus
                       ? VERIFICATION_CONFIG[order.paymentVerificationStatus]
                       : null;
+                    const isUnopened = order.status === 'new' && !seenIds.has(order.id);
 
                     return (
                       <tr
                         key={order.id}
-                        className="hover:bg-neutral-50 dark:hover:bg-neutral-900/60 transition-colors cursor-pointer"
+                        className={`transition-colors cursor-pointer ${
+                          isUnopened
+                            ? 'bg-red-500/5 hover:bg-red-500/10'
+                            : 'hover:bg-neutral-50 dark:hover:bg-neutral-900/60'
+                        }`}
                         onClick={() => setSelectedOrder(order)}
                       >
                         <td className="font-mono font-bold text-sm text-neutral-900 dark:text-white" onClick={(e) => e.stopPropagation()}>
                           <div className="inline-flex items-center gap-1.5">
+                            {isUnopened && (
+                              <span
+                                className="relative flex h-2.5 w-2.5 shrink-0"
+                                title={isAr ? 'طلب جديد لم يُفتح بعد' : 'Unopened new order'}
+                              >
+                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-80" />
+                                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-600" />
+                              </span>
+                            )}
                             <button
                               type="button"
                               onClick={() => setSelectedOrder(order)}

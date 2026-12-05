@@ -25,8 +25,10 @@ import {
   Radio,
 } from 'lucide-react';
 import { collection, onSnapshot } from 'firebase/firestore';
+import { onAuthStateChanged } from 'firebase/auth';
 import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { getSeenOrderIds, isSameLocalDay, SEEN_ORDERS_EVENT } from '@/lib/admin/seen-orders';
 import { GivoraLogo } from '@/components/shared/givora-logo';
 import { cn } from '@/lib/utils';
 import type { Locale } from '@/types';
@@ -187,24 +189,88 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
   const [expanded, setExpanded] = useState<string[]>(['orders']);
   const [isOpen, setIsOpen] = useState(false);
   const [abandonedCount, setAbandonedCount] = useState(0);
+  const [liveOrders, setLiveOrders] = useState<Array<{ id: string; status?: string; createdAt?: string }>>([]);
+  const [seenIds, setSeenIds] = useState<Set<string>>(() => getSeenOrderIds());
 
-  // Live count of uncontacted abandoned carts for the sidebar badge
+  // Keep seen orders synced across sidebar, header, and orders table
   useEffect(() => {
-    const activeDb = adminAuth.currentUser ? adminClientDb : db;
-    const unsub = onSnapshot(
-      collection(activeDb, COLLECTIONS.ABANDONED_CARTS),
-      (snap) => {
-        let count = 0;
-        snap.forEach((d) => {
-          const st = d.data()?.status;
-          if (!st || st === 'abandoned') count++;
-        });
-        setAbandonedCount(count);
-      },
-      () => {}
-    );
-    return () => unsub();
+    const syncSeen = () => setSeenIds(getSeenOrderIds());
+    syncSeen();
+    window.addEventListener(SEEN_ORDERS_EVENT, syncSeen);
+    window.addEventListener('storage', syncSeen);
+    return () => {
+      window.removeEventListener(SEEN_ORDERS_EVENT, syncSeen);
+      window.removeEventListener('storage', syncSeen);
+    };
   }, []);
+
+  // Live count of uncontacted abandoned carts + real-time orders listener for Today's Orders pulsing counter
+  useEffect(() => {
+    let unsubAbandoned: (() => void) | null = null;
+    let unsubOrders: (() => void) | null = null;
+
+    const attachListeners = () => {
+      unsubAbandoned?.();
+      unsubOrders?.();
+      const activeDb = adminAuth.currentUser ? adminClientDb : db;
+
+      unsubAbandoned = onSnapshot(
+        collection(activeDb, COLLECTIONS.ABANDONED_CARTS),
+        (snap) => {
+          let count = 0;
+          snap.forEach((d) => {
+            const st = d.data()?.status;
+            if (!st || st === 'abandoned') count++;
+          });
+          setAbandonedCount(count);
+        },
+        () => {}
+      );
+
+      unsubOrders = onSnapshot(
+        collection(activeDb, COLLECTIONS.ORDERS),
+        (snap) => {
+          const rows: Array<{ id: string; status?: string; createdAt?: string }> = [];
+          snap.forEach((d) => {
+            const data = d.data();
+            rows.push({
+              id: d.id,
+              status: data?.status,
+              createdAt: data?.createdAt,
+            });
+          });
+          setLiveOrders(rows);
+        },
+        () => {}
+      );
+    };
+
+    attachListeners();
+    const unsubAuth = onAuthStateChanged(adminAuth, () => {
+      attachListeners();
+    });
+
+    return () => {
+      unsubAuth();
+      unsubAbandoned?.();
+      unsubOrders?.();
+    };
+  }, []);
+
+  const todayOrdersTotal = liveOrders.filter(
+    (o) => o.status !== 'cancelled' && isSameLocalDay(o.createdAt)
+  ).length;
+
+  const unopenedTodayCount = liveOrders.filter(
+    (o) => o.status === 'new' && isSameLocalDay(o.createdAt) && !seenIds.has(o.id)
+  ).length;
+
+  const unopenedNewCount = liveOrders.filter(
+    (o) => o.status === 'new' && !seenIds.has(o.id)
+  ).length;
+
+  const todayAlertBadgeCount = unopenedTodayCount > 0 ? unopenedTodayCount : unopenedNewCount;
+  const hasUnopenedOrders = todayAlertBadgeCount > 0;
 
   // Listen for the hamburger button in AdminHeader to open this drawer on mobile
   useEffect(() => {
@@ -277,6 +343,14 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
                         >
                           <Icon className="h-4 w-4 flex-shrink-0" />
                           <span className="flex-1 text-start leading-snug">{label}</span>
+                          {item.id === 'orders' && hasUnopenedOrders && (
+                            <span className="relative inline-flex items-center justify-center me-1">
+                              <span className="absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75 animate-ping" />
+                              <span className="relative min-w-[20px] h-5 px-1.5 rounded-full bg-red-600 text-white text-[10px] font-black inline-flex items-center justify-center shadow-sm">
+                                {todayAlertBadgeCount}
+                              </span>
+                            </span>
+                          )}
                           {isExpanded ? (
                             <ChevronDown className="h-3.5 w-3.5" />
                           ) : (
@@ -286,22 +360,39 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
 
                         {isExpanded && (
                           <ul className="ms-5 mt-1 space-y-0.5 border-s-2 border-[var(--border-color)] ps-3">
-                            {item.children!.map((child) => (
-                              <li key={child.href}>
-                                <Link
-                                  href={`/${locale}${child.href}`}
-                                  onClick={onClose}
-                                  className={cn(
-                                    'block px-3 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors',
-                                    pathname === `/${locale}${child.href.split('?')[0]}` && !child.href.includes('?')
-                                      ? 'text-[var(--text-main)] font-extrabold bg-[var(--bg-secondary)]'
-                                      : 'text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)]'
-                                  )}
-                                >
-                                  {child.label[locale]}
-                                </Link>
-                              </li>
-                            ))}
+                            {item.children!.map((child) => {
+                              const isTodayChild = child.href.includes('tab=today');
+                              return (
+                                <li key={child.href}>
+                                  <Link
+                                    href={`/${locale}${child.href}`}
+                                    onClick={onClose}
+                                    className={cn(
+                                      'flex items-center justify-between gap-2 px-3 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors',
+                                      pathname === `/${locale}${child.href.split('?')[0]}` && !child.href.includes('?')
+                                        ? 'text-[var(--text-main)] font-extrabold bg-[var(--bg-secondary)]'
+                                        : isTodayChild && hasUnopenedOrders
+                                        ? 'text-red-600 dark:text-red-400 font-extrabold bg-red-500/10 border border-red-500/25'
+                                        : 'text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)]'
+                                    )}
+                                  >
+                                    <span>{child.label[locale]}</span>
+                                    {isTodayChild && hasUnopenedOrders ? (
+                                      <span className="relative inline-flex items-center justify-center shrink-0">
+                                        <span className="absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-80 animate-ping" />
+                                        <span className="relative min-w-[22px] h-5 px-1.5 rounded-full bg-red-600 text-white text-[10px] font-black inline-flex items-center justify-center shadow-sm">
+                                          {todayAlertBadgeCount}
+                                        </span>
+                                      </span>
+                                    ) : isTodayChild && todayOrdersTotal > 0 ? (
+                                      <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 text-[10px] font-black inline-flex items-center justify-center shrink-0">
+                                        {todayOrdersTotal}
+                                      </span>
+                                    ) : null}
+                                  </Link>
+                                </li>
+                              );
+                            })}
                           </ul>
                         )}
                       </>

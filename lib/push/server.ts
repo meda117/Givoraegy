@@ -8,10 +8,121 @@ import crypto from 'crypto';
 import * as webpush from 'web-push';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import {
+  restGetDoc,
   restListCollection,
   restSetDoc,
   restDeleteDoc,
 } from '@/lib/firebase/server-firestore';
+
+const ADMIN_PUSH_REGISTRY_COLLECTION = 'admin_push_registry';
+
+/**
+ * Deterministic, unguessable 48-char server-only document ID derived from VAPID_PRIVATE_KEY.
+ * Allows customer-triggered server routes (POST /api/orders & POST /api/reviews) to read
+ * admin push endpoints via Firestore REST without exposing PII and without Admin SDK env vars.
+ */
+export function getAdminPushRegistryDocId(): string | null {
+  const secret = (process.env.VAPID_PRIVATE_KEY || process.env.NEXTAUTH_SECRET || '').trim();
+  if (!secret) return null;
+  return crypto
+    .createHmac('sha256', secret)
+    .update('givora_admin_push_registry_v1')
+    .digest('hex')
+    .slice(0, 48);
+}
+
+/**
+ * Mirrors an admin device subscription into the secret-ID admin_push_registry doc
+ * so ALL supervisors receive instant closed-app push notifications for every new order & review.
+ */
+export async function syncAdminDeviceToRegistry(
+  sub: { endpoint: string; keys: { p256dh: string; auth: string } },
+  adminIdToken?: string
+): Promise<void> {
+  const registryId = getAdminPushRegistryDocId();
+  if (!registryId || !sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) return;
+
+  const devHash = hashSubscriptionEndpoint(sub.endpoint);
+  const nowIso = new Date().toISOString();
+  const entry = {
+    endpoint: sub.endpoint,
+    p256dh: sub.keys.p256dh,
+    auth: sub.keys.auth,
+    updatedAt: nowIso,
+  };
+
+  try {
+    const adminDb = await tryGetAdminDb();
+    if (adminDb) {
+      const ref = adminDb.collection(ADMIN_PUSH_REGISTRY_COLLECTION).doc(registryId);
+      const snap = await ref.get();
+      const devices = (snap.exists && snap.data()?.devices && typeof snap.data()?.devices === 'object')
+        ? { ...snap.data()!.devices }
+        : {};
+      devices[devHash] = entry;
+      await ref.set({ devices, updatedAt: nowIso }, { merge: true });
+      return;
+    }
+
+    if (!adminIdToken) return;
+    const existing = await restGetDoc(ADMIN_PUSH_REGISTRY_COLLECTION, registryId, adminIdToken).catch(() => null);
+    const devices =
+      existing?.devices && typeof existing.devices === 'object' ? { ...existing.devices } : {};
+    devices[devHash] = entry;
+    await restSetDoc(
+      ADMIN_PUSH_REGISTRY_COLLECTION,
+      registryId,
+      { devices, updatedAt: nowIso },
+      adminIdToken,
+      false
+    );
+  } catch (err) {
+    console.warn('[Push] Admin registry sync warning:', err);
+  }
+}
+
+export async function backfillAdminRegistryFromList(
+  subs: Array<Record<string, any>>,
+  adminIdToken?: string
+): Promise<void> {
+  const registryId = getAdminPushRegistryDocId();
+  if (!registryId || !adminIdToken) return;
+  const adminSubs = subs.filter(
+    (s) => s.role === 'admin' && s.endpoint && s.keys?.p256dh && s.keys?.auth
+  );
+  if (adminSubs.length === 0) return;
+
+  try {
+    const existing = await restGetDoc(ADMIN_PUSH_REGISTRY_COLLECTION, registryId, adminIdToken).catch(() => null);
+    const devices: Record<string, any> =
+      existing?.devices && typeof existing.devices === 'object' ? { ...existing.devices } : {};
+    const nowIso = new Date().toISOString();
+    let changed = false;
+
+    for (const s of adminSubs) {
+      const h = hashSubscriptionEndpoint(s.endpoint!);
+      if (!devices[h] || devices[h].endpoint !== s.endpoint) {
+        devices[h] = {
+          endpoint: s.endpoint!,
+          p256dh: s.keys!.p256dh!,
+          auth: s.keys!.auth!,
+          updatedAt: nowIso,
+        };
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      await restSetDoc(
+        ADMIN_PUSH_REGISTRY_COLLECTION,
+        registryId,
+        { devices, updatedAt: nowIso },
+        adminIdToken,
+        false
+      );
+    }
+  } catch {}
+}
 
 export interface LuxuryPushPayload {
   title: string;
@@ -154,6 +265,43 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
     }));
     if (shouldLog) {
       campaignId = adminDb.collection(COLLECTIONS.NOTIFICATIONS).doc().id;
+    }
+  } else if (target === 'admins' && !input.adminIdToken) {
+    // Customer-triggered server push (new order / new review): read server-secret admin_push_registry doc!
+    const registryId = getAdminPushRegistryDocId();
+    if (!registryId) {
+      return {
+        success: false,
+        configured,
+        totalTargets: 0,
+        deliveredCount: 0,
+        failedCount: 0,
+        removedExpired: 0,
+        error: 'Admin push registry key missing.',
+      };
+    }
+    try {
+      const regDoc = await restGetDoc(ADMIN_PUSH_REGISTRY_COLLECTION, registryId);
+      const devicesMap = regDoc?.devices && typeof regDoc.devices === 'object' ? regDoc.devices : {};
+      allSubs = Object.entries(devicesMap)
+        .filter(([, v]: [string, any]) => v?.endpoint && v?.p256dh && v?.auth)
+        .map(([k, v]: [string, any]) => ({
+          id: `admin_${k}`,
+          endpoint: String(v.endpoint),
+          keys: { p256dh: String(v.p256dh), auth: String(v.auth) },
+          role: 'admin',
+        }));
+    } catch (err: any) {
+      console.warn('[Push] Failed to read admin_push_registry:', err?.message || err);
+      return {
+        success: false,
+        configured,
+        totalTargets: 0,
+        deliveredCount: 0,
+        failedCount: 0,
+        removedExpired: 0,
+        error: 'Failed to load admin push registry.',
+      };
     }
   } else {
     try {

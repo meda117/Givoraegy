@@ -176,7 +176,7 @@ export function CheckoutClient({
   initialGlobalDoc,
 }: CheckoutClientProps) {
   const isAr = locale === 'ar';
-  const { customer, openAuthModal } = useCustomerAuth();
+  const { customer, openAuthModal, updateProfile } = useCustomerAuth();
   const {
     isStandalone,
     isEligibleForAppFreeShipping,
@@ -1188,7 +1188,21 @@ export function CheckoutClient({
         const prevCodes: string[] = stored ? JSON.parse(stored) : [];
         const updatedCodes = [num, ...prevCodes.filter((c) => c !== num)].slice(0, 6);
         localStorage.setItem('givora_recent_order_codes', JSON.stringify(updatedCodes));
+        if (customer?.uid) {
+          localStorage.setItem(`givora_app_first_order_used_${customer.uid}`, '1');
+        }
       } catch {}
+      // Permanently mark 1st-order free shipping as consumed on customer profile so 2nd order charges normal shipping!
+      if (customer?.uid) {
+        updateProfile({
+          hasUsedAppFreeShipping: true,
+          lastOrderDate: new Date().toISOString(),
+        })
+          .then(() => recheckEligibility())
+          .catch(() => recheckEligibility());
+      } else {
+        recheckEligibility();
+      }
       markAbandonedCartRecovered(num);
       // Fire Purchase conversion across Meta, TikTok & Google Pixels (matched by Product ID + Order Number)
       trackPixelPurchase({

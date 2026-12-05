@@ -40,6 +40,8 @@ export interface CustomerProfile {
   authProvider?: 'google' | 'password';
   registeredFromApp?: boolean;
   usedApp?: boolean;
+  hasUsedAppFreeShipping?: boolean;
+  lastOrderDate?: string;
   savedAddresses?: CustomerAddress[];
   createdAt?: string;
   lastLoginAt?: string;

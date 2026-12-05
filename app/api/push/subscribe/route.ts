@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { getAdminSession } from '@/lib/firebase/admin-auth';
-import { hashSubscriptionEndpoint } from '@/lib/push/server';
+import {
+  hashSubscriptionEndpoint,
+  syncAdminDeviceToRegistry,
+  backfillAdminRegistryFromList,
+} from '@/lib/push/server';
 import {
   extractBearerToken,
   restListCollection,
@@ -64,6 +68,8 @@ export async function GET(req: NextRequest) {
           if (d.role === 'admin') adminSubscribers += 1;
           else customerSubscribers += 1;
         }
+        // Automatically mirror any existing admin devices into admin_push_registry for closed-app order alerts
+        backfillAdminRegistryFromList(docs, idToken).catch(() => {});
       }
     }
   } catch (err) {
@@ -115,6 +121,7 @@ export async function POST(req: NextRequest) {
       createdAt: nowIso,
     };
 
+    const idToken = extractBearerToken(req);
     const adminDb = await tryGetAdminDb();
     if (adminDb) {
       await adminDb
@@ -122,10 +129,20 @@ export async function POST(req: NextRequest) {
         .doc(docId)
         .set(payload, { merge: true });
     } else {
-      const idToken = extractBearerToken(req);
       // If unauthenticated guest/customer doesn't pass token, ensure customerId is null so Firestore rule passes
       const restPayload = idToken ? payload : { ...payload, customerId: null };
       await restSetDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, docId, restPayload, idToken, false);
+    }
+
+    // Mirror admin devices into admin_push_registry so closed-app order & review alerts ALWAYS arrive
+    if (role === 'admin') {
+      await syncAdminDeviceToRegistry(
+        {
+          endpoint: payload.endpoint,
+          keys: payload.keys,
+        },
+        idToken
+      ).catch(() => {});
     }
 
     return NextResponse.json({ success: true, id: docId, role });

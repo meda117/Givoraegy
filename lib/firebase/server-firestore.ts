@@ -13,6 +13,7 @@ const PROJECT_ID =
 
 const BASE_URL = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
 const COMMIT_URL = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents:commit`;
+const RUN_QUERY_URL = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents:runQuery`;
 const DOC_PREFIX = `projects/${PROJECT_ID}/databases/(default)/documents`;
 
 export function extractBearerToken(req?: { headers: { get(name: string): string | null } } | null): string | undefined {
@@ -259,4 +260,41 @@ export async function restIncrementNotificationClick(
   });
 
   return res.ok;
+}
+
+export async function restQueryEquals(
+  collectionId: string,
+  fieldPath: string,
+  value: string,
+  idToken?: string,
+  limit = 10
+): Promise<Array<{ id: string; [key: string]: any }>> {
+  const res = await fetch(RUN_QUERY_URL, {
+    method: 'POST',
+    headers: buildHeaders(idToken),
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath },
+            op: 'EQUAL',
+            value: { stringValue: value },
+          },
+        },
+        limit,
+      },
+    }),
+    cache: 'no-store',
+  });
+  if (!res.ok) return [];
+  const rows = await res.json().catch(() => []);
+  if (!Array.isArray(rows)) return [];
+  const results: Array<{ id: string; [key: string]: any }> = [];
+  for (const row of rows) {
+    if (row?.document) {
+      results.push(parseRestDocument(row.document));
+    }
+  }
+  return results;
 }

@@ -284,6 +284,29 @@ service cloud.firestore {
     }
 
     // ===============================================================
+    // Assumed Data Model: admin_push_registry/{registryId}
+    // ===============================================================
+    // Stores opaque admin Web Push device tokens under an unguessable
+    // 48-char server-computed HMAC-SHA256 document ID (NO PII).
+    // Document ID: 32..128 char unguessable token
+    // Required fields:
+    //   - devices: map (max 100 admin device entries)
+    // Optional fields:
+    //   - updatedAt: timestamp or ISO string (<= 64 chars)
+    // ===============================================================
+    function isValidAdminPushRegistryId(registryId) {
+      return registryId is string && registryId.size() >= 32 && registryId.size() <= 128;
+    }
+
+    function isValidAdminPushRegistry(data) {
+      return data.keys().hasAll(['devices']) &&
+        data.keys().hasOnly(['devices', 'updatedAt']) &&
+        data.devices is map &&
+        data.devices.size() <= 100 &&
+        isValidOptionalDate(data, 'updatedAt');
+    }
+
+    // ===============================================================
     // Assumed Data Model: notifications/{campaignId}
     // ===============================================================
     // Admin push notification campaign history & click analytics.
@@ -436,6 +459,7 @@ service cloud.firestore {
     //     whatsapp, whatsappNumber, photoURL, avatarUrl, governorate, city,
     //     address, defaultAddress, savedAddresses, addresses, savedRecipients,
     //     wishlist, viewedProducts, authProvider, registeredFromApp, usedApp,
+    //     hasUsedAppFreeShipping (one-way latch: once true, only admin can reset),
     //     preferredLanguage, newsletterSubscribed, lastOrderDate, lastLoginAt,
     //     lastActiveAt, createdAt (immutable once set), updatedAt
     // Admin-only / protected fields:
@@ -449,7 +473,7 @@ service cloud.firestore {
           'preferredLanguage', 'newsletterSubscribed',
           'governorate', 'city', 'address', 'defaultAddress',
           'savedAddresses', 'addresses', 'savedRecipients', 'wishlist',
-          'registeredFromApp', 'usedApp', 'viewedProducts',
+          'registeredFromApp', 'usedApp', 'hasUsedAppFreeShipping', 'viewedProducts',
           'lastOrderDate', 'lastLoginAt', 'lastActiveAt', 'createdAt', 'updatedAt',
           'ordersCount', 'totalOrders', 'totalSpent', 'notes', 'tags', 'isActive'
         ]) &&
@@ -481,6 +505,7 @@ service cloud.firestore {
         isValidOptionalList(data, 'wishlist', 200) &&
         isValidOptionalBool(data, 'registeredFromApp') &&
         isValidOptionalBool(data, 'usedApp') &&
+        isValidOptionalBool(data, 'hasUsedAppFreeShipping') &&
         isValidOptionalList(data, 'viewedProducts', 200) &&
         isValidOptionalDate(data, 'lastOrderDate') &&
         isValidOptionalDate(data, 'lastLoginAt') &&
@@ -586,6 +611,16 @@ service cloud.firestore {
       );
 
       allow delete: if isAdmin() || (isAuthenticated() && resource != null && resource.data.customerId == request.auth.uid);
+    }
+
+    // Admin Push Registry: Unguessable server-secret doc ID for closed-app admin alerts (strictly un-listable, no PII)
+    match /admin_push_registry/{registryId} {
+      allow list: if false;
+      allow get: if isAdmin() || isValidAdminPushRegistryId(registryId);
+      allow create, update: if isAdmin() &&
+        isValidAdminPushRegistryId(registryId) &&
+        isValidAdminPushRegistry(request.resource.data);
+      allow delete: if isAdmin();
     }
 
     // Push Notification Campaigns: Admin management; Public atomic +1 click counter update only
@@ -708,6 +743,7 @@ service cloud.firestore {
         (!('uid' in resource.data) || request.resource.data.uid == resource.data.uid) &&
         (!('createdAt' in resource.data) || resource.data.createdAt == null || request.resource.data.createdAt == resource.data.createdAt) &&
         areImmutableFieldsUnchanged(['notes', 'tags', 'role', 'isActive']) &&
+        (!('hasUsedAppFreeShipping' in resource.data) || resource.data.hasUsedAppFreeShipping != true || ('hasUsedAppFreeShipping' in request.resource.data && request.resource.data.hasUsedAppFreeShipping == true)) &&
         (areImmutableFieldsUnchanged(['ordersCount']) || (!('ordersCount' in resource.data) && request.resource.data.ordersCount == 0)) &&
         (areImmutableFieldsUnchanged(['totalOrders']) || (!('totalOrders' in resource.data) && request.resource.data.totalOrders == 0)) &&
         (areImmutableFieldsUnchanged(['totalSpent']) || (!('totalSpent' in resource.data) && request.resource.data.totalSpent == 0))

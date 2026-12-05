@@ -234,16 +234,22 @@ export async function POST(request: NextRequest) {
       body.shippingAddress?.governorateName || body.governorateName || '';
     const sourceBadge = body.orderedFromApp ? ' • من التطبيق' : '';
 
-    sendLuxuryPushNotification({
-      type: 'admin_new_order',
-      target: 'admins',
-      title: `طلب جديد في GIVORA — #${orderNumber}`,
-      body: `${body.customerName || body.shippingAddress?.fullName || 'عميل جديد'}${orderGovName ? ` (${orderGovName})` : ''} • ${orderItemsCount} منتج • الإجمالي ${order.total} ج.م${sourceBadge}`,
-      image: firstItemImage,
-      url: '/ar/admin/orders',
-      tag: `givora-admin-order-${orderNumber}`,
-      logToHistory: false,
-    }).catch(() => {});
+    // Await push delivery (with 4.5s guard) BEFORE returning response so Vercel Serverless never kills it early!
+    await Promise.race([
+      sendLuxuryPushNotification({
+        type: 'admin_new_order',
+        target: 'admins',
+        title: `طلب جديد في GIVORA — #${orderNumber}`,
+        body: `${body.customerName || body.shippingAddress?.fullName || 'عميل جديد'}${orderGovName ? ` (${orderGovName})` : ''} • ${orderItemsCount} منتج • الإجمالي ${order.total} ج.م${sourceBadge}`,
+        image: firstItemImage,
+        url: '/ar/admin/orders?tab=today',
+        tag: `givora-admin-order-${orderNumber}`,
+        logToHistory: false,
+      }).catch((err) => {
+        console.warn('[API /orders POST] Admin push warning:', err);
+      }),
+      new Promise((resolve) => setTimeout(resolve, 4500)),
+    ]);
 
     return NextResponse.json({
       success: true,

@@ -1,6 +1,6 @@
 'use client';
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, collection, getDocs, query, where, limit } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { useCustomerAuth } from './customer-auth-context';
@@ -163,7 +163,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, []);
 
-  // 3. Check signed-in customer's first-order eligibility from server
+  // 3. Check signed-in customer's first-order eligibility strictly (1st order ONLY!)
   const recheckEligibility = useCallback(
     async (extraPhone?: string) => {
       if (!customer?.uid) {
@@ -171,30 +171,96 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      // Fast local & profile checks first — if customer already placed ANY order, immediately revoke free shipping!
+      try {
+        if (localStorage.getItem(`givora_app_first_order_used_${customer.uid}`) === '1') {
+          setHasZeroPriorOrders(false);
+          return;
+        }
+      } catch {}
+
+      if (
+        customer.hasUsedAppFreeShipping === true ||
+        (customer.ordersCount ?? 0) > 0 ||
+        Boolean(customer.lastOrderDate)
+      ) {
+        setHasZeroPriorOrders(false);
+        return;
+      }
+
       setCheckingEligibility(true);
       try {
+        // A. Direct authenticated Firestore check on customer's own orders (always works without Admin SDK!)
+        let clientOrderCount = 0;
+        try {
+          const ownOrdersSnap = await getDocs(
+            query(
+              collection(db, COLLECTIONS.ORDERS),
+              where('customerId', '==', customer.uid),
+              limit(5)
+            )
+          );
+          ownOrdersSnap.forEach((d) => {
+            if (d.data()?.status !== 'cancelled') clientOrderCount += 1;
+          });
+        } catch {}
+
+        if (clientOrderCount > 0) {
+          setHasZeroPriorOrders(false);
+          try {
+            localStorage.setItem(`givora_app_first_order_used_${customer.uid}`, '1');
+          } catch {}
+          return;
+        }
+
+        // B. Server API verification (with customer's Firebase ID token) for email/phone/UID cross-check
         const params = new URLSearchParams();
         params.set('uid', customer.uid);
         if (customer.email) params.set('email', customer.email);
         const phoneToCheck = extraPhone || customer.phone || '';
         if (phoneToCheck) params.set('phone', phoneToCheck);
 
+        const headers: Record<string, string> = {};
+        if (firebaseUser) {
+          const token = await firebaseUser.getIdToken().catch(() => '');
+          if (token) headers.Authorization = `Bearer ${token}`;
+        }
+
         const res = await fetch(`/api/orders/first-order-eligibility?${params.toString()}`, {
           cache: 'no-store',
+          headers,
         });
         if (res.ok) {
           const json = await res.json();
-          setHasZeroPriorOrders(Boolean(json?.eligible));
+          if (json?.fallbackToClient) {
+            setHasZeroPriorOrders(clientOrderCount === 0);
+          } else {
+            const isEligible = Boolean(json?.eligible);
+            setHasZeroPriorOrders(isEligible);
+            if (!isEligible) {
+              try {
+                localStorage.setItem(`givora_app_first_order_used_${customer.uid}`, '1');
+              } catch {}
+            }
+          }
         } else {
-          setHasZeroPriorOrders((customer.ordersCount ?? 0) === 0);
+          setHasZeroPriorOrders(clientOrderCount === 0);
         }
       } catch {
-        setHasZeroPriorOrders((customer.ordersCount ?? 0) === 0);
+        setHasZeroPriorOrders(false);
       } finally {
         setCheckingEligibility(false);
       }
     },
-    [customer?.uid, customer?.email, customer?.phone, customer?.ordersCount]
+    [
+      customer?.uid,
+      customer?.email,
+      customer?.phone,
+      customer?.ordersCount,
+      customer?.hasUsedAppFreeShipping,
+      customer?.lastOrderDate,
+      firebaseUser,
+    ]
   );
 
   useEffect(() => {

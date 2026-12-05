@@ -3,8 +3,11 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { Bell, Globe, ExternalLink, ChevronDown, LogOut, ShieldCheck, Menu, Download } from 'lucide-react';
-import { signOut } from 'firebase/auth';
-import { adminAuth } from '@/lib/firebase/client';
+import { signOut, onAuthStateChanged } from 'firebase/auth';
+import { collection, onSnapshot } from 'firebase/firestore';
+import { adminAuth, adminClientDb, db } from '@/lib/firebase/client';
+import { COLLECTIONS } from '@/lib/firebase/collections';
+import { getSeenOrderIds, SEEN_ORDERS_EVENT } from '@/lib/admin/seen-orders';
 import { ThemeSwitcher } from '@/components/shared/theme-switcher';
 import { usePwa } from '@/lib/store/pwa-context';
 import type { Locale, AdminRole } from '@/types';
@@ -18,7 +21,47 @@ export function AdminHeader({ locale }: { locale: Locale }) {
 
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [adminUser, setAdminUser] = useState<{ email: string; role: AdminRole } | null>(null);
+  const [newOrderIds, setNewOrderIds] = useState<string[]>([]);
+  const [seenIds, setSeenIds] = useState<Set<string>>(() => getSeenOrderIds());
   const { isStandalone, triggerInstall } = usePwa();
+
+  useEffect(() => {
+    const syncSeen = () => setSeenIds(getSeenOrderIds());
+    syncSeen();
+    window.addEventListener(SEEN_ORDERS_EVENT, syncSeen);
+    window.addEventListener('storage', syncSeen);
+    return () => {
+      window.removeEventListener(SEEN_ORDERS_EVENT, syncSeen);
+      window.removeEventListener('storage', syncSeen);
+    };
+  }, []);
+
+  useEffect(() => {
+    let unsubOrders: (() => void) | null = null;
+    const attach = () => {
+      unsubOrders?.();
+      const activeDb = adminAuth.currentUser ? adminClientDb : db;
+      unsubOrders = onSnapshot(
+        collection(activeDb, COLLECTIONS.ORDERS),
+        (snap) => {
+          const ids: string[] = [];
+          snap.forEach((d) => {
+            if (d.data()?.status === 'new') ids.push(d.id);
+          });
+          setNewOrderIds(ids);
+        },
+        () => {}
+      );
+    };
+    attach();
+    const unsubAuth = onAuthStateChanged(adminAuth, () => attach());
+    return () => {
+      unsubAuth();
+      unsubOrders?.();
+    };
+  }, []);
+
+  const unopenedOrdersCount = newOrderIds.filter((id) => !seenIds.has(id)).length;
 
   useEffect(() => {
     try {
@@ -67,11 +110,19 @@ export function AdminHeader({ locale }: { locale: Locale }) {
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         {/* Mobile hamburger — fires custom event picked up by AdminSidebar */}
         <button
-          className="lg:hidden p-2 text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)] rounded-md transition-colors border border-[var(--border-color)]"
+          className="relative lg:hidden p-2 text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)] rounded-md transition-colors border border-[var(--border-color)]"
           aria-label="فتح القائمة"
           onClick={() => window.dispatchEvent(new CustomEvent('toggle-admin-sidebar'))}
         >
           <Menu className="h-5 w-5" />
+          {unopenedOrdersCount > 0 && (
+            <span className="absolute -top-1.5 -end-1.5 inline-flex items-center justify-center">
+              <span className="absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-80 animate-ping" />
+              <span className="relative min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-black inline-flex items-center justify-center shadow-sm">
+                {unopenedOrdersCount}
+              </span>
+            </span>
+          )}
         </button>
 
         <span className="text-xs font-medium text-[var(--text-secondary)] hidden sm:inline-block">
@@ -115,15 +166,36 @@ export function AdminHeader({ locale }: { locale: Locale }) {
           <span>{otherLocale === 'ar' ? 'عربي' : 'EN'}</span>
         </Link>
 
-        {/* Notifications */}
+        {/* Notifications / Unopened Orders Quick Bell */}
         <Link
-          href={`/${locale}/admin/notifications`}
-          className="relative p-2 text-[var(--text-secondary)] hover:text-[var(--text-main)] transition-colors rounded-sm hover:bg-[var(--bg-secondary)] border border-[var(--border-color)]"
+          href={unopenedOrdersCount > 0 ? `/${locale}/admin/orders?tab=today` : `/${locale}/admin/notifications`}
+          className={`relative p-2 transition-colors rounded-sm border ${
+            unopenedOrdersCount > 0
+              ? 'bg-red-500/10 border-red-500/40 text-red-600 dark:text-red-400'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)] border-[var(--border-color)]'
+          }`}
           aria-label="Notifications"
-          title={isAr ? 'مركز الإشعارات وتنبيهات الطلبات' : 'Push Notifications Center'}
+          title={
+            unopenedOrdersCount > 0
+              ? isAr
+                ? `لديك ${unopenedOrdersCount} طلب جديد لم يُفتح بعد!`
+                : `You have ${unopenedOrdersCount} unopened new orders!`
+              : isAr
+              ? 'مركز الإشعارات وتنبيهات الطلبات'
+              : 'Push Notifications Center'
+          }
         >
-          <Bell className="h-4 w-4" />
-          <span className="absolute top-1 end-1 w-2 h-2 rounded-full bg-emerald-500" />
+          <Bell className={`h-4 w-4 ${unopenedOrdersCount > 0 ? 'animate-bounce' : ''}`} />
+          {unopenedOrdersCount > 0 ? (
+            <span className="absolute -top-1.5 -end-1.5 inline-flex items-center justify-center">
+              <span className="absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-80 animate-ping" />
+              <span className="relative min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-black inline-flex items-center justify-center shadow-sm">
+                {unopenedOrdersCount}
+              </span>
+            </span>
+          ) : (
+            <span className="absolute top-1 end-1 w-2 h-2 rounded-full bg-emerald-500" />
+          )}
         </Link>
 
         {/* Admin user menu */}

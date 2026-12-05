@@ -76,16 +76,22 @@ export async function POST(req: NextRequest) {
     const starsText = '★'.repeat(rating) + '☆'.repeat(5 - rating);
     const snippet = comment.length > 90 ? `${comment.slice(0, 87)}...` : comment;
 
-    sendLuxuryPushNotification({
-      type: 'custom',
-      target: 'admins',
-      title: `تقييم جديد (${rating}/5 ${starsText}) — GIVORA`,
-      body: `${customerName} قيّم «${reviewDoc.productName}»: "${snippet}" • اضغط للمراجعة والنشر`,
-      image: productImage || '',
-      url: '/ar/admin/reviews',
-      tag: `givora-admin-review-${reviewId}`,
-      logToHistory: false,
-    }).catch(() => {});
+    // Await push delivery (with 4.5s guard) so Vercel Serverless never terminates before FCM/Apple delivers!
+    await Promise.race([
+      sendLuxuryPushNotification({
+        type: 'custom',
+        target: 'admins',
+        title: `تقييم جديد (${rating}/5 ${starsText}) — GIVORA`,
+        body: `${customerName} قيّم «${reviewDoc.productName}»: "${snippet}" • اضغط للمراجعة والنشر`,
+        image: productImage || '',
+        url: '/ar/admin/reviews',
+        tag: `givora-admin-review-${reviewId}`,
+        logToHistory: false,
+      }).catch((err) => {
+        console.warn('[API /reviews POST] Admin push warning:', err);
+      }),
+      new Promise((resolve) => setTimeout(resolve, 4500)),
+    ]);
 
     return NextResponse.json({ success: true, reviewId });
   } catch (err: any) {
