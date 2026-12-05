@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import Image from 'next/image';
 import {
   Bell,
@@ -9,13 +9,15 @@ import {
   Tag,
   Percent,
   Package,
-  Smartphone,
   Users,
   ShieldCheck,
   Link as LinkIcon,
   Image as ImageIcon,
   AlertCircle,
   Loader2,
+  MousePointerClick,
+  CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 import { collection, getDocs } from 'firebase/firestore';
 import { adminClientDb as db } from '@/lib/firebase/client';
@@ -37,6 +39,9 @@ interface BroadcastRecord {
   sentAt: string;
   recipientCount?: number;
   deliveredCount?: number;
+  failedCount?: number;
+  clickedCount?: number;
+  lastClickedAt?: string;
 }
 
 const CAMPAIGN_TEMPLATES = [
@@ -91,9 +96,9 @@ export default function AdminNotificationsPage() {
   const loadStatsAndHistory = async () => {
     setIsLoading(true);
     try {
-      const [statsRes, snap] = await Promise.all([
+      const [statsRes, historyApiRes] = await Promise.all([
         fetch('/api/push/subscribe', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        getDocs(collection(db, 'notifications')).catch(() => null),
+        fetch('/api/push/history', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
 
       if (statsRes) {
@@ -104,13 +109,18 @@ export default function AdminNotificationsPage() {
         });
       }
 
-      if (snap) {
-        const loaded: BroadcastRecord[] = [];
-        snap.forEach((d) => {
-          loaded.push({ id: d.id, ...(d.data() as any) });
-        });
-        loaded.sort((a, b) => new Date(b.sentAt).getTime() - new Date(a.sentAt).getTime());
-        setHistory(loaded);
+      if (historyApiRes && Array.isArray(historyApiRes.history)) {
+        setHistory(historyApiRes.history);
+      } else {
+        const snap = await getDocs(collection(db, 'notifications')).catch(() => null);
+        if (snap) {
+          const loaded: BroadcastRecord[] = [];
+          snap.forEach((d) => {
+            loaded.push({ id: d.id, ...(d.data() as any) });
+          });
+          loaded.sort((a, b) => new Date(b.sentAt).getTime() - new Date(a.sentAt).getTime());
+          setHistory(loaded);
+        }
       }
     } finally {
       setIsLoading(false);
@@ -123,6 +133,17 @@ export default function AdminNotificationsPage() {
       setAdminPushActive(true);
     }
   }, []);
+
+  const analyticsSummary = useMemo(() => {
+    let totalDelivered = 0;
+    let totalClicks = 0;
+    for (const item of history) {
+      totalDelivered += Number(item.deliveredCount ?? item.recipientCount ?? 0);
+      totalClicks += Number(item.clickedCount ?? 0);
+    }
+    const ctr = totalDelivered > 0 ? Math.round((totalClicks / totalDelivered) * 100) : 0;
+    return { totalDelivered, totalClicks, ctr };
+  }, [history]);
 
   const handleEnableAdminPush = async () => {
     setEnablingAdminPush(true);
@@ -191,76 +212,94 @@ export default function AdminNotificationsPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--border-color)]">
         <div>
           <h1 className="text-2xl font-bold text-[var(--text-main)]">
-            مركز إشعارات تطبيق GIVORA
+            مركز إشعارات وتحليلات تطبيق GIVORA
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
-            إرسال إشعارات فورية فاخرة لشاشة قفل عملاء التطبيق (تصل حتى لو التطبيق مقفول) + إرسال تلقائي عند إضافة منتج أو خصم أو كوبون جديد
+            إرسال إشعارات فورية لشاشة قفل عملاء التطبيق + متابعة دقيقة لعدد العملاء اللي استقبلوا كل إشعار وكام عميل ضغط عليه
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleEnableAdminPush}
-          disabled={enablingAdminPush}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-sm text-xs font-extrabold border transition-all cursor-pointer shrink-0 ${
-            adminPushActive
-              ? 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-              : 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 border-[#D4AF37]/40 hover:opacity-90'
-          }`}
-        >
-          {enablingAdminPush ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : adminPushActive ? (
-            <Check className="h-4 w-4" />
-          ) : (
-            <Bell className="h-4 w-4 text-[#D4AF37]" />
-          )}
-          <span>
-            {adminPushActive
-              ? 'تنبيهات الطلبات الجديدة مفعّلة على جهازك'
-              : 'تفعيل تنبيهات الطلبات الجديدة على جهازي'}
-          </span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={loadStatsAndHistory}
+            leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
+          >
+            تحديث الإحصائيات
+          </Button>
+          <button
+            type="button"
+            onClick={handleEnableAdminPush}
+            disabled={enablingAdminPush}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-sm text-xs font-extrabold border transition-all cursor-pointer ${
+              adminPushActive
+                ? 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                : 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 border-[#D4AF37]/40 hover:opacity-90'
+            }`}
+          >
+            {enablingAdminPush ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : adminPushActive ? (
+              <Check className="h-4 w-4" />
+            ) : (
+              <Bell className="h-4 w-4 text-[#D4AF37]" />
+            )}
+            <span>
+              {adminPushActive
+                ? 'تنبيهات الطلبات مفعّلة على جهازك'
+                : 'تفعيل تنبيهات الطلبات على جهازي'}
+            </span>
+          </button>
+        </div>
       </div>
 
-      {/* Live Subscriber KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] flex items-center gap-3.5">
+      {/* Live Subscriber & Campaign Analytics KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 flex items-center justify-center shrink-0">
             <Users className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-[11px] font-semibold text-[var(--text-secondary)]">أجهزة العملاء المفعّلة للإشعارات</p>
+            <p className="text-[11px] font-semibold text-[var(--text-secondary)]">أجهزة العملاء المفعّلة</p>
             <p className="text-xl font-black text-[var(--text-main)]">{stats.customerSubscribers}</p>
           </div>
         </div>
 
-        <div className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] flex items-center gap-3.5">
+        <div className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-200 dark:border-emerald-800">
+            <CheckCircle2 className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-[11px] font-semibold text-[var(--text-secondary)]">إجمالي الاستلام الناجح</p>
+            <p className="text-xl font-black text-emerald-600 dark:text-emerald-400">{analyticsSummary.totalDelivered}</p>
+          </div>
+        </div>
+
+        <div className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-blue-50 dark:bg-blue-950/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 border border-blue-200 dark:border-blue-800">
+            <MousePointerClick className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-[11px] font-semibold text-[var(--text-secondary)]">إجمالي الضغطات ({analyticsSummary.ctr}%)</p>
+            <p className="text-xl font-black text-blue-600 dark:text-blue-400">{analyticsSummary.totalClicks}</p>
+          </div>
+        </div>
+
+        <div className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-neutral-950 text-[#D4AF37] flex items-center justify-center shrink-0 border border-[#D4AF37]/30">
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-[11px] font-semibold text-[var(--text-secondary)]">أجهزة الإدارة المفعّلة للطلبات</p>
+            <p className="text-[11px] font-semibold text-[var(--text-secondary)]">أجهزة الإدارة المفعّلة</p>
             <p className="text-xl font-black text-[var(--text-main)]">{stats.adminSubscribers}</p>
-          </div>
-        </div>
-
-        <div className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-200 dark:border-emerald-800">
-            <Smartphone className="h-5 w-5" />
-          </div>
-          <div>
-            <p className="text-[11px] font-semibold text-[var(--text-secondary)]">الإشعارات التلقائية</p>
-            <p className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400 mt-0.5">
-              مفعّلة للمنتجات الجديدة والخصومات والكوبونات والطلبات
-            </p>
           </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Composer + Live Preview */}
-        <div className="lg:col-span-7 bg-[var(--card-bg)] p-6 rounded-sm border border-[var(--border-color)] space-y-5">
+        <div className="lg:col-span-6 bg-[var(--card-bg)] p-6 rounded-sm border border-[var(--border-color)] space-y-5">
           <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-3">
             <h2 className="text-sm font-bold text-[var(--text-main)] flex items-center gap-2">
               <Send className="h-4 w-4" />
@@ -297,7 +336,7 @@ export default function AdminNotificationsPage() {
             <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-sm text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
               <Check className="h-4 w-4 shrink-0" />
               <span>
-                تم إرسال الإشعار بنجاح! وصل إلى {sentFeedback.delivered} من أصل {sentFeedback.total} جهاز مفعّل.
+                تم إرسال الإشعار بنجاح! استقبله {sentFeedback.delivered} من أصل {sentFeedback.total} جهاز مفعّل.
               </span>
             </div>
           )}
@@ -385,12 +424,12 @@ export default function AdminNotificationsPage() {
           </form>
         </div>
 
-        {/* Sent Campaigns History */}
-        <div className="lg:col-span-5 bg-[var(--card-bg)] p-6 rounded-sm border border-[var(--border-color)] space-y-4">
+        {/* Sent Campaigns History with Live Delivery & Click Analytics */}
+        <div className="lg:col-span-6 bg-[var(--card-bg)] p-6 rounded-sm border border-[var(--border-color)] space-y-4">
           <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-3">
             <h2 className="text-sm font-bold text-[var(--text-main)] flex items-center gap-2">
               <Clock className="h-4 w-4" />
-              <span>سجل الإشعارات المرسلة</span>
+              <span>سجل الإشعارات وإحصائيات الاستلام والضغطات</span>
             </h2>
             <span className="text-xs text-[var(--text-secondary)] font-semibold">{history.length} إشعار</span>
           </div>
@@ -400,33 +439,69 @@ export default function AdminNotificationsPage() {
               <div className="w-6 h-6 border-2 border-black dark:border-white border-t-transparent animate-spin rounded-full" />
             </div>
           ) : history.length > 0 ? (
-            <div className="space-y-3 max-h-[540px] overflow-y-auto pe-1">
-              {history.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3.5 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] space-y-1.5"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-xs font-extrabold text-[var(--text-main)] leading-snug">{item.title}</h3>
-                    <span className="text-[10px] text-[var(--text-secondary)] font-mono shrink-0">
-                      {new Date(item.sentAt).toLocaleDateString('ar-EG')}
-                    </span>
+            <div className="space-y-3 max-h-[600px] overflow-y-auto pe-1">
+              {history.map((item) => {
+                const delivered = Number(item.deliveredCount ?? item.recipientCount ?? 0);
+                const targeted = Number(item.recipientCount ?? delivered);
+                const clicks = Number(item.clickedCount ?? 0);
+                const ctr = delivered > 0 ? Math.round((clicks / delivered) * 100) : 0;
+
+                return (
+                  <div
+                    key={item.id}
+                    className="p-4 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-xs font-extrabold text-[var(--text-main)] leading-snug">{item.title}</h3>
+                      <span className="text-[10px] text-[var(--text-secondary)] font-mono shrink-0">
+                        {new Date(item.sentAt).toLocaleString('ar-EG', {
+                          dateStyle: 'short',
+                          timeStyle: 'short',
+                        })}
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">{item.body}</p>
+
+                    {/* Real Delivery & Click Tracking Metrics */}
+                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border-color)]">
+                      <div className="p-2 rounded-xs bg-emerald-500/10 border border-emerald-500/20 text-center">
+                        <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 block">
+                          استقبله بنجاح
+                        </span>
+                        <strong className="text-sm font-black text-emerald-700 dark:text-emerald-300 font-mono">
+                          {delivered}
+                          {targeted > delivered ? ` / ${targeted}` : ''}
+                        </strong>
+                      </div>
+
+                      <div className="p-2 rounded-xs bg-blue-500/10 border border-blue-500/20 text-center">
+                        <span className="text-[10px] font-semibold text-blue-700 dark:text-blue-400 block">
+                          ضغطوا عليه
+                        </span>
+                        <strong className="text-sm font-black text-blue-700 dark:text-blue-300 font-mono">
+                          {clicks}
+                        </strong>
+                      </div>
+
+                      <div className="p-2 rounded-xs bg-neutral-200/60 dark:bg-neutral-800 border border-neutral-300/60 dark:border-neutral-700 text-center">
+                        <span className="text-[10px] font-semibold text-[var(--text-secondary)] block">
+                          نسبة التفاعل
+                        </span>
+                        <strong className="text-sm font-black text-[var(--text-main)] font-mono">
+                          {ctr}%
+                        </strong>
+                      </div>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">{item.body}</p>
-                  <div className="flex items-center justify-between pt-1 text-[10px] text-[var(--text-secondary)]">
-                    <span className="font-semibold">
-                      وصل إلى {item.deliveredCount ?? item.recipientCount ?? 0} جهاز
-                    </span>
-                    {item.url && <span className="font-mono truncate max-w-[140px]">{item.url}</span>}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <EmptyState
               icon={<Bell className="h-8 w-8 text-[var(--text-secondary)]" />}
               title="لا توجد إشعارات مرسلة بعد"
-              description="أي إشعار ترسله يدوياً أو يخرج تلقائياً عند إضافة منتج جديد أو خصم أو كوبون هيظهر هنا."
+              description="أي إشعار ترسله من هنا أو من صفحة المنتجات أو الكوبونات هيظهر هنا مع عدد اللي استقبلوه وعدد اللي ضغطوا عليه."
             />
           )}
         </div>

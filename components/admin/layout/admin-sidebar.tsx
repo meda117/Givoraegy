@@ -21,6 +21,7 @@ import {
   Shield,
   X,
   CreditCard,
+  Bell,
 } from 'lucide-react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
@@ -70,8 +71,13 @@ const NAV_GROUPS: NavGroup[] = [
       {
         id: 'customers',
         icon: Users,
-        label: { ar: 'العملاء', en: 'Customers' },
+        label: { ar: 'قاعدة العملاء', en: 'Customers' },
         href: '/admin/customers',
+        children: [
+          { label: { ar: 'كل العملاء', en: 'All Customers' }, href: '/admin/customers' },
+          { label: { ar: 'عملاء التطبيق', en: 'App Customers' }, href: '/admin/customers?segment=app' },
+          { label: { ar: 'عملاء الموقع', en: 'Website Customers' }, href: '/admin/customers?segment=web' },
+        ],
       },
     ],
   },
@@ -106,6 +112,12 @@ const NAV_GROUPS: NavGroup[] = [
         icon: Ticket,
         label: { ar: 'الكوبونات والخصومات', en: 'Coupons' },
         href: '/admin/coupons',
+      },
+      {
+        id: 'notifications',
+        icon: Bell,
+        label: { ar: 'إشعارات التطبيق', en: 'Push Notifications' },
+        href: '/admin/notifications',
       },
       {
         id: 'reviews',

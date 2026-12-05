@@ -54,7 +54,7 @@ const PwaContext = createContext<PwaContextValue>({
 });
 
 export function PwaProvider({ children }: { children: React.ReactNode }) {
-  const { customer } = useCustomerAuth();
+  const { customer, firebaseUser } = useCustomerAuth();
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
@@ -172,6 +172,33 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     recheckEligibility();
   }, [recheckEligibility]);
+
+  // 4. Automatically tag customer as an App Customer whenever signed in inside installed standalone app
+  useEffect(() => {
+    if (!isStandalone || !firebaseUser || !customer?.uid) return;
+    if (customer.registeredFromApp) return;
+    const syncKey = `givora_app_tagged_${customer.uid}`;
+    try {
+      if (sessionStorage.getItem(syncKey) === '1') return;
+      sessionStorage.setItem(syncKey, '1');
+    } catch {}
+
+    firebaseUser
+      .getIdToken()
+      .then((token) =>
+        fetch('/api/customers/sync', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            registeredFromApp: true,
+          }),
+        })
+      )
+      .catch(() => {});
+  }, [isStandalone, firebaseUser, customer?.uid, customer?.registeredFromApp]);
 
   const triggerInstall = useCallback(
     async (mode: 'store' | 'admin' = 'store'): Promise<'accepted' | 'dismissed' | 'guide'> => {

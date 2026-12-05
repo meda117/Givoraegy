@@ -21,6 +21,7 @@ self.addEventListener('activate', (event) => {
 // Rich Luxury Push Notifications Handler (works even when app & browser are closed)
 self.addEventListener('push', (event) => {
   let payload = {
+    campaignId: '',
     title: 'GIVORA — جيفورا',
     body: 'اكتشف أحدث العروض والمنتجات المميزة في جيفورا الآن.',
     url: '/ar',
@@ -51,33 +52,48 @@ self.addEventListener('push', (event) => {
     vibrate: [120, 60, 120],
     data: {
       url: payload.url || '/ar',
+      campaignId: payload.campaignId || '',
     },
   };
 
   event.waitUntil(self.registration.showNotification(payload.title, options));
 });
 
-// Open the exact product / offer / order page when customer taps notification
+// Track click + open the exact product / offer / order page when customer taps notification
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/ar';
+  const notifData = event.notification.data || {};
+  const targetUrl = notifData.url || '/ar';
+  const campaignId = notifData.campaignId || '';
+
+  const trackPromise = campaignId
+    ? fetch('/api/push/track-click', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ campaignId }),
+        keepalive: true,
+      }).catch(() => {})
+    : Promise.resolve();
 
   event.waitUntil(
-    (async () => {
-      const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      for (const client of allClients) {
-        if ('focus' in client) {
-          await client.focus();
-          if ('navigate' in client) {
-            await client.navigate(targetUrl).catch(() => {});
+    Promise.all([
+      trackPromise,
+      (async () => {
+        const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const client of allClients) {
+          if ('focus' in client) {
+            await client.focus();
+            if ('navigate' in client) {
+              await client.navigate(targetUrl).catch(() => {});
+            }
+            return;
           }
-          return;
         }
-      }
-      if (self.clients.openWindow) {
-        await self.clients.openWindow(targetUrl);
-      }
-    })()
+        if (self.clients.openWindow) {
+          await self.clients.openWindow(targetUrl);
+        }
+      })(),
+    ])
   );
 });
 

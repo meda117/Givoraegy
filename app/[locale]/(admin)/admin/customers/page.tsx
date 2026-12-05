@@ -24,7 +24,11 @@ import {
   UserCheck,
   AlertCircle,
   ExternalLink,
+  Smartphone,
+  Globe,
+  Bell,
 } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
 import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { adminClientDb as db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
@@ -85,6 +89,7 @@ export interface CompleteCustomerProfile {
   isGoogleAccount?: boolean;
   authProvider?: 'google' | 'password';
   registeredFromApp?: boolean;
+  hasPushEnabled?: boolean;
   registeredAt?: string;
   lastOrderDate?: string;
   lastActiveAt?: string;
@@ -102,10 +107,24 @@ export default function AdminCustomersPage() {
   const locale: Locale = 'ar';
   const cached = getCachedData<CompleteCustomerProfile[]>(CACHE_KEY);
 
+  const searchParams = useSearchParams();
+  const initialSegment = (searchParams.get('segment') === 'app'
+    ? 'app'
+    : searchParams.get('segment') === 'web'
+    ? 'web'
+    : 'all') as 'all' | 'app' | 'web';
+
   const [customers, setCustomers] = useState<CompleteCustomerProfile[]>(cached || []);
   const [isLoading, setIsLoading] = useState(!cached);
   const [search, setSearch] = useState('');
+  const [segment, setSegment] = useState<'all' | 'app' | 'web'>(initialSegment);
   const [selectedCustomer, setSelectedCustomer] = useState<CompleteCustomerProfile | null>(null);
+
+  useEffect(() => {
+    const paramSeg = searchParams.get('segment');
+    if (paramSeg === 'app' || paramSeg === 'web') setSegment(paramSeg);
+    else setSegment('all');
+  }, [searchParams]);
   const [activeModalTab, setActiveModalTab] = useState<'orders' | 'views' | 'discounts' | 'info'>('orders');
 
   // Copy & delete state
@@ -279,7 +298,8 @@ export default function AdminCustomersPage() {
           address: data.address || '',
           isGoogleAccount: data.authProvider === 'google' || Boolean(data.photoURL),
           authProvider: data.authProvider || (data.photoURL ? 'google' : 'password'),
-          registeredFromApp: Boolean(data.registeredFromApp),
+          registeredFromApp: Boolean(data.registeredFromApp || data.usedApp),
+          hasPushEnabled: Boolean(data.hasPushEnabled),
           registeredAt: data.createdAt || data.lastLoginAt || new Date().toISOString(),
           lastOrderDate: data.lastOrderDate,
           lastActiveAt: data.lastActiveAt || data.lastLoginAt,
@@ -333,6 +353,7 @@ export default function AdminCustomersPage() {
           existing.ordersCount += 1;
           existing.totalSpent += orderTotal;
           existing.orders.push(orderSummary);
+          if (data.orderedFromApp) existing.registeredFromApp = true;
 
           // Update latest address/location if more complete
           if (governorate && existing.governorate === 'القاهرة') existing.governorate = governorate;
@@ -432,10 +453,26 @@ export default function AdminCustomersPage() {
     fetchCustomers(!!cached);
   }, []);
 
+  const appCustomersCount = useMemo(
+    () => customers.filter((c) => c.registeredFromApp).length,
+    [customers]
+  );
+  const webCustomersCount = useMemo(
+    () => customers.filter((c) => !c.registeredFromApp).length,
+    [customers]
+  );
+
   const filtered = useMemo(() => {
-    if (!search.trim()) return customers;
+    const bySegment =
+      segment === 'app'
+        ? customers.filter((c) => c.registeredFromApp)
+        : segment === 'web'
+        ? customers.filter((c) => !c.registeredFromApp)
+        : customers;
+
+    if (!search.trim()) return bySegment;
     const s = search.toLowerCase();
-    return customers.filter(
+    return bySegment.filter(
       (c) =>
         c.name.toLowerCase().includes(s) ||
         (c.username && c.username.toLowerCase().includes(s)) ||
@@ -445,7 +482,7 @@ export default function AdminCustomersPage() {
         c.governorate.toLowerCase().includes(s) ||
         c.city.toLowerCase().includes(s)
     );
-  }, [customers, search]);
+  }, [customers, search, segment]);
 
   const getWhatsAppLink = (c: CompleteCustomerProfile, customMsg?: string) => {
     const raw = (c.whatsappNumber || c.phone || '').replace(/\D/g, '');
@@ -581,6 +618,59 @@ export default function AdminCustomersPage() {
           <span>{deleteFeedback}</span>
         </div>
       )}
+
+      {/* Segment Switcher Cards: All / App Customers / Website Customers */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => setSegment('all')}
+          className={`p-4 rounded-md border text-start transition-all cursor-pointer flex items-center justify-between ${
+            segment === 'all'
+              ? 'border-neutral-950 dark:border-white bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 shadow-xs'
+              : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] text-neutral-900 dark:text-white hover:border-neutral-400'
+          }`}
+        >
+          <div>
+            <span className="text-xs font-bold opacity-80 block">كل العملاء</span>
+            <span className="text-2xl font-black block mt-1">{customers.length}</span>
+          </div>
+          <Users className="h-6 w-6 opacity-80" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSegment('app')}
+          className={`p-4 rounded-md border text-start transition-all cursor-pointer flex items-center justify-between ${
+            segment === 'app'
+              ? 'border-[#D4AF37] bg-[#09090B] text-white shadow-xs'
+              : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] text-neutral-900 dark:text-white hover:border-[#D4AF37]'
+          }`}
+        >
+          <div>
+            <span className={`text-xs font-bold block ${segment === 'app' ? 'text-[#E8C868]' : 'text-amber-700 dark:text-amber-400'}`}>
+              عملاء التطبيق (GIVORA App)
+            </span>
+            <span className="text-2xl font-black block mt-1">{appCustomersCount}</span>
+          </div>
+          <Smartphone className={`h-6 w-6 ${segment === 'app' ? 'text-[#D4AF37]' : 'text-amber-600 dark:text-amber-400'}`} />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSegment('web')}
+          className={`p-4 rounded-md border text-start transition-all cursor-pointer flex items-center justify-between ${
+            segment === 'web'
+              ? 'border-neutral-950 dark:border-white bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 shadow-xs'
+              : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] text-neutral-900 dark:text-white hover:border-neutral-400'
+          }`}
+        >
+          <div>
+            <span className="text-xs font-bold opacity-80 block">عملاء الموقع (Web)</span>
+            <span className="text-2xl font-black block mt-1">{webCustomersCount}</span>
+          </div>
+          <Globe className="h-6 w-6 opacity-80" />
+        </button>
+      </div>
 
       {/* Search */}
       <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-4 max-w-lg">
@@ -1194,12 +1284,24 @@ export default function AdminCustomersPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] space-y-2">
                     <h4 className="font-bold text-xs uppercase tracking-wider text-neutral-500 pb-1 border-b border-neutral-100 dark:border-neutral-800">
-                      بيانات التواصل
+                      بيانات الحساب والتواصل
                     </h4>
                     <p><span className="text-neutral-500">الاسم الكامل:</span> <strong>{selectedCustomer.name}</strong></p>
+                    {selectedCustomer.username && (
+                      <p><span className="text-neutral-500">اسم المستخدم:</span> <strong className="font-mono">@{selectedCustomer.username}</strong></p>
+                    )}
                     <p><span className="text-neutral-500">رقم الموبايل:</span> <span className="font-mono">{selectedCustomer.phone || 'غير مسجل'}</span></p>
                     <p><span className="text-neutral-500">رقم الواتساب:</span> <span className="font-mono">{selectedCustomer.whatsappNumber || selectedCustomer.phone || 'غير مسجل'}</span></p>
                     <p><span className="text-neutral-500">البريد الإلكتروني:</span> <span className="font-mono">{selectedCustomer.email || 'غير مسجل'}</span></p>
+                    <p className="flex items-center gap-2 flex-wrap pt-1">
+                      <span className="text-neutral-500">القناة:</span>
+                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${selectedCustomer.registeredFromApp ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300'}`}>
+                        {selectedCustomer.registeredFromApp ? 'عميل تطبيق GIVORA' : 'عميل الموقع'}
+                      </span>
+                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${selectedCustomer.hasPushEnabled ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500'}`}>
+                        {selectedCustomer.hasPushEnabled ? 'إشعارات الموبايل مفعّلة ✓' : 'الإشعارات غير مفعّلة'}
+                      </span>
+                    </p>
                   </div>
 
                   <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] space-y-2">

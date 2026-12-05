@@ -13,6 +13,7 @@ import {
   ToggleLeft,
   ToggleRight,
   RefreshCw,
+  BellRing,
 } from 'lucide-react';
 import { collection, getDocs, deleteDoc, doc, updateDoc, query, orderBy, getDoc } from 'firebase/firestore';
 import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
@@ -20,6 +21,7 @@ import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { QuickPushModal, type QuickPushDraft } from '@/components/admin/notifications/quick-push-modal';
 import { formatPrice, calculateDiscount } from '@/lib/utils';
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
 import type { Locale, ProductType } from '@/types';
@@ -80,6 +82,31 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [pushDraft, setPushDraft] = useState<QuickPushDraft | null>(null);
+
+  const openProductPush = (product: RealProductItem) => {
+    const pName = product.name?.ar || product.name?.en || 'منتج مميز من جيفورا';
+    const base = Number(product.basePrice) || 0;
+    const disc = Number(product.discountedPrice) || 0;
+    const hasSale = disc > 0 && disc < base;
+    const pct = hasSale ? Math.round(((base - disc) / base) * 100) : 0;
+    const firstImg = product.images?.find((m) => typeof m !== 'string' && m.isCover) || product.images?.[0];
+    const coverImg = typeof firstImg === 'string' ? firstImg : firstImg?.url || '';
+    const slug = product.slug?.ar || product.slug?.en || product.id;
+
+    setPushDraft({
+      type: hasSale ? 'discount' : 'new_product',
+      contextLabel: `إشعار إعلاني للمنتج: ${pName}`,
+      title: hasSale
+        ? `عرض خاص بخصم ${pct}% في GIVORA — ${pName}`
+        : `اختيار مميز من GIVORA — ${pName}`,
+      body: hasSale
+        ? `اطلبه الآن بسعر ${disc} ج.م بدلاً من ${base} ج.م قبل انتهاء العرض — توصيل سريع لكل مصر!`
+        : `متوفر الآن بسعر ${base} ج.م في تطبيق GIVORA — اكتشف تفاصيله واطلبه قبل نفاد الكمية!`,
+      image: coverImg,
+      url: `/ar/products/${encodeURIComponent(slug)}`,
+    });
+  };
 
   // Fetch real products from Firestore
   const fetchProducts = async (isBackground = false) => {
@@ -499,6 +526,15 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
                     </button>
 
                     <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openProductPush(product)}
+                        className="px-2.5 py-1.5 rounded-xs bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-bold inline-flex items-center gap-1 cursor-pointer hover:opacity-90"
+                        title="إرسال إشعار إعلاني بهذا المنتج"
+                      >
+                        <BellRing className="h-3.5 w-3.5 text-[#D4AF37]" />
+                        <span>إشعار</span>
+                      </button>
                       <Link
                         href={`/${locale}/admin/products/new?edit=${product.id}`}
                         className="px-2.5 py-1.5 rounded-xs border border-neutral-200 dark:border-neutral-700 text-xs font-bold text-neutral-800 dark:text-neutral-200 inline-flex items-center gap-1"
@@ -680,6 +716,16 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
                       </td>
                       <td className="text-end">
                         <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openProductPush(product)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-xs bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 hover:opacity-90 text-[11px] font-bold transition-opacity cursor-pointer"
+                            title="إرسال إشعار إعلاني بهذا المنتج لكل عملاء التطبيق"
+                          >
+                            <BellRing className="h-3 w-3 text-[#D4AF37]" />
+                            <span>إرسال إشعار</span>
+                          </button>
+
                           <Link href={`/${locale}/admin/products/new?edit=${product.id}`}>
                             <button
                               className="p-1.5 text-neutral-500 hover:text-black dark:hover:text-white rounded-xs transition-colors"
@@ -737,6 +783,8 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
           </div>
         </>
       )}
+
+      <QuickPushModal draft={pushDraft} onClose={() => setPushDraft(null)} />
     </div>
   );
 }

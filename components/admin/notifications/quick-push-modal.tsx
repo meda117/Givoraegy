@@ -1,0 +1,199 @@
+'use client';
+import { useState, useEffect } from 'react';
+import Image from 'next/image';
+import Link from 'next/link';
+import { BellRing, Send, X, CheckCircle2, AlertCircle, ExternalLink } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+
+export interface QuickPushDraft {
+  type: 'new_product' | 'discount' | 'offer' | 'custom';
+  title: string;
+  body: string;
+  url: string;
+  image?: string;
+  contextLabel?: string;
+}
+
+interface QuickPushModalProps {
+  draft: QuickPushDraft | null;
+  onClose: () => void;
+}
+
+export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [url, setUrl] = useState('/ar');
+  const [image, setImage] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const [result, setResult] = useState<{ delivered: number; total: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (draft) {
+      setTitle(draft.title);
+      setBody(draft.body);
+      setUrl(draft.url || '/ar');
+      setImage(draft.image || '');
+      setResult(null);
+      setError(null);
+    }
+  }, [draft]);
+
+  if (!draft) return null;
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !body.trim()) return;
+    setIsSending(true);
+    setError(null);
+    setResult(null);
+
+    try {
+      const res = await fetch('/api/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: draft.type,
+          target: 'customers',
+          title: title.trim(),
+          body: body.trim(),
+          url: url.trim() || '/ar',
+          image: image.trim() || '',
+          logToHistory: true,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'تعذر إرسال الإشعار الإعلاني');
+      }
+      setResult({
+        delivered: Number(json.deliveredCount) || 0,
+        total: Number(json.totalTargets) || 0,
+      });
+    } catch (err: any) {
+      setError(err?.message || 'حدث خطأ أثناء الإرسال');
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-150"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-xl bg-white dark:bg-[#141414] border border-neutral-200 dark:border-neutral-800 shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="px-5 py-4 bg-[#09090B] text-white flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#E8C868] flex items-center justify-center shrink-0">
+              <BellRing className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-extrabold truncate">إرسال إشعار إعلاني بريميم</h3>
+              {draft.contextLabel && (
+                <p className="text-[11px] text-neutral-400 truncate mt-0.5">{draft.contextLabel}</p>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-full text-neutral-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            aria-label="إغلاق"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSend} className="p-5 space-y-4">
+          {result && (
+            <div className="p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-800 dark:text-emerald-300">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>
+                  تم إرسال الإشعار بنجاح! استقبله {result.delivered} من أصل {result.total} جهاز مفعّل.
+                </span>
+              </div>
+              <Link
+                href="/ar/admin/notifications"
+                onClick={onClose}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 underline"
+              >
+                <span>متابعة إحصائيات الاستلام والضغطات في مركز الإشعارات</span>
+                <ExternalLink className="h-3 w-3" />
+              </Link>
+            </div>
+          )}
+
+          {error && (
+            <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 flex items-center gap-2 text-xs font-bold text-red-600 dark:text-red-400">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <Input
+            label="عنوان الإشعار"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            required
+          />
+          <Textarea
+            label="نص الإشعار الإعلاني"
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            rows={3}
+            required
+          />
+
+          {/* Live Luxury Mobile Lock-Screen Preview */}
+          <div className="p-3.5 rounded-xl bg-[#09090B] border border-neutral-800 space-y-2">
+            <span className="text-[10px] font-bold text-neutral-400 block">
+              معاينة شكل الإشعار على موبايل العميل
+            </span>
+            <div className="rounded-xl bg-white/10 border border-white/15 p-3 text-white space-y-2">
+              <div className="flex items-start gap-2.5">
+                <div className="relative w-9 h-9 rounded-lg overflow-hidden border border-white/15 shrink-0">
+                  <Image src="/icon-192.png" alt="GIVORA" fill className="object-cover" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold truncate">{title || 'عنوان الإشعار'}</span>
+                    <span className="text-[10px] text-neutral-400 shrink-0">الآن</span>
+                  </div>
+                  <p className="text-[11px] text-neutral-300 mt-0.5 line-clamp-2 leading-relaxed">
+                    {body || 'نص الإشعار'}
+                  </p>
+                </div>
+              </div>
+              {image && (
+                <div className="relative w-full h-28 rounded-lg overflow-hidden border border-white/10">
+                  <img src={image} alt="" className="w-full h-full object-cover" />
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <Button type="button" variant="outline" onClick={onClose}>
+              إغلاق
+            </Button>
+            <Button
+              type="submit"
+              isLoading={isSending}
+              leftIcon={<Send className="h-4 w-4 rtl:rotate-180" />}
+            >
+              إرسال الإشعار لعملاء التطبيق الآن
+            </Button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

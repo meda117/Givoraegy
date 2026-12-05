@@ -1,6 +1,7 @@
 // ============================================================
-// GIVORA — SERVER-SIDE WEB PUSH ENGINE (VAPID)
-// Sends rich, luxury branded push notifications even when the app is closed.
+// GIVORA — SERVER-SIDE WEB PUSH ENGINE (VAPID) + CLICK TRACKING
+// Sends rich, luxury branded push notifications even when the app is closed,
+// and tracks exact deliveredCount, failedCount, and clickedCount per campaign.
 // ============================================================
 import crypto from 'crypto';
 import * as webpush from 'web-push';
@@ -72,8 +73,10 @@ async function tryGetAdminDb() {
 export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Promise<{
   success: boolean;
   configured: boolean;
+  campaignId?: string;
   totalTargets: number;
   deliveredCount: number;
+  failedCount: number;
   removedExpired: number;
 }> {
   const configured = ensureVapidConfigured();
@@ -81,8 +84,19 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
   const target = input.target || 'customers';
 
   if (!adminDb) {
-    return { success: false, configured, totalTargets: 0, deliveredCount: 0, removedExpired: 0 };
+    return {
+      success: false,
+      configured,
+      totalTargets: 0,
+      deliveredCount: 0,
+      failedCount: 0,
+      removedExpired: 0,
+    };
   }
+
+  const shouldLog = input.logToHistory !== false && target !== 'admins' && target !== 'user';
+  const campaignRef = shouldLog ? adminDb.collection(COLLECTIONS.NOTIFICATIONS).doc() : null;
+  const campaignId = campaignRef ? campaignRef.id : '';
 
   const subsCol = adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS);
   const allSnap = await subsCol.get();
@@ -105,15 +119,17 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
   });
 
   let deliveredCount = 0;
+  let failedCount = 0;
   let removedExpired = 0;
 
   if (configured && matchingDocs.length > 0) {
     const pushData = JSON.stringify({
+      campaignId,
       title: input.title,
       body: input.body,
       url: input.url || '/ar',
       image: input.image || '',
-      tag: input.tag || `givora-${input.type || 'general'}-${Date.now()}`,
+      tag: input.tag || `givora-${input.type || 'general'}-${campaignId || Date.now()}`,
       icon: target === 'admins' ? '/admin-icon-192.png' : '/icon-192.png',
       badge: target === 'admins' ? '/admin-icon-192.png' : '/icon-192.png',
       type: input.type || 'custom',
@@ -132,12 +148,12 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
               },
             },
             pushData,
-            { TTL: 60 * 60 * 24 } // 24h TTL so sleeping devices receive it when waking up
+            { TTL: 60 * 60 * 24 }
           );
           deliveredCount += 1;
         } catch (err: any) {
+          failedCount += 1;
           const statusCode = err?.statusCode;
-          // Auto-prune dead / unsubscribed endpoints to keep Firestore clean
           if (statusCode === 404 || statusCode === 410) {
             await docSnap.ref.delete().catch(() => {});
             removedExpired += 1;
@@ -147,10 +163,10 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
     );
   }
 
-  // Record campaign in notifications history if requested (broadcasts / offers / new products / discounts)
-  if (input.logToHistory !== false && target !== 'admins' && target !== 'user') {
+  if (campaignRef) {
     try {
-      await adminDb.collection(COLLECTIONS.NOTIFICATIONS).add({
+      await campaignRef.set({
+        id: campaignId,
         title: input.title,
         body: input.body,
         type: input.type || 'custom',
@@ -159,6 +175,8 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
         target,
         recipientCount: matchingDocs.length,
         deliveredCount,
+        failedCount,
+        clickedCount: 0,
         sentAt: new Date().toISOString(),
       });
     } catch {}
@@ -167,8 +185,10 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
   return {
     success: true,
     configured,
+    campaignId: campaignId || undefined,
     totalTargets: matchingDocs.length,
     deliveredCount,
+    failedCount,
     removedExpired,
   };
 }

@@ -361,6 +361,45 @@ export default function AccountPage() {
               : 'Sign in seamlessly with Google to track your gift orders, manage saved delivery destinations, and access your private wishlist.'}
           </p>
 
+          {/* Prominent Luxury App Download Ad inside Website Login Screen */}
+          {!isStandalone && !isAppInstalled && (
+            <div className="max-w-md mx-auto mb-6 p-4 rounded-xl bg-[#09090B] text-white border border-white/10 text-start relative overflow-hidden shadow-md">
+              <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent opacity-85" />
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="relative w-11 h-11 rounded-xl overflow-hidden border border-white/15 shrink-0">
+                    <Image src="/icon-192.png" alt="GIVORA App" fill className="object-cover" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-extrabold text-white leading-snug">
+                      {isAr ? 'حمّل تطبيق GIVORA على موبايلك' : 'Install the GIVORA App'}
+                    </p>
+                    <p className="text-[11px] text-[#E8C868] font-bold flex items-center gap-1 mt-0.5">
+                      <Truck className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {appFirstOrderPromoEnabled
+                          ? isAr
+                            ? 'شحن مجاني 0 ج.م لأول أوردر بعد التحميل والتسجيل!'
+                            : 'Free shipping on your 1st order via the app!'
+                          : isAr
+                          ? 'تسوق أسرع وإشعارات فورية بأحدث العروض'
+                          : 'Faster checkout & exclusive drop alerts'}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => triggerInstall('store')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white text-neutral-950 text-xs font-extrabold hover:bg-neutral-100 transition-colors shrink-0 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'تحميل' : 'Install'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Unified Luxury Sign-In & Sign-Up Form (Username/Email + Password + Google) */}
           <div className="max-w-md mx-auto mb-10">
             <GivoraAuthForm locale={locale} fromApp={isStandalone} />

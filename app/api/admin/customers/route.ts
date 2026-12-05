@@ -40,11 +40,46 @@ export async function GET() {
       return NextResponse.json({ customers: [] });
     }
 
-    const snap = await adminDb.collection(COLLECTIONS.CUSTOMERS).get();
-    const customers = snap.docs.map((d) => ({
-      id: d.id,
-      ...d.data(),
-    }));
+    const [snap, pushSnap] = await Promise.all([
+      adminDb.collection(COLLECTIONS.CUSTOMERS).get(),
+      adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS).get().catch(() => null),
+    ]);
+
+    const pushByUid = new Map<string, { hasPush: boolean; isStandalone: boolean }>();
+    const pushByPhone = new Map<string, { hasPush: boolean; isStandalone: boolean }>();
+    if (pushSnap) {
+      pushSnap.forEach((pDoc) => {
+        const pd = pDoc.data();
+        if (pd?.role === 'admin') return;
+        const info = { hasPush: true, isStandalone: Boolean(pd?.isStandalone) };
+        if (pd?.customerId) {
+          const prev = pushByUid.get(pd.customerId);
+          pushByUid.set(pd.customerId, {
+            hasPush: true,
+            isStandalone: Boolean(prev?.isStandalone || info.isStandalone),
+          });
+        }
+        if (pd?.phoneDigits) {
+          const prev = pushByPhone.get(pd.phoneDigits);
+          pushByPhone.set(pd.phoneDigits, {
+            hasPush: true,
+            isStandalone: Boolean(prev?.isStandalone || info.isStandalone),
+          });
+        }
+      });
+    }
+
+    const customers = snap.docs.map((d) => {
+      const data = d.data();
+      const phoneDigits = normalizePhoneDigits(data.phone || data.whatsappNumber || '');
+      const pInfo = pushByUid.get(d.id) || (phoneDigits ? pushByPhone.get(phoneDigits) : undefined);
+      return {
+        id: d.id,
+        ...data,
+        hasPushEnabled: Boolean(pInfo?.hasPush),
+        registeredFromApp: Boolean(data.registeredFromApp || data.usedApp || pInfo?.isStandalone),
+      };
+    });
 
     return NextResponse.json(
       { customers },

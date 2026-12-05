@@ -1,12 +1,13 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { Plus, Trash2, Tag, Calendar, RefreshCw } from 'lucide-react';
+import { Plus, Trash2, Tag, Calendar, RefreshCw, BellRing } from 'lucide-react';
 import { collection, getDocs, setDoc, deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import { adminClientDb as db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { QuickPushModal, type QuickPushDraft } from '@/components/admin/notifications/quick-push-modal';
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
 import type { Locale, DiscountType } from '@/types';
 
@@ -33,6 +34,25 @@ export default function AdminCouponsPage() {
   const [isLoading, setIsLoading] = useState(!cached);
   const [isSaving, setIsSaving] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [pushDraft, setPushDraft] = useState<QuickPushDraft | null>(null);
+
+  const openCouponPush = (c: RealCoupon) => {
+    const offerText =
+      c.discountType === 'percentage'
+        ? `خصم ${c.discountValue}%`
+        : c.discountType === 'fixed'
+        ? `خصم ${c.discountValue} ج.م`
+        : 'شحن مجاني بالكامل';
+    const minNote = c.minOrder && c.minOrder > 0 ? ` للطلبات فوق ${c.minOrder} ج.م` : '';
+
+    setPushDraft({
+      type: 'offer',
+      contextLabel: `إشعار إعلاني لكود الخصم: ${c.code}`,
+      title: `عرض حصري من GIVORA — ${offerText}`,
+      body: `استخدم كود ${c.code} عند إتمام طلبك واحصل على ${offerText}${minNote} لفترة محدودة!`,
+      url: '/ar',
+    });
+  };
 
   const [code, setCode] = useState('');
   const [discountType, setDiscountType] = useState<DiscountType>('percentage');
@@ -322,13 +342,24 @@ export default function AdminCouponsPage() {
                       </button>
                     </td>
                     <td className="text-end">
-                      <button
-                        onClick={() => handleDeleteCoupon(c.id)}
-                        className="p-1.5 text-neutral-400 hover:text-red-500 rounded-xs transition-colors"
-                        aria-label="Delete"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openCouponPush(c)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xs bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 hover:opacity-90 text-[11px] font-bold transition-opacity cursor-pointer"
+                          title="إرسال إشعار إعلاني بهذا الكوبون لكل عملاء التطبيق"
+                        >
+                          <BellRing className="h-3 w-3 text-[#D4AF37]" />
+                          <span>إرسال إشعار</span>
+                        </button>
+                        <button
+                          onClick={() => handleDeleteCoupon(c.id)}
+                          className="p-1.5 text-neutral-400 hover:text-red-500 rounded-xs transition-colors"
+                          aria-label="Delete"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -337,6 +368,8 @@ export default function AdminCouponsPage() {
           </div>
         </div>
       )}
+
+      <QuickPushModal draft={pushDraft} onClose={() => setPushDraft(null)} />
     </div>
   );
 }
