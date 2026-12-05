@@ -70,7 +70,7 @@ export function AppInstallPrompt() {
         <div
           role="dialog"
           aria-label={isAr ? 'تحميل تطبيق جيفورا' : 'Install Givora App'}
-          className="fixed bottom-20 md:bottom-6 start-3 end-3 sm:end-auto sm:start-6 sm:w-[376px] z-40 print:hidden animate-in fade-in slide-in-from-bottom-4 duration-300"
+          className="fixed bottom-20 md:bottom-6 start-3 end-3 sm:end-auto sm:start-6 sm:w-[376px] z-50 print:hidden animate-in fade-in slide-in-from-bottom-4 duration-300"
         >
           <div className="relative rounded-xl bg-[#09090B]/95 text-white border border-white/15 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.65)] backdrop-blur-xl p-4 overflow-hidden">
             {/* Subtle top gold hairline accent */}

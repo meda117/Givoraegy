@@ -28,6 +28,35 @@ function normalizePhoneDigits(raw?: string | null): string {
   return digits;
 }
 
+const SITE_ORIGIN = (
+  process.env.NEXT_PUBLIC_APP_URL && !process.env.NEXT_PUBLIC_APP_URL.includes('localhost')
+    ? process.env.NEXT_PUBLIC_APP_URL
+    : 'https://www.givoraegy.com'
+).replace(/\/$/, '');
+
+/**
+ * Ensures product/offer images in Web Push notifications are always absolute HTTPS URLs
+ * and converted to universally supported fast JPEG (1024x512 max) on ImageKit CDN
+ * so Android/Windows/macOS lock screens ALWAYS render the product photo cleanly.
+ */
+function normalizePushImageUrl(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  let absoluteUrl = trimmed;
+  if (trimmed.startsWith('/')) {
+    absoluteUrl = `${SITE_ORIGIN}${trimmed}`;
+  } else if (!/^https?:\/\//i.test(trimmed)) {
+    return '';
+  }
+
+  // ImageKit CDN: force fast universal JPEG (some Android Web Push builds skip WebP banners)
+  if (absoluteUrl.includes('ik.imagekit.io') && !absoluteUrl.includes('tr=')) {
+    const sep = absoluteUrl.includes('?') ? '&' : '?';
+    return `${absoluteUrl}${sep}tr=w-1024,h-512,c-at_max,f-jpg,q-85`;
+  }
+  return absoluteUrl;
+}
+
 export function hashSubscriptionEndpoint(endpoint: string): string {
   return crypto.createHash('sha256').update(endpoint).digest('hex').slice(0, 40);
 }
@@ -122,16 +151,19 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
   let failedCount = 0;
   let removedExpired = 0;
 
+  const normalizedImage = normalizePushImageUrl(input.image);
+
   if (configured && matchingDocs.length > 0) {
+    const iconPath = target === 'admins' ? '/admin-icon-192.png' : '/icon-192.png';
     const pushData = JSON.stringify({
       campaignId,
       title: input.title,
       body: input.body,
       url: input.url || '/ar',
-      image: input.image || '',
+      image: normalizedImage,
       tag: input.tag || `givora-${input.type || 'general'}-${campaignId || Date.now()}`,
-      icon: target === 'admins' ? '/admin-icon-192.png' : '/icon-192.png',
-      badge: target === 'admins' ? '/admin-icon-192.png' : '/icon-192.png',
+      icon: `${SITE_ORIGIN}${iconPath}`,
+      badge: `${SITE_ORIGIN}${iconPath}`,
       type: input.type || 'custom',
     });
 

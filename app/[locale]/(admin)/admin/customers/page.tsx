@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, Suspense } from 'react';
 import Image from 'next/image';
 import {
   Search,
@@ -102,7 +102,7 @@ export interface CompleteCustomerProfile {
 
 const CACHE_KEY = 'admin_customers_directory_v2';
 
-export default function AdminCustomersPage() {
+function AdminCustomersContent() {
   const isAr = true;
   const locale: Locale = 'ar';
   const cached = getCachedData<CompleteCustomerProfile[]>(CACHE_KEY);
@@ -1319,5 +1319,19 @@ export default function AdminCustomersPage() {
         </Modal>
       )}
     </div>
+  );
+}
+
+export default function AdminCustomersPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-12 text-center text-xs text-neutral-500">
+          جاري تحميل قاعدة بيانات العملاء...
+        </div>
+      }
+    >
+      <AdminCustomersContent />
+    </Suspense>
   );
 }

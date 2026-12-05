@@ -82,10 +82,12 @@ export function FloatingConcierge({ initialGlobal }: FloatingConciergeProps = {}
     ? rawWa
     : `https://wa.me/${waFormatted || '201026027582'}?text=${waGreeting}`;
 
+  const isCheckout = pathname.includes('/checkout');
+
   return (
     <div
       ref={containerRef}
-      className="fixed bottom-20 md:bottom-6 end-3 sm:end-5 z-40 flex flex-col items-end gap-2.5 print:hidden"
+      className={`fixed ${isCheckout ? 'bottom-4' : 'bottom-20 md:bottom-6'} end-3 sm:end-5 z-40 flex flex-col items-end gap-2.5 print:hidden`}
     >
       {/* Expanded Premium Glassmorphic Menu */}
       {isOpen && (
