@@ -9,6 +9,17 @@ const intlMiddleware = createMiddleware({
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const host = (request.headers.get('host') || '').toLowerCase();
+  const isAdminSubdomain = host.startsWith('admin.');
+
+  // Dedicated Admin Subdomain (e.g. admin.givoraegy.com):
+  // Automatically serves GIVORA Admin as a 100% separate native PWA app from the Storefront app!
+  if (isAdminSubdomain) {
+    if (pathname === '/' || pathname === '/ar' || pathname === '/en') {
+      const targetLocale = pathname === '/en' ? 'en' : 'ar';
+      return NextResponse.redirect(new URL(`/${targetLocale}/admin`, request.url));
+    }
+  }
 
   // Skip middleware for API routes, icons, service worker, manifests, and static files
   if (

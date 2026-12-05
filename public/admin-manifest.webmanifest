@@ -4,7 +4,7 @@
   "short_name": "GIVORA Admin",
   "description": "تطبيق إدارة متجر جيفورا الخاص — الطلبات، المنتجات، العملاء، والشحن.",
   "start_url": "/ar/admin?source=admin-pwa",
-  "scope": "/",
+  "scope": "/ar/admin",
   "display": "standalone",
   "orientation": "any",
   "lang": "ar",
