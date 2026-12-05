@@ -3,25 +3,33 @@ import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Phone, Truck, X, Headphones, ChevronLeft } from 'lucide-react';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 
-export function FloatingConcierge() {
+interface FloatingConciergeProps {
+  initialGlobal?: {
+    whatsapp?: string;
+    contactPhone?: string;
+  } | null;
+}
+
+export function FloatingConcierge({ initialGlobal }: FloatingConciergeProps = {}) {
   const pathname = usePathname();
   const locale = pathname.startsWith('/en') ? 'en' : 'ar';
   const isAr = locale === 'ar';
 
   const [isOpen, setIsOpen] = useState(false);
   const [contact, setContact] = useState({
-    whatsapp: '01026027582',
-    contactPhone: '01026027582',
+    whatsapp: initialGlobal?.whatsapp || '01026027582',
+    contactPhone: initialGlobal?.contactPhone || initialGlobal?.whatsapp || '01026027582',
   });
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'))
-      .then((snap) => {
+    const unsub = onSnapshot(
+      doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'),
+      (snap) => {
         if (snap.exists()) {
           const data = snap.data();
           setContact({
@@ -29,8 +37,10 @@ export function FloatingConcierge() {
             contactPhone: data.contactPhone || data.whatsapp || '01026027582',
           });
         }
-      })
-      .catch(() => {});
+      },
+      () => {}
+    );
+    return () => unsub();
   }, []);
 
   // Close menu on route change, outside click, or Escape key

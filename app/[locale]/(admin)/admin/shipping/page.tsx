@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { formatPrice } from '@/lib/utils';
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
 import { EGYPTIAN_GOVERNORATES } from '@/lib/data/egyptian-locations';
+import { saveShippingConfig } from '@/lib/shipping/config';
 import type { Locale } from '@/types';
 
 interface EditableGovernorateShipping {
@@ -54,6 +55,7 @@ export default function AdminShippingPage() {
   const [isLoading, setIsLoading] = useState(!cached);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Fetch real settings from Firestore
   useEffect(() => {
@@ -96,35 +98,21 @@ export default function AdminShippingPage() {
     enabled: boolean = freeShippingEnabled
   ) => {
     setIsSaving(true);
+    setSaveError(null);
     const parsedThreshold = parseFloat(threshold) || 1000;
     try {
-      await setDoc(
-        doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'shipping'),
-        {
-          freeShippingEnabled: enabled,
-          globalThreshold: parsedThreshold,
-          governorates: updatedList,
-          updatedAt: new Date().toISOString(),
-        },
-        { merge: true }
-      );
-
-      // Sync to global settings document as well
-      await setDoc(
-        doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'),
-        {
-          freeShippingEnabled: enabled,
-          freeShippingThreshold: parsedThreshold,
-          updatedAt: new Date().toISOString(),
-        },
-        { merge: true }
-      );
+      await saveShippingConfig({
+        freeShippingEnabled: enabled,
+        globalThreshold: parsedThreshold,
+        governorates: updatedList,
+      });
 
       setCachedData(CACHE_KEY, { list: updatedList, threshold, enabled });
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2500);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to persist shipping to Firestore:', err);
+      setSaveError(err?.message || 'تعذر حفظ تعديلات الشحن. حاول مرة أخرى.');
     } finally {
       setIsSaving(false);
     }
@@ -193,10 +181,16 @@ export default function AdminShippingPage() {
         {saveSuccess && (
           <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 rounded-xs border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5">
             <Check className="h-4 w-4" />
-            <span>{isAr ? 'تم حفظ التعديلات في قاعدة البيانات!' : 'Saved to database!'}</span>
+            <span>{isAr ? 'تم حفظ التعديلات وتطبيقها على الموقع فوراً!' : 'Saved to database!'}</span>
           </span>
         )}
       </div>
+
+      {saveError && (
+        <div className="p-3.5 rounded-sm border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300 text-xs font-semibold">
+          {saveError}
+        </div>
+      )}
 
       {/* Global Free Shipping Control Card */}
       <div className="bg-white dark:bg-[#1A1A1A] p-6 border border-neutral-200 dark:border-neutral-800 rounded-sm shadow-xs space-y-4">

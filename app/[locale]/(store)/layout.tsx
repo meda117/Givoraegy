@@ -7,8 +7,47 @@ import { getWebsiteSettingRest } from '@/lib/firebase/rest';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
+export interface StoreGlobalSettings {
+  siteNameAr?: string;
+  siteNameEn?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  whatsapp?: string;
+  facebookUrl?: string;
+  instagramUrl?: string;
+  tiktokUrl?: string;
+  maintenanceMode?: boolean;
+  allowGuestCheckout?: boolean;
+}
+
 export default async function StoreLayout({ children }: { children: React.ReactNode }) {
-  const initialAnnouncement = await getWebsiteSettingRest<AnnouncementBarConfig>('announcement_bar');
+  const [initialAnnouncement, initialGlobal] = await Promise.all([
+    getWebsiteSettingRest<AnnouncementBarConfig>('announcement_bar'),
+    getWebsiteSettingRest<StoreGlobalSettings>('global'),
+  ]);
+
+  if (initialGlobal?.maintenanceMode === true) {
+    return (
+      <div className="min-h-screen bg-[#09090B] text-white flex flex-col items-center justify-center px-6 text-center">
+        <div className="max-w-md space-y-5">
+          <div className="text-2xl font-black tracking-[0.28em] uppercase">GIVORA</div>
+          <div className="w-12 h-0.5 bg-[#D4AF37] mx-auto" />
+          <h1 className="text-2xl sm:text-3xl font-extrabold">المتجر تحت الصيانة مؤقتاً</h1>
+          <p className="text-sm text-neutral-400 leading-relaxed">
+            بنجهّز لكم تحديثات ومنتجات جديدة مميزة — هنرجعلكم في أقرب وقت ممكن.
+          </p>
+          {(initialGlobal.whatsapp || initialGlobal.contactPhone) && (
+            <p className="text-xs text-neutral-400 pt-2">
+              للتواصل العاجل:{' '}
+              <span className="font-mono font-bold text-white" dir="ltr">
+                {initialGlobal.whatsapp || initialGlobal.contactPhone}
+              </span>
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -17,8 +56,8 @@ export default async function StoreLayout({ children }: { children: React.ReactN
       <main className="min-h-screen">
         {children}
       </main>
-      <StoreFooter />
-      <FloatingConcierge />
+      <StoreFooter initialGlobal={initialGlobal} />
+      <FloatingConcierge initialGlobal={initialGlobal} />
     </>
   );
 }

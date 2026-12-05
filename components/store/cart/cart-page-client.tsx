@@ -8,9 +8,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { EmptyState } from '@/components/ui/empty-state';
 import { formatPrice } from '@/lib/utils';
-import { doc, getDoc } from 'firebase/firestore';
+import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { listenShippingConfig } from '@/lib/shipping/config';
 import { useCartStore } from '@/lib/store/cart';
 import type { Locale, CartItem } from '@/types';
 
@@ -42,32 +43,23 @@ export function CartPageClient({ locale }: CartPageClientProps) {
   const [shippingConfig, setShippingConfig] = useState<{
     freeShippingEnabled: boolean;
     freeShippingThreshold: number;
+    defaultShippingFee: number;
   }>({
     freeShippingEnabled: false,
     freeShippingThreshold: 1000,
+    defaultShippingFee: 50,
   });
 
   useEffect(() => {
     setMounted(true);
-
-    async function loadShippingSettings() {
-      try {
-        const snap = await getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'shipping'));
-        if (snap.exists()) {
-          const data = snap.data();
-          setShippingConfig({
-            freeShippingEnabled: data.freeShippingEnabled === true,
-            freeShippingThreshold:
-              typeof data.globalThreshold === 'number'
-                ? data.globalThreshold
-                : parseFloat(data.globalThreshold) || 1000,
-          });
-        }
-      } catch (err) {
-        console.warn('Failed to load shipping config in cart:', err);
-      }
-    }
-    loadShippingSettings();
+    const unsub = listenShippingConfig((cfg) => {
+      setShippingConfig({
+        freeShippingEnabled: cfg.freeShippingEnabled,
+        freeShippingThreshold: cfg.globalThreshold,
+        defaultShippingFee: cfg.defaultShippingFee,
+      });
+    });
+    return () => unsub();
   }, []);
 
   const subtotal = items.reduce(
@@ -75,23 +67,68 @@ export function CartPageClient({ locale }: CartPageClientProps) {
     0
   );
   const isFreeShipping = shippingConfig.freeShippingEnabled && subtotal >= shippingConfig.freeShippingThreshold;
-  const shipping = isFreeShipping ? 0 : 50;
+  const shipping = isFreeShipping ? 0 : shippingConfig.defaultShippingFee;
   const discount = discountAmount || 0;
   const total = Math.max(0, subtotal + shipping - discount);
 
-  const handleApplyCoupon = () => {
+  const handleApplyCoupon = async () => {
     setCouponError('');
     setCouponSuccess('');
     const code = couponInput.trim().toUpperCase();
     if (!code) return;
 
-    if (code === 'GIVORA10' || code === 'WELCOME10') {
-      const calcDiscount = Math.round(subtotal * 0.1);
-      applyCouponStore(code, calcDiscount);
-      setCouponSuccess(isAr ? 'تم تطبيق كود الخصم 10% بنجاح' : '10% discount applied successfully');
-    } else {
-      setCouponError(isAr ? 'كود الخصم غير صحيح أو منتهي الصلاحية' : 'Invalid or expired coupon code');
+    try {
+      const q = query(
+        collection(db, COLLECTIONS.COUPONS),
+        where('code', '==', code),
+        where('isActive', '==', true)
+      );
+      const snap = await getDocs(q);
+      if (!snap.empty) {
+        const couponData = snap.docs[0].data();
+        const minOrder = Number(couponData.minOrder) || 0;
+        const usageCount = Number(couponData.usageCount) || 0;
+        const usageLimit = Number(couponData.usageLimit) || 0;
+
+        if (couponData.expiresAt && couponData.expiresAt !== '—') {
+          const expDate = new Date(couponData.expiresAt);
+          if (!Number.isNaN(expDate.getTime()) && expDate.getTime() < Date.now() - 86400000) {
+            setCouponError(isAr ? 'كود الخصم منتهي الصلاحية' : 'Coupon code has expired');
+            return;
+          }
+        }
+        if (usageLimit > 0 && usageCount >= usageLimit) {
+          setCouponError(isAr ? 'تم استنفاد الحد الأقصى لاستخدام هذا الكوبون' : 'Coupon usage limit reached');
+          return;
+        }
+        if (minOrder > 0 && subtotal < minOrder) {
+          setCouponError(
+            isAr
+              ? `الحد الأدنى لاستخدام هذا الكوبون هو ${formatPrice(minOrder, 'EGP', locale)}`
+              : `Minimum order for this coupon is ${formatPrice(minOrder, 'EGP', locale)}`
+          );
+          return;
+        }
+
+        const val = Number(couponData.discountValue) || 0;
+        const calcDiscount =
+          couponData.discountType === 'fixed'
+            ? Math.min(subtotal, Math.round(val))
+            : Math.round((subtotal * val) / 100);
+
+        applyCouponStore(code, calcDiscount);
+        setCouponSuccess(
+          couponData.discountType === 'fixed'
+            ? (isAr ? `تم تطبيق خصم ${formatPrice(calcDiscount, 'EGP', locale)} بنجاح` : `${formatPrice(calcDiscount, 'EGP', locale)} discount applied`)
+            : (isAr ? `تم تطبيق كود الخصم ${val}% بنجاح` : `${val}% discount applied successfully`)
+        );
+        return;
+      }
+    } catch (err) {
+      console.warn('Coupon lookup failed:', err);
     }
+
+    setCouponError(isAr ? 'كود الخصم غير صحيح أو منتهي الصلاحية' : 'Invalid or expired coupon code');
   };
 
   if (!mounted) {

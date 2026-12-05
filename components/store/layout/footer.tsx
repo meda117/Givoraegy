@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Phone, Mail, MapPin, ShieldCheck, Truck, Award } from 'lucide-react';
-import { doc, getDoc, collection, getDocs } from 'firebase/firestore';
+import { doc, onSnapshot, collection, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { listenMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
@@ -20,19 +20,30 @@ const PAGE_DEFAULTS: Record<string, { ar: string; en: string }> = {
   'faq':                 { ar: 'أسئلة كتير بتتسأل',           en: 'FAQ' },
 };
 
-export function StoreFooter() {
+interface StoreFooterProps {
+  initialGlobal?: {
+    whatsapp?: string;
+    contactPhone?: string;
+    contactEmail?: string;
+    facebookUrl?: string;
+    instagramUrl?: string;
+    tiktokUrl?: string;
+  } | null;
+}
+
+export function StoreFooter({ initialGlobal }: StoreFooterProps = {}) {
   const t = useTranslations();
   const pathname = usePathname();
   const locale = pathname.startsWith('/en') ? 'en' : 'ar';
   const isAr = locale === 'ar';
 
   const [socialSettings, setSocialSettings] = useState({
-    whatsapp: '01026027582',
-    contactPhone: '01026027582',
-    contactEmail: 'care@givora.com',
-    facebookUrl: '',
-    instagramUrl: '',
-    tiktokUrl: '',
+    whatsapp: initialGlobal?.whatsapp || '01026027582',
+    contactPhone: initialGlobal?.contactPhone || initialGlobal?.whatsapp || '01026027582',
+    contactEmail: initialGlobal?.contactEmail || 'care@givora.com',
+    facebookUrl: initialGlobal?.facebookUrl || '',
+    instagramUrl: initialGlobal?.instagramUrl || '',
+    tiktokUrl: initialGlobal?.tiktokUrl || '',
   });
 
   // Dynamic page names from /admin/pages
@@ -49,10 +60,9 @@ export function StoreFooter() {
   }, []);
 
   useEffect(() => {
-    async function loadFooterData() {
-      try {
-        // Load social settings
-        const snap = await getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'));
+    const unsubGlobal = onSnapshot(
+      doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'),
+      (snap) => {
         if (snap.exists()) {
           const data = snap.data();
           setSocialSettings({
@@ -64,10 +74,13 @@ export function StoreFooter() {
             tiktokUrl: data.tiktokUrl || '',
           });
         }
-      } catch (err) {
-        console.warn('Could not load footer social settings:', err);
+      },
+      (err) => {
+        console.warn('Could not listen to footer social settings:', err);
       }
+    );
 
+    async function loadFooterPages() {
       try {
         // Load dynamic page names saved by admin in /admin/pages
         const pagesSnap = await getDocs(collection(db, COLLECTIONS.WEBSITE_PAGES));
@@ -88,7 +101,8 @@ export function StoreFooter() {
         console.warn('Could not load footer page names:', err);
       }
     }
-    loadFooterData();
+    loadFooterPages();
+    return () => unsubGlobal();
   }, []);
 
   // Helper: get the display name for a page by its slug

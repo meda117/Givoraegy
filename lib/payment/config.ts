@@ -4,8 +4,8 @@
 // and Egyptian Electronic Wallets.
 // ============================================================
 
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
+import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
+import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import type { LocalizedString } from '@/types';
 
@@ -74,12 +74,12 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
     isEnabled: true,
     requireAdvanceShipping: true,
     name: {
-      ar: 'الدفع عند الاستلام مع تحويل مصاريف الشحن مسبقاً',
-      en: 'Cash on Delivery with Advance Shipping Fee',
+      ar: 'الدفع عند الاستلام',
+      en: 'Cash on Delivery',
     },
     instructions: {
-      ar: 'لتأكيد جدية حجز وشحن هديتك، يتم تحويل مصاريف الشحن فقط مسبقاً عبر إنستاباي أو المحفظة الإلكترونية، وباقي قيمة الطلب تدفعه بالكامل كاش عند استلام هديتك مع المندوب.',
-      en: 'To confirm your gift dispatch, only the shipping fee is transferred in advance via InstaPay or Mobile Wallet. The remaining balance is paid in cash upon delivery.',
+      ar: 'لتأكيد جدية حجز وشحن طلبك، يتم تحويل مصاريف الشحن فقط مسبقاً عبر إنستاباي أو المحفظة الإلكترونية، وباقي قيمة الطلب تدفعه كاش عند الاستلام.',
+      en: 'To confirm dispatch, only the shipping fee is transferred in advance via InstaPay or Mobile Wallet. The remaining balance is paid in cash upon delivery.',
     },
   },
   instapay: {
@@ -89,65 +89,102 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
       en: 'InstaPay',
     },
     ipa: 'givora@instapay',
-    accountHolderName: 'Givora Gifts',
+    accountHolderName: 'Givora',
     instructions: {
-      ar: 'قم بنسخ معرف إنستاباي وحوّل المبلغ المطلوب من تطبيق إنستاباي، ثم ارفع صورة أو سكرين شوت الإيصال لتأكيد الدفع.',
-      en: 'Copy the InstaPay address and transfer via InstaPay app, then upload a screenshot of your transfer receipt to confirm.',
+      ar: 'انسخ معرف إنستاباي وحوّل المبلغ المطلوب من تطبيق إنستاباي، ثم ارفع صورة إيصال التحويل.',
+      en: 'Copy the InstaPay address and transfer via InstaPay app, then upload a screenshot of your transfer receipt.',
     },
   },
   wallets: {
     isEnabled: true,
     name: {
-      ar: 'محافظ إلكترونية (فودافون كاش / اتصالات / أورنج / وي)',
-      en: 'Electronic Wallets (Vodafone Cash / Etisalat / Orange / WE)',
+      ar: 'محافظ إلكترونية',
+      en: 'Mobile Wallets',
     },
     instructions: {
-      ar: 'قم بنسخ رقم المحفظة وحوّل المبلغ المطلوب من محفظتك، ثم ارفع صورة رسالة تأكيد التحويل لتأكيد الطلب.',
-      en: 'Copy the wallet number and transfer via your mobile wallet, then upload a screenshot of your transfer confirmation message.',
+      ar: 'اختر المحفظة وانسخ الرقم وحوّل المبلغ المطلوب، ثم ارفع صورة تأكيد التحويل.',
+      en: 'Choose a wallet, copy the number, transfer the amount, and upload your transfer confirmation screenshot.',
     },
     walletsList: [
       {
         id: 'w1',
         provider: 'فودافون كاش (Vodafone Cash)',
         number: '01000000000',
-        accountHolder: 'Givora Gifts',
+        accountHolder: 'Givora',
         isActive: true,
       },
       {
         id: 'w2',
         provider: 'اتصالات كاش (Etisalat Cash)',
         number: '01100000000',
-        accountHolder: 'Givora Gifts',
+        accountHolder: 'Givora',
         isActive: true,
       },
       {
         id: 'w3',
         provider: 'أورنج كاش (Orange Cash)',
         number: '01200000000',
-        accountHolder: 'Givora Gifts',
+        accountHolder: 'Givora',
         isActive: true,
       },
     ],
   },
 };
 
+export function mergePaymentSettings(data?: Partial<PaymentSettings> | null): PaymentSettings {
+  if (!data || typeof data !== 'object') return DEFAULT_PAYMENT_SETTINGS;
+  return {
+    cod: {
+      ...DEFAULT_PAYMENT_SETTINGS.cod,
+      ...(data.cod || {}),
+      name: {
+        ...DEFAULT_PAYMENT_SETTINGS.cod.name,
+        ...(data.cod?.name || {}),
+      },
+      instructions: {
+        ...DEFAULT_PAYMENT_SETTINGS.cod.instructions,
+        ...(data.cod?.instructions || {}),
+      },
+    },
+    instapay: {
+      ...DEFAULT_PAYMENT_SETTINGS.instapay,
+      ...(data.instapay || {}),
+      name: {
+        ...DEFAULT_PAYMENT_SETTINGS.instapay.name,
+        ...(data.instapay?.name || {}),
+      },
+      instructions: {
+        ...DEFAULT_PAYMENT_SETTINGS.instapay.instructions,
+        ...(data.instapay?.instructions || {}),
+      },
+    },
+    wallets: {
+      ...DEFAULT_PAYMENT_SETTINGS.wallets,
+      ...(data.wallets || {}),
+      name: {
+        ...DEFAULT_PAYMENT_SETTINGS.wallets.name,
+        ...(data.wallets?.name || {}),
+      },
+      instructions: {
+        ...DEFAULT_PAYMENT_SETTINGS.wallets.instructions,
+        ...(data.wallets?.instructions || {}),
+      },
+      walletsList: Array.isArray(data.wallets?.walletsList)
+        ? data.wallets.walletsList
+        : DEFAULT_PAYMENT_SETTINGS.wallets.walletsList,
+    },
+  };
+}
+
 /**
  * Fetch payment settings from Firestore with fallback to defaults.
  */
-export async function getPaymentSettings(): Promise<PaymentSettings> {
+export async function getPaymentSettings(useAdminDb = false): Promise<PaymentSettings> {
   try {
-    const snap = await getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'payment_methods'));
+    const readDb = useAdminDb && adminAuth.currentUser ? adminClientDb : db;
+    const snap = await getDoc(doc(readDb, COLLECTIONS.WEBSITE_SETTINGS, 'payment_methods'));
     if (snap.exists()) {
-      const data = snap.data() as Partial<PaymentSettings>;
-      return {
-        cod: { ...DEFAULT_PAYMENT_SETTINGS.cod, ...(data.cod || {}) },
-        instapay: { ...DEFAULT_PAYMENT_SETTINGS.instapay, ...(data.instapay || {}) },
-        wallets: {
-          ...DEFAULT_PAYMENT_SETTINGS.wallets,
-          ...(data.wallets || {}),
-          walletsList: data.wallets?.walletsList || DEFAULT_PAYMENT_SETTINGS.wallets.walletsList,
-        },
-      };
+      return mergePaymentSettings(snap.data() as Partial<PaymentSettings>);
     }
   } catch (err) {
     console.warn('Failed to fetch payment settings from Firestore, using defaults:', err);
@@ -156,11 +193,57 @@ export async function getPaymentSettings(): Promise<PaymentSettings> {
 }
 
 /**
- * Save updated payment settings to Firestore.
+ * Subscribe to real-time payment settings updates from Firestore.
+ */
+export function listenPaymentSettings(callback: (settings: PaymentSettings) => void): () => void {
+  return onSnapshot(
+    doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'payment_methods'),
+    (snap) => {
+      if (snap.exists()) {
+        callback(mergePaymentSettings(snap.data() as Partial<PaymentSettings>));
+      } else {
+        callback(DEFAULT_PAYMENT_SETTINGS);
+      }
+    },
+    (err) => {
+      console.warn('Payment settings listener warning:', err);
+    }
+  );
+}
+
+/**
+ * Save updated payment settings reliably via Admin SDK API (with authenticated adminClientDb fallback).
  */
 export async function savePaymentSettings(settings: PaymentSettings): Promise<void> {
-  await setDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'payment_methods'), {
-    ...settings,
-    updatedAt: new Date().toISOString(),
-  }, { merge: true });
+  const cleanPayload = JSON.parse(
+    JSON.stringify({
+      ...settings,
+      updatedAt: new Date().toISOString(),
+    })
+  );
+
+  // 1. Primary path: Authenticated server API (Admin SDK — immune to client auth token drift)
+  try {
+    const res = await fetch('/api/admin/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        docId: 'payment_methods',
+        data: cleanPayload,
+        merge: false,
+      }),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json?.success) return;
+    }
+  } catch (apiErr) {
+    console.warn('Admin settings API failed, falling back to adminClientDb:', apiErr);
+  }
+
+  // 2. Fallback path: authenticated adminClientDb
+  const writeDb = adminAuth.currentUser ? adminClientDb : db;
+  await setDoc(doc(writeDb, COLLECTIONS.WEBSITE_SETTINGS, 'payment_methods'), cleanPayload, {
+    merge: false,
+  });
 }

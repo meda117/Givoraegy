@@ -35,9 +35,10 @@ export default function AdminPaymentSettingsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
-    getPaymentSettings()
+    getPaymentSettings(true)
       .then((data) => {
         setSettings(data);
       })
@@ -47,12 +48,17 @@ export default function AdminPaymentSettingsPage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
+    setSaveError(null);
+    setSavedSuccess(false);
     try {
       await savePaymentSettings(settings);
       setSavedSuccess(true);
-      setTimeout(() => setSavedSuccess(false), 3000);
-    } catch (err) {
+      setTimeout(() => setSavedSuccess(false), 3500);
+    } catch (err: any) {
       console.error('Failed to save payment settings:', err);
+      setSaveError(
+        err?.message || 'تعذر حفظ إعدادات طرق الدفع. تأكد من تسجيل دخول الأدمن وحاول مرة أخرى.'
+      );
     } finally {
       setIsSaving(false);
     }
@@ -121,10 +127,17 @@ export default function AdminPaymentSettingsPage() {
 
         {savedSuccess && (
           <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 rounded-xs border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5">
-            <Check className="h-4 w-4" /> تم حفظ الإعدادات بنجاح!
+            <Check className="h-4 w-4" /> تم حفظ الإعدادات وتطبيقها على الموقع فوراً!
           </span>
         )}
       </div>
+
+      {saveError && (
+        <div className="p-3.5 rounded-sm border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{saveError}</span>
+        </div>
+      )}
 
       <form onSubmit={handleSave} className="space-y-6">
         {/* SECTION 1: Cash on Delivery with Advance Shipping */}
@@ -244,7 +257,7 @@ export default function AdminPaymentSettingsPage() {
               }
               placeholder="username@instapay أو 01XXXXXXXXX"
               dir="ltr"
-              required
+              required={settings.instapay.isEnabled}
             />
 
             <Input
@@ -256,8 +269,8 @@ export default function AdminPaymentSettingsPage() {
                   instapay: { ...prev.instapay, accountHolderName: e.target.value },
                 }))
               }
-              placeholder="مثال: Givora Gifts"
-              required
+              placeholder="مثال: Givora"
+              required={settings.instapay.isEnabled}
             />
 
             <div className="sm:col-span-2">

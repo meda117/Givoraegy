@@ -63,6 +63,7 @@ export default function AdminSettingsPage() {
   const [isLoading, setIsLoading] = useState(!cached);
   const [isSaving, setIsSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchSettings = async (isBackground = false) => {
@@ -214,6 +215,8 @@ export default function AdminSettingsPage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
+    setSaveError(null);
+    setSavedSuccess(false);
     try {
       let finalNameEn = siteNameEn;
       if (!finalNameEn || finalNameEn === siteNameAr) {
@@ -231,6 +234,7 @@ export default function AdminSettingsPage() {
       }
       if (!finalNameEn) finalNameEn = 'Givora';
 
+      const parsedThreshold = parseFloat(freeShippingThreshold) || 1000;
       const payload = {
         siteNameAr,
         siteNameEn: finalNameEn,
@@ -245,24 +249,50 @@ export default function AdminSettingsPage() {
         maintenanceMode,
         allowGuestCheckout,
         freeShippingEnabled,
-        freeShippingThreshold: parseFloat(freeShippingThreshold) || 1000,
+        freeShippingThreshold: parsedThreshold,
         logoLightUrl,
         logoDarkUrl,
         updatedAt: new Date().toISOString(),
       };
 
-      await setDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'), payload, { merge: true });
+      let savedViaApi = false;
+      try {
+        const res = await fetch('/api/admin/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            docId: 'global',
+            data: payload,
+            merge: true,
+            syncDoc: {
+              docId: 'shipping',
+              data: {
+                freeShippingEnabled,
+                globalThreshold: parsedThreshold,
+              },
+            },
+          }),
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.success) savedViaApi = true;
+        }
+      } catch (apiErr) {
+        console.warn('Admin global settings API failed, falling back to adminClientDb:', apiErr);
+      }
 
-      // Sync to shipping settings document
-      await setDoc(
-        doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'shipping'),
-        {
-          freeShippingEnabled,
-          globalThreshold: parseFloat(freeShippingThreshold) || 1000,
-          updatedAt: new Date().toISOString(),
-        },
-        { merge: true }
-      );
+      if (!savedViaApi) {
+        await setDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'), payload, { merge: true });
+        await setDoc(
+          doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'shipping'),
+          {
+            freeShippingEnabled,
+            globalThreshold: parsedThreshold,
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+      }
 
       setSiteNameEn(finalNameEn);
       setCachedData(CACHE_KEY, payload);
@@ -283,8 +313,9 @@ export default function AdminSettingsPage() {
 
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 3000);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to save settings:', err);
+      setSaveError(err?.message || 'تعذر حفظ الإعدادات العامة. حاول مرة أخرى.');
     } finally {
       setIsSaving(false);
     }
@@ -305,10 +336,16 @@ export default function AdminSettingsPage() {
         </div>
         {savedSuccess && (
           <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 rounded-xs border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5">
-            <Check className="h-4 w-4" /> {isAr ? 'تم حفظ الإعدادات بنجاح!' : 'Saved successfully!'}
+            <Check className="h-4 w-4" /> {isAr ? 'تم حفظ الإعدادات وتطبيقها على الموقع فوراً!' : 'Saved successfully!'}
           </span>
         )}
       </div>
+
+      {saveError && (
+        <div className="p-3.5 rounded-sm border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300 text-xs font-semibold">
+          {saveError}
+        </div>
+      )}
 
       <form onSubmit={handleSave} className="space-y-6">
         {/* LOGO MANAGEMENT SECTION */}
