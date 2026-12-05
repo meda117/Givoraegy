@@ -5,16 +5,13 @@ import {
   restGetDoc,
   restQueryEquals,
 } from '@/lib/firebase/server-firestore';
+import {
+  checkFreeShippingClaims,
+  normalizeEgyptianPhone,
+  type ClaimType,
+} from '@/lib/orders/free-shipping-claims';
 
 export const runtime = 'nodejs';
-
-function normalizePhoneDigits(raw?: string | null): string {
-  if (!raw) return '';
-  const arabicToWestern = raw.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
-  const digits = arabicToWestern.replace(/\D/g, '');
-  if (digits.startsWith('20') && digits.length === 12) return '0' + digits.slice(2);
-  return digits;
-}
 
 async function tryGetAdminDb() {
   if (
@@ -33,22 +30,67 @@ async function tryGetAdminDb() {
   }
 }
 
+const MATCHED_BY_AR: Record<ClaimType, string> = {
+  uid: 'هذا الحساب استخدم عرض الشحن المجاني لأول طلب مسبقاً',
+  email: 'هذا البريد الإلكتروني استخدم عرض الشحن المجاني لأول طلب مسبقاً',
+  phone: 'رقم الموبايل هذا استخدم عرض الشحن المجاني لأول طلب مسبقاً',
+  whatsapp: 'رقم الواتساب هذا استخدم عرض الشحن المجاني لأول طلب مسبقاً',
+  address: 'عنوان التوصيل هذا استخدم عرض الشحن المجاني لأول طلب مسبقاً',
+  device: 'هذا الجهاز استخدم عرض الشحن المجاني لأول طلب مسبقاً',
+};
+
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const uid = (searchParams.get('uid') || '').trim();
     const email = (searchParams.get('email') || '').trim().toLowerCase();
-    const phone = normalizePhoneDigits(searchParams.get('phone'));
+    const phone = normalizeEgyptianPhone(searchParams.get('phone'));
+    const whatsapp = normalizeEgyptianPhone(searchParams.get('whatsapp'));
+    const deviceId = (searchParams.get('deviceId') || '').trim();
+    const governorateId = (searchParams.get('governorateId') || '').trim();
+    const cityId = (searchParams.get('cityId') || '').trim();
+    const street = (searchParams.get('street') || '').trim();
+    const buildingNumber = (searchParams.get('buildingNumber') || '').trim();
 
-    if (!uid && !email && !phone) {
-      return NextResponse.json({ eligible: false, previousOrdersCount: 0, reason: 'not_signed_in' });
+    if (!uid && !email && !phone && !whatsapp && !deviceId) {
+      return NextResponse.json({
+        eligible: false,
+        previousOrdersCount: 0,
+        reason: 'not_signed_in',
+      });
     }
 
+    // 1. PRIMARY 6-SIGNAL CRYPTOGRAPHIC ANTI-ABUSE CHECK (works ALWAYS, zero Admin SDK needed!)
+    const claimHit = await checkFreeShippingClaims({
+      uid,
+      email,
+      phone,
+      whatsapp,
+      deviceId,
+      governorateId,
+      cityId,
+      street,
+      buildingNumber,
+    });
+
+    if (claimHit.claimed) {
+      return NextResponse.json(
+        {
+          eligible: false,
+          previousOrdersCount: 1,
+          reason: 'already_claimed',
+          matchedBy: claimHit.matchedBy,
+          messageAr: claimHit.matchedBy ? MATCHED_BY_AR[claimHit.matchedBy] : MATCHED_BY_AR.uid,
+        },
+        { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      );
+    }
+
+    // 2. SECONDARY ORDERS + CUSTOMER PROFILE HISTORY CHECK
     const adminDb = await tryGetAdminDb();
     let previousCount = 0;
 
     if (adminDb) {
-      // Check customer flag first
       if (uid) {
         const custSnap = await adminDb.collection(COLLECTIONS.CUSTOMERS).doc(uid).get().catch(() => null);
         if (custSnap?.exists) {
@@ -82,7 +124,6 @@ export async function GET(req: NextRequest) {
         });
       }
     } else {
-      // Zero-Admin-SDK path: Verify strictly via Firestore REST using the customer's Firebase ID token!
       const idToken = extractBearerToken(req);
       if (uid && idToken) {
         const [custDoc, uidOrders] = await Promise.all([
@@ -102,12 +143,6 @@ export async function GET(req: NextRequest) {
         if (nonCancelled > previousCount) {
           previousCount = nonCancelled;
         }
-      } else {
-        // Without a verified token or Admin SDK, signal client to check directly via Firestore SDK
-        return NextResponse.json(
-          { eligible: false, previousOrdersCount: 0, fallbackToClient: true },
-          { headers: { 'Cache-Control': 'no-store, max-age=0' } }
-        );
       }
     }
 
@@ -115,6 +150,9 @@ export async function GET(req: NextRequest) {
       {
         eligible: previousCount === 0,
         previousOrdersCount: previousCount,
+        ...(previousCount > 0
+          ? { reason: 'previous_orders', messageAr: MATCHED_BY_AR.uid }
+          : {}),
       },
       {
         headers: { 'Cache-Control': 'no-store, max-age=0' },

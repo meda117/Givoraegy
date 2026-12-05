@@ -10,6 +10,16 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+export interface EligibilityExtraSignals {
+  phone?: string;
+  whatsapp?: string;
+  email?: string;
+  governorateId?: string;
+  cityId?: string;
+  street?: string;
+  buildingNumber?: string;
+}
+
 interface PwaContextValue {
   /** True when opened from the installed Home Screen app (standalone mode) */
   isStandalone: boolean;
@@ -19,6 +29,10 @@ interface PwaContextValue {
   canNativeInstall: boolean;
   /** True once the user accepted installation during this session or is already in standalone */
   isAppInstalled: boolean;
+  /** Persistent device ID for anti-abuse 1st-order enforcement */
+  deviceId: string;
+  /** Human-readable Arabic explanation if 1st-order free shipping was already claimed */
+  eligibilityDenialReason: string | null;
   /** Whether Admin enabled the App First-Order Free Shipping offer */
   appFirstOrderPromoEnabled: boolean;
   /** True when customer is in standalone app + signed in + has 0 prior orders + promo enabled */
@@ -27,8 +41,8 @@ interface PwaContextValue {
   checkingEligibility: boolean;
   /** True if customer has 0 previous orders (even before checking standalone) */
   hasZeroPriorOrders: boolean;
-  /** Re-check eligibility (e.g. when customer enters phone in checkout) */
-  recheckEligibility: (extraPhone?: string) => Promise<void>;
+  /** Re-check eligibility (e.g. when customer enters phone/WhatsApp/address in checkout) */
+  recheckEligibility: (extra?: string | EligibilityExtraSignals) => Promise<void>;
   /** Triggers native install prompt on Android/Desktop, or opens iOS/manual guide modal */
   triggerInstall: (mode?: 'store' | 'admin') => Promise<'accepted' | 'dismissed' | 'guide'>;
   /** Install Guide Modal state */
@@ -42,6 +56,8 @@ const PwaContext = createContext<PwaContextValue>({
   isIOS: false,
   canNativeInstall: false,
   isAppInstalled: false,
+  deviceId: '',
+  eligibilityDenialReason: null,
   appFirstOrderPromoEnabled: true,
   isEligibleForAppFreeShipping: false,
   checkingEligibility: false,
@@ -53,12 +69,37 @@ const PwaContext = createContext<PwaContextValue>({
   closeInstallGuide: () => {},
 });
 
+function getOrCreatePersistentDeviceId(): string {
+  if (typeof window === 'undefined') return '';
+  const KEY = 'givora_device_fp_v1';
+  try {
+    let id = localStorage.getItem(KEY) || '';
+    if (!id) {
+      const cookieMatch = document.cookie.match(/(?:^|;\s*)givora_dev_id=([a-zA-Z0-9_-]{12,64})/);
+      if (cookieMatch?.[1]) id = cookieMatch[1];
+    }
+    if (!id) {
+      id =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `dev_${crypto.randomUUID().replace(/-/g, '')}`
+          : `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`;
+    }
+    localStorage.setItem(KEY, id);
+    document.cookie = `givora_dev_id=${encodeURIComponent(id)}; path=/; max-age=63072000; SameSite=Lax`;
+    return id;
+  } catch {
+    return '';
+  }
+}
+
 export function PwaProvider({ children }: { children: React.ReactNode }) {
   const { customer, firebaseUser, updateProfile } = useCustomerAuth();
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
   const [isAppInstalled, setIsAppInstalled] = useState(false);
+  const [deviceId, setDeviceId] = useState('');
+  const [eligibilityDenialReason, setEligibilityDenialReason] = useState<string | null>(null);
   const [appFirstOrderPromoEnabled, setAppFirstOrderPromoEnabled] = useState(true);
   const [hasZeroPriorOrders, setHasZeroPriorOrders] = useState(false);
   const [checkingEligibility, setCheckingEligibility] = useState(false);
@@ -67,6 +108,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
   // 1. Register Service Worker + detect standalone / iOS + capture beforeinstallprompt
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    setDeviceId(getOrCreatePersistentDeviceId());
 
     // Register lightweight pass-through SW for PWA installability
     if ('serviceWorker' in navigator) {
@@ -163,18 +205,25 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, []);
 
-  // 3. Check signed-in customer's first-order eligibility strictly (1st order ONLY!)
+  // 3. Check signed-in customer's first-order eligibility strictly across ALL 6 anti-abuse signals
   const recheckEligibility = useCallback(
-    async (extraPhone?: string) => {
+    async (extra?: string | EligibilityExtraSignals) => {
       if (!customer?.uid) {
         setHasZeroPriorOrders(false);
+        setEligibilityDenialReason(null);
         return;
       }
 
-      // Fast local & profile checks first — if customer already placed ANY order, immediately revoke free shipping!
+      const activeDeviceId = deviceId || getOrCreatePersistentDeviceId();
+
+      // Fast local & profile checks first — if customer or this device already used 1st-order free shipping!
       try {
-        if (localStorage.getItem(`givora_app_first_order_used_${customer.uid}`) === '1') {
+        if (
+          localStorage.getItem(`givora_app_first_order_used_${customer.uid}`) === '1' ||
+          localStorage.getItem('givora_app_first_order_used_device') === '1'
+        ) {
           setHasZeroPriorOrders(false);
+          setEligibilityDenialReason('تم استخدام عرض الشحن المجاني لأول طلب من التطبيق مسبقاً على هذا الحساب أو الجهاز.');
           return;
         }
       } catch {}
@@ -185,12 +234,16 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
         Boolean(customer.lastOrderDate)
       ) {
         setHasZeroPriorOrders(false);
+        setEligibilityDenialReason('تم استخدام عرض الشحن المجاني لأول طلب من التطبيق مسبقاً لهذا الحساب.');
         return;
       }
 
+      const extraObj: EligibilityExtraSignals =
+        typeof extra === 'string' ? { phone: extra } : extra || {};
+
       setCheckingEligibility(true);
       try {
-        // A. Direct authenticated Firestore check on customer's own orders (always works without Admin SDK!)
+        // A. Direct authenticated Firestore check on customer's own orders
         let clientOrderCount = 0;
         try {
           const ownOrdersSnap = await getDocs(
@@ -207,18 +260,27 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
 
         if (clientOrderCount > 0) {
           setHasZeroPriorOrders(false);
+          setEligibilityDenialReason('لديك طلب سابق مسجل على هذا الحساب — عرض الشحن المجاني لأول طلب فقط.');
           try {
             localStorage.setItem(`givora_app_first_order_used_${customer.uid}`, '1');
           } catch {}
           return;
         }
 
-        // B. Server API verification (with customer's Firebase ID token) for email/phone/UID cross-check
+        // B. Server API 6-signal cryptographic anti-abuse verification (UID + Email + Phone + WhatsApp + Address + Device)
         const params = new URLSearchParams();
         params.set('uid', customer.uid);
-        if (customer.email) params.set('email', customer.email);
-        const phoneToCheck = extraPhone || customer.phone || '';
+        const emailToCheck = extraObj.email || customer.email || '';
+        if (emailToCheck) params.set('email', emailToCheck);
+        const phoneToCheck = extraObj.phone || customer.phone || '';
         if (phoneToCheck) params.set('phone', phoneToCheck);
+        const waToCheck = extraObj.whatsapp || customer.whatsappNumber || '';
+        if (waToCheck) params.set('whatsapp', waToCheck);
+        if (activeDeviceId) params.set('deviceId', activeDeviceId);
+        if (extraObj.governorateId) params.set('governorateId', extraObj.governorateId);
+        if (extraObj.cityId) params.set('cityId', extraObj.cityId);
+        if (extraObj.street) params.set('street', extraObj.street);
+        if (extraObj.buildingNumber) params.set('buildingNumber', extraObj.buildingNumber);
 
         const headers: Record<string, string> = {};
         if (firebaseUser) {
@@ -232,19 +294,27 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
         });
         if (res.ok) {
           const json = await res.json();
-          if (json?.fallbackToClient) {
-            setHasZeroPriorOrders(clientOrderCount === 0);
-          } else {
-            const isEligible = Boolean(json?.eligible);
-            setHasZeroPriorOrders(isEligible);
-            if (!isEligible) {
+          const isEligible = Boolean(json?.eligible);
+          setHasZeroPriorOrders(isEligible);
+          if (!isEligible) {
+            setEligibilityDenialReason(
+              json?.messageAr || 'تم استخدام عرض الشحن المجاني لأول طلب مسبقاً لهذه البيانات.'
+            );
+            if (json?.matchedBy === 'uid' || json?.matchedBy === 'device') {
               try {
-                localStorage.setItem(`givora_app_first_order_used_${customer.uid}`, '1');
+                if (json?.matchedBy === 'uid') {
+                  localStorage.setItem(`givora_app_first_order_used_${customer.uid}`, '1');
+                }
+                if (json?.matchedBy === 'device') {
+                  localStorage.setItem('givora_app_first_order_used_device', '1');
+                }
               } catch {}
             }
+          } else {
+            setEligibilityDenialReason(null);
           }
         } else {
-          setHasZeroPriorOrders(clientOrderCount === 0);
+          setHasZeroPriorOrders(false);
         }
       } catch {
         setHasZeroPriorOrders(false);
@@ -256,9 +326,11 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
       customer?.uid,
       customer?.email,
       customer?.phone,
+      customer?.whatsappNumber,
       customer?.ordersCount,
       customer?.hasUsedAppFreeShipping,
       customer?.lastOrderDate,
+      deviceId,
       firebaseUser,
     ]
   );
@@ -333,6 +405,8 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
         isIOS,
         canNativeInstall: Boolean(deferredPrompt),
         isAppInstalled,
+        deviceId,
+        eligibilityDenialReason,
         appFirstOrderPromoEnabled,
         isEligibleForAppFreeShipping,
         checkingEligibility,

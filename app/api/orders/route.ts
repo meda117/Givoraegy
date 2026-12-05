@@ -7,6 +7,10 @@ import { getAdminSession } from '@/lib/firebase/admin-auth';
 import { buildPublicTrackingDoc, normalizeOrderCode } from '@/lib/firebase/order-tracking';
 import { sendLuxuryPushNotification } from '@/lib/push/server';
 import {
+  checkFreeShippingClaims,
+  recordFreeShippingClaims,
+} from '@/lib/orders/free-shipping-claims';
+import {
   extractBearerToken,
   restListCollection,
   restGetDoc,
@@ -109,11 +113,45 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const orderNumber = generateOrderNumber();
-    const orderId = `order_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const effectiveEmail = body.customerEmail || body.email || body.shippingAddress?.email || '';
     const customerPhone = body.phone || body.shippingAddress?.phone || '';
+    const customerWhatsapp =
+      body.whatsappNumber || body.shippingAddress?.whatsappNumber || customerPhone;
     const customerName = body.customerName || body.shippingAddress?.fullName || '';
+    const deviceId = typeof body.deviceId === 'string' ? body.deviceId.trim() : '';
+
+    const claimIdentity = {
+      uid: body.customerId || '',
+      email: effectiveEmail,
+      phone: customerPhone,
+      whatsapp: customerWhatsapp,
+      deviceId,
+      governorateId: body.shippingAddress?.governorateId || '',
+      cityId: body.shippingAddress?.cityId || '',
+      street: body.shippingAddress?.street || '',
+      buildingNumber: body.shippingAddress?.buildingNumber || '',
+    };
+
+    // STRICT SERVER-SIDE ANTI-ABUSE GUARD:
+    // If client claims App 1st-Order Free Shipping, verify all 6 identity signals server-side BEFORE saving!
+    if (body.appFirstOrderFreeShippingApplied === true) {
+      const existingClaim = await checkFreeShippingClaims(claimIdentity);
+      if (existingClaim.claimed) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'APP_FREE_SHIPPING_ALREADY_USED',
+            matchedBy: existingClaim.matchedBy,
+            error:
+              'عذراً، تم استخدام عرض الشحن المجاني لأول طلب من التطبيق مسبقاً لهذا الحساب أو رقم الموبايل أو العنوان أو الجهاز — سيتم احتساب رسوم الشحن الطبيعية.',
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    const orderNumber = generateOrderNumber();
+    const orderId = `order_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const nowIso = new Date().toISOString();
 
     const order = stripUndefinedDeep({
@@ -163,6 +201,12 @@ export async function POST(request: NextRequest) {
     } else {
       await setDoc(doc(db, COLLECTIONS.ORDERS, orderId), order);
     }
+
+    // 1a. Permanently record all 6 hashed anti-abuse claims so this account/email/phone/WhatsApp/address/device
+    // can NEVER claim App 1st-Order Free Shipping a second time!
+    await recordFreeShippingClaims(claimIdentity, orderNumber).catch((claimErr) => {
+      console.warn('Failed to record free-shipping claims (non-fatal):', claimErr);
+    });
 
     // 1b. Sync privacy-safe public tracking mirror in `order_tracking/{orderNumber}`
     try {

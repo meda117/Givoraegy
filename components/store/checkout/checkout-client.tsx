@@ -179,12 +179,15 @@ export function CheckoutClient({
   const { customer, openAuthModal, updateProfile } = useCustomerAuth();
   const {
     isStandalone,
+    deviceId,
+    eligibilityDenialReason,
     isEligibleForAppFreeShipping,
     appFirstOrderPromoEnabled,
     recheckEligibility,
     triggerInstall,
   } = usePwa();
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
+  const [showOptionalGiftNotes, setShowOptionalGiftNotes] = useState(false);
   const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(() =>
     mergePaymentSettings(initialPaymentDoc)
   );
@@ -350,6 +353,40 @@ export function CheckoutClient({
 
   // Active governorates list (live from Admin Shipping settings — disabled governorates excluded)
   const availableGovernorates = shippingConfig.activeGovernorates;
+
+  // Live 6-signal anti-abuse eligibility recheck whenever phone, WhatsApp, email, or delivery address changes!
+  useEffect(() => {
+    if (!isStandalone || !customer?.uid) return;
+    const cleanPhone = (phoneValue || '').replace(/\D/g, '');
+    const cleanWa = (whatsappNumberValue || '').replace(/\D/g, '');
+    if (cleanPhone.length < 10 && cleanWa.length < 10 && !streetValue && !emailValue) return;
+
+    const timer = setTimeout(() => {
+      recheckEligibility({
+        phone: phoneValue || '',
+        whatsapp: useSameWhatsApp ? phoneValue || '' : whatsappNumberValue || '',
+        email: emailValue || customer?.email || '',
+        governorateId: selectedGovId || '',
+        cityId: selectedCityId || '',
+        street: streetValue || '',
+        buildingNumber: buildingNumberValue || '',
+      });
+    }, 550);
+    return () => clearTimeout(timer);
+  }, [
+    isStandalone,
+    customer?.uid,
+    customer?.email,
+    phoneValue,
+    whatsappNumberValue,
+    useSameWhatsApp,
+    emailValue,
+    selectedGovId,
+    selectedCityId,
+    streetValue,
+    buildingNumberValue,
+    recheckEligibility,
+  ]);
 
   // Auto-switch governorate if admin disables the currently selected one
   useEffect(() => {
@@ -1060,6 +1097,7 @@ export function CheckoutClient({
         remainingAmountDue: currentRemainingDue,
         orderedFromApp: isStandalone,
         appFirstOrderFreeShippingApplied: isEligibleForAppFreeShipping,
+        deviceId: deviceId || '',
         paymentReceipt: receipt
           ? {
               url: receipt.url,
@@ -1081,6 +1119,27 @@ export function CheckoutClient({
 
       const resData = await res.json().catch(() => ({}));
       let num = resData?.orderNumber;
+
+      // STRICT ANTI-ABUSE REJECTION: If server detected repeat 1st-order free shipping attempt,
+      // DO NOT bypass via Firestore fallback — immediately refresh real shipping fee & notify customer!
+      if (res.status === 409 && resData?.code === 'APP_FREE_SHIPPING_ALREADY_USED') {
+        await recheckEligibility({
+          phone: data.phone,
+          whatsapp: useSameWhatsApp ? data.phone : (data.whatsappNumber || data.phone),
+          email: effectiveEmail,
+          governorateId: data.governorateId,
+          cityId: data.cityId,
+          street: data.street,
+          buildingNumber: data.buildingNumber,
+        });
+        alert(
+          resData?.error ||
+            (isAr
+              ? 'تم استخدام عرض الشحن المجاني لأول طلب من التطبيق مسبقاً لهذا الحساب أو رقم الموبايل أو العنوان — تم تحديث الطلب برسوم الشحن الطبيعية، اضغط تأكيد الطلب للمتابعة.'
+              : 'App first-order free shipping has already been claimed for this account, phone, or address. Standard shipping fee now applies.')
+        );
+        return;
+      }
 
       // Safety fallback: if /api/orders failed for any reason, write order directly to Firestore (orders allows guest create)
       if (!res.ok || !resData?.success) {
@@ -1190,6 +1249,9 @@ export function CheckoutClient({
         localStorage.setItem('givora_recent_order_codes', JSON.stringify(updatedCodes));
         if (customer?.uid) {
           localStorage.setItem(`givora_app_first_order_used_${customer.uid}`, '1');
+        }
+        if (isStandalone) {
+          localStorage.setItem('givora_app_first_order_used_device', '1');
         }
       } catch {}
       // Permanently mark 1st-order free shipping as consumed on customer profile so 2nd order charges normal shipping!
@@ -2282,61 +2344,114 @@ I would like to follow up on order status and delivery.`
               </div>
             )}
 
-            {/* STEP 1: DELIVERY & RECIPIENT INFORMATION */}
+            {/* STEP 1: DELIVERY & RECIPIENT INFORMATION — CLEAN, SPACIOUS, MULTI-CARD LUXURY LAYOUT */}
             {currentStep === 1 && (
-              <div className="bg-[var(--card-bg)] rounded-sm border border-[var(--border-color)] p-6 space-y-5 animate-in fade-in-50 duration-200">
-                <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]">
-                  <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-2">
-                    <MapPin className="h-4 w-4" />
-                    <span>{isAr ? 'الخطوة 1: بيانات المستلم وعنوان التوصيل' : 'Step 1: Recipient & Delivery Address'}</span>
-                  </h2>
-                  <span className="text-xs text-[var(--text-secondary)]">
-                    {isAr ? 'جميع محافظات ومراكز مصر مدعومة' : 'All 27 Governorates Supported'}
-                  </span>
-                </div>
+              <div className="space-y-6 animate-in fade-in-50 duration-200">
+                {/* Anti-abuse polite notice if customer already used 1st-order free shipping */}
+                {isStandalone && customer && appFirstOrderPromoEnabled && !isEligibleForAppFreeShipping && eligibilityDenialReason && (
+                  <div className="p-4 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 flex items-start gap-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+                    <AlertCircle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-extrabold">{isAr ? 'ملاحظة بخصوص الشحن المجاني للتطبيق' : 'App Free Shipping Notice'}</p>
+                      <p className="mt-0.5 font-medium opacity-90">{eligibilityDenialReason}</p>
+                    </div>
+                  </div>
+                )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Input
-                    label={isAr ? 'اسمك بالكامل' : 'Full Name'}
-                    {...register('fullName')}
-                    error={errors.fullName?.message}
-                    placeholder={isAr ? 'مثال: أحمد محمد علي' : 'Full Name'}
-                    required
-                  />
+                {/* CARD 1: CONTACT DETAILS */}
+                <div className="bg-[var(--card-bg)] rounded-xl border border-[var(--border-color)] p-5 sm:p-7 space-y-6 shadow-xs">
+                  <div className="flex items-center gap-3 pb-4 border-b border-[var(--border-color)]">
+                    <div className="w-8 h-8 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 flex items-center justify-center text-xs font-black shrink-0">
+                      1
+                    </div>
+                    <div>
+                      <h2 className="text-sm sm:text-base font-extrabold text-[var(--text-main)]">
+                        {isAr ? 'بيانات التواصل' : 'Contact Information'}
+                      </h2>
+                      <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                        {isAr ? 'عشان مندوب الشحن يتواصل معاك قبل التسليم مباشرة' : 'So our courier can reach you right before delivery'}
+                      </p>
+                    </div>
+                  </div>
 
-                  <Input
-                    label={isAr ? 'رقم الموبايل المصري للتواصل' : 'Egyptian Mobile Number'}
-                    type="tel"
-                    placeholder="010XXXXXXXX"
-                    {...register('phone')}
-                    error={errors.phone?.message}
-                    required
-                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    <Input
+                      label={isAr ? 'الاسم بالكامل' : 'Full Name'}
+                      {...register('fullName')}
+                      error={errors.fullName?.message}
+                      placeholder={isAr ? 'مثال: أحمد محمد علي' : 'Full Name'}
+                      required
+                    />
 
-                  {/* WhatsApp Checkbox & Alternate */}
-                  <div className="sm:col-span-2 border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3 rounded-sm space-y-3">
-                    <label className="flex items-center gap-2.5 text-xs text-[var(--text-main)] cursor-pointer select-none">
+                    <Input
+                      label={isAr ? 'رقم الموبايل المصري' : 'Egyptian Mobile Number'}
+                      type="tel"
+                      placeholder="010XXXXXXXX"
+                      dir="ltr"
+                      {...register('phone')}
+                      error={errors.phone?.message}
+                      required
+                    />
+                  </div>
+
+                  {/* Spacious WhatsApp Toggle Box */}
+                  <div className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)]/70 p-4 space-y-4">
+                    <label className="flex items-center gap-3 text-xs sm:text-sm font-medium text-[var(--text-main)] cursor-pointer select-none leading-relaxed">
                       <input
                         type="checkbox"
                         {...register('useSameWhatsApp')}
-                        className="accent-[var(--text-main)] rounded"
+                        className="accent-[var(--text-main)] h-4 w-4 rounded shrink-0"
                       />
-                      <span>{isAr ? 'رقم الواتساب هو نفس رقم الموبايل للتواصل ومتابعة الشحنة' : 'WhatsApp number is the same as mobile for tracking and updates'}</span>
+                      <span>
+                        {isAr
+                          ? 'رقم الواتساب هو نفس رقم الموبايل لمتابعة حالة الطلب'
+                          : 'WhatsApp number is the same as mobile for order updates'}
+                      </span>
                     </label>
 
                     {!useSameWhatsApp && (
-                      <Input
-                        label={isAr ? 'رقم الواتساب البديل' : 'Alternative WhatsApp Number'}
-                        type="tel"
-                        placeholder="01XXXXXXXXX"
-                        {...register('whatsappNumber')}
-                        error={errors.whatsappNumber?.message}
-                      />
+                      <div className="pt-1">
+                        <Input
+                          label={isAr ? 'رقم الواتساب البديل' : 'Alternative WhatsApp Number'}
+                          type="tel"
+                          placeholder="01XXXXXXXXX"
+                          dir="ltr"
+                          {...register('whatsappNumber')}
+                          error={errors.whatsappNumber?.message}
+                        />
+                      </div>
                     )}
                   </div>
+                </div>
 
-                  {/* Governorate Selection (live fees & active status from Admin Shipping) */}
-                  <div className="sm:col-span-1 space-y-1">
+                {/* CARD 2: DELIVERY ADDRESS */}
+                <div className="bg-[var(--card-bg)] rounded-xl border border-[var(--border-color)] p-5 sm:p-7 space-y-6 shadow-xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[var(--border-color)]">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 flex items-center justify-center text-xs font-black shrink-0">
+                        2
+                      </div>
+                      <div>
+                        <h2 className="text-sm sm:text-base font-extrabold text-[var(--text-main)]">
+                          {isAr ? 'عنوان التوصيل بالتفصيل' : 'Delivery Address'}
+                        </h2>
+                        <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                          {isAr ? 'توصيل سريع وآمن لجميع محافظات ومراكز مصر' : 'Fast delivery across all Egyptian governorates'}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 self-start sm:self-auto px-3 py-1 rounded-full bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
+                      <Clock className="h-3.5 w-3.5" />
+                      <span>
+                        {isAr
+                          ? `${activeGovernorate.deliveryEstimateDays.min} - ${activeGovernorate.deliveryEstimateDays.max} أيام عمل`
+                          : `${activeGovernorate.deliveryEstimateDays.min} - ${activeGovernorate.deliveryEstimateDays.max} business days`}
+                      </span>
+                    </span>
+                  </div>
+
+                  {/* Row 1: Governorate & City */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 items-start">
                     <Select
                       label={isAr ? 'المحافظة' : 'Governorate'}
                       {...register('governorateId')}
@@ -2346,149 +2461,171 @@ I would like to follow up on order status and delivery.`
                         return {
                           value: g.id,
                           label: isAr
-                            ? `${g.name.ar} (${freeForGov ? 'شحن مجاني' : `${g.shippingFee} ج.م`} - ${g.cities.length} مركز/مدينة)`
-                            : `${g.name.en} (${freeForGov ? 'Free Shipping' : `${g.shippingFee} EGP`} - ${g.cities.length} cities)`,
+                            ? `${g.name.ar} — ${freeForGov ? 'شحن مجاني' : `${g.shippingFee} ج.م`}`
+                            : `${g.name.en} — ${freeForGov ? 'Free Shipping' : `${g.shippingFee} EGP`}`,
                         };
                       })}
                       required
                     />
-                    <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] pt-0.5">
-                      <Clock className="h-3 w-3" />
-                      <span>
-                        {isAr
-                          ? `مدة التوصيل: ${activeGovernorate.deliveryEstimateDays.min} - ${activeGovernorate.deliveryEstimateDays.max} أيام عمل`
-                          : `Delivery in ${activeGovernorate.deliveryEstimateDays.min} - ${activeGovernorate.deliveryEstimateDays.max} business days`}
-                      </span>
+
+                    <div className="space-y-2.5">
+                      <Select
+                        label={isAr ? 'المدينة / المركز' : 'City / Center'}
+                        {...register('cityId')}
+                        error={errors.cityId?.message}
+                        options={filteredCities.map((c) => ({
+                          value: c.id,
+                          label: isAr ? c.name.ar : c.name.en,
+                        }))}
+                        placeholder={isAr ? 'اختر المركز أو المدينة' : 'Select City/Center'}
+                        required
+                      />
+
+                      {cities.length > 10 && (
+                        <div className="relative">
+                          <input
+                            type="text"
+                            placeholder={isAr ? 'ابحث بسرعة عن اسم المركز أو المدينة...' : 'Quick filter cities...'}
+                            value={citySearchQuery}
+                            onChange={(e) => setCitySearchQuery(e.target.value)}
+                            className="w-full h-9 text-xs px-3 ps-8 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-main)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--text-main)]"
+                          />
+                          <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  {/* City / Center Selection */}
-                  <div className="sm:col-span-1 space-y-1">
-                    <div className="flex items-center justify-between">
-                      <label className="text-sm font-medium text-[var(--text-main)]">
-                        {isAr ? 'المدينة / المركز الإداري' : 'City / Center'}
-                        <span className="text-red-500 ms-1">*</span>
-                      </label>
-                      <span className="text-[11px] text-[var(--text-secondary)] font-mono">
-                        {cities.length} {isAr ? 'مركز/مدينة' : 'areas'}
-                      </span>
-                    </div>
-
-                    <Select
-                      {...register('cityId')}
-                      error={errors.cityId?.message}
-                      options={filteredCities.map((c) => ({
-                        value: c.id,
-                        label: isAr ? c.name.ar : c.name.en,
-                      }))}
-                      placeholder={isAr ? 'اختر المركز أو المدينة' : 'Select City/Center'}
-                      required
-                    />
-
-                    {/* Quick filter input for governorates with many centers (e.g. Beheira, Cairo, Alex) */}
-                    {cities.length > 10 && (
-                      <div className="relative pt-1">
-                        <input
-                          type="text"
-                          placeholder={isAr ? 'ابحث عن اسم المركز أو المدينة (مثال: دمنهور، إيتاي البارود، التجمع)...' : 'Filter cities...'}
-                          value={citySearchQuery}
-                          onChange={(e) => setCitySearchQuery(e.target.value)}
-                          className="w-full text-[11px] py-1 px-2.5 ps-7 rounded-xs border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-main)] placeholder:text-[var(--text-secondary)] focus:outline-none"
-                        />
-                        <Search className="absolute start-2 top-2.5 h-3 w-3 text-[var(--text-secondary)]" />
-                      </div>
-                    )}
-                  </div>
-
+                  {/* Row 2: District (when applicable) */}
                   {districts.length > 0 && (
-                    <Select
-                      label={isAr ? 'الحي / المنطقة الداخلية' : 'District'}
-                      {...register('districtId')}
-                      error={errors.districtId?.message}
-                      options={districts.map((d) => ({
-                        value: d.id,
-                        label: isAr ? d.name.ar : d.name.en,
-                      }))}
-                      placeholder={isAr ? 'اختر الحي' : 'Select District'}
-                      className="sm:col-span-2"
-                    />
+                    <div>
+                      <Select
+                        label={isAr ? 'الحي / المنطقة الداخلية' : 'District'}
+                        {...register('districtId')}
+                        error={errors.districtId?.message}
+                        options={districts.map((d) => ({
+                          value: d.id,
+                          label: isAr ? d.name.ar : d.name.en,
+                        }))}
+                        placeholder={isAr ? 'اختر الحي أو المنطقة' : 'Select District'}
+                      />
+                    </div>
                   )}
 
-                  <Input
-                    label={isAr ? 'اسم الشارع بالتفصيل' : 'Street Name'}
-                    {...register('street')}
-                    error={errors.street?.message}
-                    placeholder={isAr ? 'مثال: شارع الجمهورية الرئيسي، متفرع من...' : 'Street name...'}
-                    className="sm:col-span-2"
-                    required
-                  />
-
-                  <Input
-                    label={isAr ? 'رقم العمارة / المبنى' : 'Building Number'}
-                    {...register('buildingNumber')}
-                    error={errors.buildingNumber?.message}
-                    placeholder={isAr ? 'عمارة 14' : 'Building 14'}
-                    required
-                  />
-
-                  <div className="grid grid-cols-2 gap-2">
+                  {/* Row 3: Street Name (true full-width!) */}
+                  <div>
                     <Input
-                      label={isAr ? 'الدور' : 'Floor'}
+                      label={isAr ? 'اسم الشارع بالتفصيل' : 'Street Name'}
+                      {...register('street')}
+                      error={errors.street?.message}
+                      placeholder={isAr ? 'مثال: شارع الجمهورية الرئيسي، متفرع من...' : 'Street name...'}
+                      required
+                    />
+                  </div>
+
+                  {/* Row 4: Building, Floor, Apartment in clean 3-column row */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
+                    <Input
+                      label={isAr ? 'رقم العمارة / المبنى' : 'Building No.'}
+                      {...register('buildingNumber')}
+                      error={errors.buildingNumber?.message}
+                      placeholder={isAr ? 'مثال: عمارة 14' : 'Bldg 14'}
+                      required
+                    />
+                    <Input
+                      label={isAr ? 'الدور (اختياري)' : 'Floor (Optional)'}
                       {...register('floor')}
-                      placeholder={isAr ? 'الدور 3' : 'Floor 3'}
+                      placeholder={isAr ? 'مثال: الدور 3' : 'Floor 3'}
                     />
                     <Input
-                      label={isAr ? 'رقم الشقة' : 'Apt Number'}
+                      label={isAr ? 'رقم الشقة (اختياري)' : 'Apt (Optional)'}
                       {...register('apartmentNumber')}
-                      placeholder={isAr ? 'شقة 6' : 'Apt 6'}
+                      placeholder={isAr ? 'مثال: شقة 6' : 'Apt 6'}
                     />
                   </div>
 
-                  <Input
-                    label={isAr ? 'علامة مميزة (أقرب مسجد، صيدلية، مدرسة)' : 'Nearest Landmark'}
-                    {...register('landmark')}
-                    placeholder={isAr ? 'بجوار صيدلية أو محطة...' : 'Near landmark...'}
-                    className="sm:col-span-2"
-                  />
-
-                  <div className="sm:col-span-2 pt-2 border-t border-[var(--border-color)]">
+                  {/* Row 5: Nearest Landmark (true full-width!) */}
+                  <div>
                     <Input
-                      label={isAr ? 'اسم مستلم الهدية (لو رايحة لشخص تاني كـ مفاجأة)' : 'Recipient Name (If surprise)'}
-                      {...register('recipientName')}
-                      placeholder={isAr ? 'سيبها فاضية لو هتستلم الهدية بنفسك' : 'Leave blank if receiving yourself'}
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <Textarea
-                      label={isAr ? 'رسالة الإهداء (هنطبعها على كارت شيك ومرفق مع البوكس مجاناً)' : 'Gift Card Message'}
-                      {...register('giftMessage')}
-                      placeholder={isAr ? 'اكتب رسالتك الدافئة هنا وهنطبعها لك مجاناً على كارت جيفورا الملكي...' : 'Write your gift message...'}
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <Textarea
-                      label={isAr ? 'ملاحظات خاصة بمندوب الشحن' : 'Delivery Notes'}
-                      {...register('orderNotes')}
-                      placeholder={isAr ? 'مواعيد الاتصال المفضلة أو أي تعليمات خاصة بالتسليم' : 'Special delivery instructions'}
+                      label={isAr ? 'علامة مميزة قريبة منك (اختياري)' : 'Nearest Landmark (Optional)'}
+                      {...register('landmark')}
+                      placeholder={isAr ? 'مثال: بجوار صيدلية العزبي أو مسجد...' : 'Near landmark...'}
                     />
                   </div>
                 </div>
 
+                {/* CARD 3: OPTIONAL GIFT CARD & DELIVERY NOTES (COLLAPSIBLE SO FORM STAYS AIRY & UNCLUTTERED!) */}
+                <div className="bg-[var(--card-bg)] rounded-xl border border-[var(--border-color)] overflow-hidden shadow-xs">
+                  <button
+                    type="button"
+                    onClick={() => setShowOptionalGiftNotes((prev) => !prev)}
+                    className="w-full p-5 sm:px-7 flex items-center justify-between gap-3 text-start hover:bg-[var(--bg-secondary)]/50 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-full bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-main)] flex items-center justify-center shrink-0">
+                        <Gift className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-extrabold text-[var(--text-main)] flex items-center gap-2 flex-wrap">
+                          <span>{isAr ? 'رسالة إهداء أو ملاحظات لمندوب الشحن' : 'Gift Message & Delivery Notes'}</span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-color)]">
+                            {isAr ? 'اختياري' : 'Optional'}
+                          </span>
+                        </p>
+                        <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                          {isAr
+                            ? 'اضغط هنا لو الطلب هدية لشخص تاني أو عندك ملاحظة خاصة للمندوب'
+                            : 'Tap to add a free printed gift card, recipient name, or courier notes'}
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronRight
+                      className={`h-4 w-4 text-[var(--text-secondary)] transition-transform duration-200 shrink-0 ${
+                        showOptionalGiftNotes ? 'rotate-90' : 'rtl:rotate-180'
+                      }`}
+                    />
+                  </button>
+
+                  {showOptionalGiftNotes && (
+                    <div className="px-5 pb-6 sm:px-7 pt-2 border-t border-[var(--border-color)] space-y-5 animate-in fade-in duration-150">
+                      <Input
+                        label={isAr ? 'اسم مستلم الهدية (لو رايحة لشخص تاني كمفاجأة)' : 'Gift Recipient Name'}
+                        {...register('recipientName')}
+                        placeholder={isAr ? 'سيبها فاضية لو هتستلم الطلب بنفسك' : 'Leave blank if receiving yourself'}
+                      />
+
+                      <Textarea
+                        label={isAr ? 'رسالة الإهداء (تُطبع مجاناً على كارت جيفورا الفاخر)' : 'Free Gift Card Message'}
+                        {...register('giftMessage')}
+                        placeholder={isAr ? 'اكتب رسالتك هنا وهنطبعها على كارت شيك مع الطلب مجاناً...' : 'Write your gift message...'}
+                        rows={3}
+                      />
+
+                      <Textarea
+                        label={isAr ? 'ملاحظات خاصة بمندوب الشحن' : 'Delivery Instructions'}
+                        {...register('orderNotes')}
+                        placeholder={isAr ? 'مواعيد الاتصال المفضلة أو أي تعليمات خاصة بالتسليم' : 'Preferred call times or courier notes'}
+                        rows={2}
+                      />
+                    </div>
+                  )}
+                </div>
+
                 {/* DEDICATED CUSTOMIZATION BLOCK FOR PRINTABLE / ENGRAVABLE PRODUCTS */}
                 {customizableItems.length > 0 && (
-                  <div className="pt-4 border-t border-[var(--border-color)] space-y-4">
-                    <div className="flex items-center gap-2 pb-2 border-b border-[var(--border-color)]">
-                      <SlidersHorizontal className="h-4 w-4 text-[var(--text-main)]" />
+                  <div className="bg-[var(--card-bg)] rounded-xl border border-[var(--border-color)] p-5 sm:p-7 space-y-5 shadow-xs">
+                    <div className="flex items-center gap-3 pb-4 border-b border-[var(--border-color)]">
+                      <div className="w-8 h-8 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 flex items-center justify-center shrink-0">
+                        <SlidersHorizontal className="h-4 w-4" />
+                      </div>
                       <div>
-                        <h3 className="text-sm font-bold text-[var(--text-main)]">
+                        <h3 className="text-sm sm:text-base font-extrabold text-[var(--text-main)]">
                           {isAr ? 'تخصيص المنتجات في طلبك (الصور ونصوص الحفر)' : 'Customization Details (Photos & Engravings)'}
                         </h3>
-                        <p className="text-xs text-[var(--text-secondary)]">
+                        <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                           {isAr
-                            ? 'يرجى إرفاق صور الطباعة وكتابة نصوص الحفر للمنتجات المخصصة في سلتك قبل المتابعة:'
-                            : 'Please upload the photos and write the engraving texts for the customized items in your cart:'}
+                            ? 'أرفق صور الطباعة واكتب نصوص الحفر للمنتجات المخصصة قبل المتابعة'
+                            : 'Upload photos and write engraving texts for customized items'}
                         </p>
                       </div>
                     </div>
@@ -2502,25 +2639,25 @@ I would like to follow up on order status and delivery.`
                         const isUploadingThis = !!uploadingItemIds[item.id];
 
                         return (
-                          <div key={item.id} className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] space-y-4">
+                          <div key={item.id} className="p-4 sm:p-5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)]/70 space-y-4">
                             <div className="flex items-center gap-3">
                               {item.productImage && (
-                                <div className="relative w-12 h-12 rounded-xs overflow-hidden flex-shrink-0 border border-[var(--border-color)]">
+                                <div className="relative w-12 h-12 rounded-md overflow-hidden flex-shrink-0 border border-[var(--border-color)]">
                                   <Image src={item.productImage} alt="" fill className="object-cover" />
                                 </div>
                               )}
                               <div>
-                                <p className="text-xs font-bold text-[var(--text-main)]">
+                                <p className="text-xs sm:text-sm font-bold text-[var(--text-main)]">
                                   {typeof item.productName === 'object' ? item.productName[locale] || item.productName.ar : item.productName}
                                 </p>
-                                <div className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)] mt-0.5">
+                                <div className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)] mt-1">
                                   {isItemPrintable && (
-                                    <span className="bg-neutral-200 dark:bg-neutral-800 px-1.5 py-0.5 rounded-xs font-medium">
+                                    <span className="bg-neutral-200 dark:bg-neutral-800 px-2 py-0.5 rounded-sm font-medium">
                                       {isAr ? `متاح طباعة ${maxAllowed} صور` : `Up to ${maxAllowed} photos`}
                                     </span>
                                   )}
                                   {isItemEngravable && (
-                                    <span className="bg-neutral-200 dark:bg-neutral-800 px-1.5 py-0.5 rounded-xs font-medium">
+                                    <span className="bg-neutral-200 dark:bg-neutral-800 px-2 py-0.5 rounded-sm font-medium">
                                       {isAr ? 'حفر بالليزر' : 'Laser Engraving'}
                                     </span>
                                   )}
@@ -2528,13 +2665,12 @@ I would like to follow up on order status and delivery.`
                               </div>
                             </div>
 
-                            {/* Printable Images Dropzone */}
                             {isItemPrintable && (
-                              <div className="space-y-2 pt-2 border-t border-[var(--border-color)]">
+                              <div className="space-y-2.5 pt-3 border-t border-[var(--border-color)]">
                                 <div className="flex items-center justify-between">
                                   <label className="text-xs font-bold text-[var(--text-main)] flex items-center gap-1.5">
                                     <Printer className="h-3.5 w-3.5" />
-                                    <span>{isAr ? `صور الطباعة المطلوبة (مسموح حتى ${maxAllowed} صور):` : `Print Photos (up to ${maxAllowed}):`}</span>
+                                    <span>{isAr ? `صور الطباعة المطلوبة (حتى ${maxAllowed} صور):` : `Print Photos (up to ${maxAllowed}):`}</span>
                                   </label>
                                   <span className="text-[11px] font-mono font-bold text-[var(--text-secondary)]">
                                     {currentCust.uploadedImages.length} / {maxAllowed}
@@ -2542,7 +2678,7 @@ I would like to follow up on order status and delivery.`
                                 </div>
 
                                 {currentCust.uploadedImages.length < maxAllowed && (
-                                  <div className="border border-dashed border-[var(--border-color)] rounded-xs p-3 text-center bg-[var(--card-bg)]">
+                                  <div className="border border-dashed border-[var(--border-color)] rounded-md p-4 text-center bg-[var(--card-bg)]">
                                     <input
                                       type="file"
                                       id={`file-upload-${item.id}`}
@@ -2553,7 +2689,7 @@ I would like to follow up on order status and delivery.`
                                     />
                                     <label
                                       htmlFor={`file-upload-${item.id}`}
-                                      className="cursor-pointer flex flex-col items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-main)]"
+                                      className="cursor-pointer flex flex-col items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-main)]"
                                     >
                                       <Upload className="h-4 w-4" />
                                       <span>{isUploadingThis ? (isAr ? 'جاري رفع الصورة...' : 'Uploading...') : (isAr ? 'اضغط لاختيار صورة من جهازك' : 'Select Photo')}</span>
@@ -2562,9 +2698,9 @@ I would like to follow up on order status and delivery.`
                                 )}
 
                                 {currentCust.uploadedImages.length > 0 && (
-                                  <div className="flex flex-wrap gap-2 pt-1">
+                                  <div className="flex flex-wrap gap-2.5 pt-1">
                                     {currentCust.uploadedImages.map((img, imgIdx) => (
-                                      <div key={imgIdx} className="relative w-16 h-16 rounded-xs overflow-hidden border border-[var(--border-color)] group">
+                                      <div key={imgIdx} className="relative w-16 h-16 rounded-md overflow-hidden border border-[var(--border-color)] group">
                                         <Image src={img.url} alt="" fill className="object-cover" />
                                         <button
                                           type="button"
@@ -2580,9 +2716,8 @@ I would like to follow up on order status and delivery.`
                               </div>
                             )}
 
-                            {/* Engraving Text Input */}
                             {isItemEngravable && (
-                              <div className="space-y-2 pt-2 border-t border-[var(--border-color)]">
+                              <div className="space-y-2.5 pt-3 border-t border-[var(--border-color)]">
                                 <label className="text-xs font-bold text-[var(--text-main)] flex items-center gap-1.5">
                                   <CheckCircle2 className="h-3.5 w-3.5" />
                                   <span>{isAr ? 'الاسم أو النص المطلوب حفره بالليزر:' : 'Name or Text to Engrave:'}</span>
@@ -2602,11 +2737,13 @@ I would like to follow up on order status and delivery.`
                   </div>
                 )}
 
-                <div className="pt-4 flex justify-end">
+                {/* Prominent Spacious Continue CTA */}
+                <div className="pt-2 flex justify-end">
                   <Button
                     type="button"
                     size="lg"
                     onClick={handleProceedToPayment}
+                    className="w-full sm:w-auto min-w-[240px] h-12 rounded-xl font-extrabold"
                     rightIcon={<ChevronRight className="h-4 w-4 rtl:rotate-180" />}
                   >
                     {isAr ? 'المتابعة إلى خطوة الدفع' : 'Continue to Payment'}

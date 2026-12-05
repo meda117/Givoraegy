@@ -520,6 +520,37 @@ service cloud.firestore {
         isValidOptionalBool(data, 'isActive');
     }
 
+    // ===============================================================
+    // Assumed Data Model: app_free_shipping_claims/{claimId}
+    // ===============================================================
+    // Privacy-preserving anti-abuse claim markers for App 1st-Order Free Shipping.
+    // Stores ZERO PII; keyed by server-computed HMAC-SHA256 document IDs
+    // (uid_..., email_..., phone_..., wa_..., addr_..., dev_...).
+    // Document ID: 32..96 chars matching ^[a-z]+_[a-f0-9]{32,64}$
+    // Required fields (strict schema, immutable for non-admins):
+    //   - claimType: string ('uid' | 'email' | 'phone' | 'whatsapp' | 'address' | 'device')
+    //   - orderNumber: string (4..64 chars)
+    //   - claimedAt: non-null timestamp or non-empty ISO date string (<= 64 chars)
+    // ===============================================================
+    function isValidFreeShippingClaimId(claimId) {
+      return claimId is string &&
+        claimId.size() >= 32 &&
+        claimId.size() <= 96 &&
+        claimId.matches("^[a-z]+_[a-f0-9]{32,64}$");
+    }
+
+    function isValidFreeShippingClaim(data) {
+      return data.keys().hasAll(['claimType', 'orderNumber', 'claimedAt']) &&
+        data.keys().hasOnly(['claimType', 'orderNumber', 'claimedAt']) &&
+        data.claimType in ['uid', 'email', 'phone', 'whatsapp', 'address', 'device'] &&
+        data.orderNumber is string &&
+        data.orderNumber.size() >= 4 &&
+        data.orderNumber.size() <= 64 &&
+        isValidOptionalDate(data, 'claimedAt') &&
+        data.claimedAt != null &&
+        (!(data.claimedAt is string) || data.claimedAt.size() > 0);
+    }
+
     // Public readable catalogs (Products, Categories, Homepage, Banners, Settings, Shipping)
     match /products/{productId} {
       allow read: if true;
@@ -749,6 +780,18 @@ service cloud.firestore {
         (areImmutableFieldsUnchanged(['totalSpent']) || (!('totalSpent' in resource.data) && request.resource.data.totalSpent == 0))
       );
 
+      allow delete: if isAdmin();
+    }
+
+    // App 1st-Order Free Shipping Claims: Strictly un-listable, HMAC-keyed immutable anti-abuse markers (ZERO PII)
+    match /app_free_shipping_claims/{claimId} {
+      allow list: if false;
+      allow get: if isAdmin() || isValidFreeShippingClaimId(claimId);
+      allow create: if isValidFreeShippingClaimId(claimId) &&
+        isValidFreeShippingClaim(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidFreeShippingClaimId(claimId) &&
+        isValidFreeShippingClaim(request.resource.data);
       allow delete: if isAdmin();
     }
 
