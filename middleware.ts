@@ -10,11 +10,15 @@ const intlMiddleware = createMiddleware({
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Skip middleware for API routes and static files
+  // Skip middleware for API routes, icons, manifest, and static files
   if (
     pathname.startsWith('/api/') ||
     pathname.startsWith('/_next/') ||
     pathname.startsWith('/favicon') ||
+    pathname.startsWith('/icon') ||
+    pathname.startsWith('/apple-icon') ||
+    pathname.startsWith('/apple-touch-icon') ||
+    pathname === '/manifest.webmanifest' ||
     pathname.includes('.')
   ) {
     return NextResponse.next();
@@ -39,7 +43,7 @@ export function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Match all pathnames except static files
-    '/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml).*)',
+    // Match all pathnames except static files and brand icon routes
+    '/((?!_next/static|_next/image|favicon\\.ico|icon\\.svg|icon-192\\.png|icon-512\\.png|apple-icon|apple-touch-icon\\.png|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml).*)',
   ],
 };

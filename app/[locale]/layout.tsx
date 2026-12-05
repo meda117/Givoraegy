@@ -30,7 +30,23 @@ export const metadata: Metadata = {
     'بوكسات هدايا',
     'عروض أونلاين مصر',
   ],
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'),
+  applicationName: 'GIVORA',
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://www.givoraegy.com'),
+  icons: {
+    icon: [
+      { url: '/icon.svg?v=3', type: 'image/svg+xml' },
+      { url: '/favicon.ico?v=3', sizes: 'any' },
+      { url: '/icon-192.png?v=3', sizes: '192x192', type: 'image/png' },
+      { url: '/icon-512.png?v=3', sizes: '512x512', type: 'image/png' },
+    ],
+    shortcut: [{ url: '/favicon.ico?v=3' }],
+    apple: [{ url: '/apple-touch-icon.png?v=3', sizes: '180x180', type: 'image/png' }],
+  },
+  appleWebApp: {
+    capable: true,
+    title: 'GIVORA',
+    statusBarStyle: 'black-translucent',
+  },
   openGraph: {
     title: 'Givora | جيفورا — متجر المنتجات التريندي المتنوعة وبوكسات الهدايا في مصر',
     description:
@@ -38,12 +54,21 @@ export const metadata: Metadata = {
     siteName: 'Givora | جيفورا',
     type: 'website',
     locale: 'ar_EG',
+    images: [
+      {
+        url: '/icon-512.png?v=3',
+        width: 512,
+        height: 512,
+        alt: 'GIVORA',
+      },
+    ],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Givora | جيفورا — متجر المنتجات التريندي المتنوعة',
     description:
       'تشكيلة واسعة من أجدد المنتجات التريندي وبوكسات الهدايا — توصيل سريع لكل مصر.',
+    images: ['/icon-512.png?v=3'],
   },
   robots: {
     index: true,
