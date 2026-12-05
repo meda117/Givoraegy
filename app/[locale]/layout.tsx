@@ -32,6 +32,9 @@ export const metadata: Metadata = {
   ],
   applicationName: 'GIVORA',
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://www.givoraegy.com'),
+  verification: {
+    google: 'RqKokfAunkfPgqueHwpTb1mjXLm3oM2Jv_9EOkk5OCA',
+  },
   icons: {
     icon: [
       { url: '/icon.svg?v=3', type: 'image/svg+xml' },
