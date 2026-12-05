@@ -2,6 +2,8 @@ import { StoreHeader } from '@/components/store/layout/header';
 import { StoreFooter } from '@/components/store/layout/footer';
 import { AnnouncementBar, type AnnouncementBarConfig } from '@/components/store/layout/announcement-bar';
 import { FloatingConcierge } from '@/components/store/layout/floating-concierge';
+import { AppSplashScreen } from '@/components/store/pwa/app-splash-screen';
+import { MobileBottomNav } from '@/components/store/pwa/mobile-bottom-nav';
 import { getWebsiteSettingRest } from '@/lib/firebase/rest';
 
 export const dynamic = 'force-dynamic';
@@ -51,6 +53,7 @@ export default async function StoreLayout({ children }: { children: React.ReactN
 
   return (
     <>
+      <AppSplashScreen />
       <AnnouncementBar initialConfig={initialAnnouncement} />
       <StoreHeader />
       <main className="min-h-screen">
@@ -58,6 +61,7 @@ export default async function StoreLayout({ children }: { children: React.ReactN
       </main>
       <StoreFooter initialGlobal={initialGlobal} />
       <FloatingConcierge initialGlobal={initialGlobal} />
+      <MobileBottomNav />
     </>
   );
 }

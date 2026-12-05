@@ -25,6 +25,9 @@ import {
   Eye,
   AlertCircle,
   Lock,
+  Download,
+  Smartphone,
+  Truck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,6 +39,7 @@ import { collection, getDocs, query, where, orderBy, limit, doc, getDoc } from '
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { useCustomerAuth, type CustomerAddress } from '@/lib/store/customer-auth-context';
+import { usePwa } from '@/lib/store/pwa-context';
 import { useWishlistStore } from '@/lib/store/wishlist';
 import { useCartStore } from '@/lib/store/cart';
 import { EGYPTIAN_GOVERNORATES } from '@/lib/data/egyptian-locations';
@@ -57,6 +61,14 @@ export default function AccountPage() {
     deleteAddress,
     setDefaultAddress,
   } = useCustomerAuth();
+
+  const {
+    isStandalone,
+    isAppInstalled,
+    appFirstOrderPromoEnabled,
+    isEligibleForAppFreeShipping,
+    triggerInstall,
+  } = usePwa();
 
   const [activeTab, setActiveTab] = useState<'profile' | 'orders' | 'addresses' | 'wishlist'>('profile');
 
@@ -443,6 +455,39 @@ export default function AccountPage() {
             <ShieldCheck className="h-3.5 w-3.5" />
             <span>{isAr ? 'تسجيل دخول آمن ومباشر بنظام Google الرسمي 100%' : '100% Secure Sign-In powered by Google'}</span>
           </div>
+
+          {/* GIVORA App Download Card */}
+          {!isStandalone && !isAppInstalled && (
+            <div className="mt-6 p-4 rounded-lg bg-[#09090B] text-white border border-neutral-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg overflow-hidden border border-white/15 shrink-0">
+                  <Image src="/icon-192.png" alt="GIVORA" width={40} height={40} className="object-cover" />
+                </div>
+                <div className="text-start">
+                  <p className="text-xs font-extrabold text-white">
+                    {isAr ? 'حمّل تطبيق GIVORA على موبايلك' : 'Install GIVORA App'}
+                  </p>
+                  <p className="text-[11px] text-neutral-400 mt-0.5">
+                    {appFirstOrderPromoEnabled
+                      ? isAr
+                        ? 'ثبّت التطبيق وسجّل دخولك واحصل على شحن مجاني لأول أوردر!'
+                        : 'Install & sign in for Free Shipping on your 1st order!'
+                      : isAr
+                      ? 'تسوق أسرع وتابع طلباتك لحظة بلحظة.'
+                      : 'Faster shopping & real-time order tracking.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => triggerInstall('store')}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-white text-neutral-950 text-xs font-extrabold hover:bg-neutral-100 transition-colors shrink-0 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>{isAr ? 'تحميل التطبيق' : 'Install App'}</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -451,6 +496,50 @@ export default function AccountPage() {
   // LOGGED IN VIEW: Full Dedicated Customer Profile Dashboard
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 md:py-14">
+      {/* App Status / Install Banner */}
+      {appFirstOrderPromoEnabled && isEligibleForAppFreeShipping && (
+        <div className="mb-6 p-4 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 flex items-center gap-3 text-xs font-bold text-emerald-900 dark:text-emerald-200">
+          <Truck className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <span>
+            {isAr
+              ? 'مكافأة تطبيق GIVORA مفعّلة في حسابك — أول أوردر ليك هيتحسب بشحن مجاني 0 ج.م تلقائياً!'
+              : 'Your GIVORA App Reward is active — Free shipping applies automatically to your 1st order!'}
+          </span>
+        </div>
+      )}
+      {!isStandalone && !isAppInstalled && (
+        <div className="mb-6 p-4 rounded-lg bg-[#09090B] text-white border border-neutral-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg overflow-hidden border border-white/15 shrink-0">
+              <Image src="/icon-192.png" alt="GIVORA" width={40} height={40} className="object-cover" />
+            </div>
+            <div>
+              <p className="text-xs sm:text-sm font-extrabold flex items-center gap-2 flex-wrap">
+                <span>{isAr ? 'حمّل تطبيق GIVORA الرسمي' : 'Install the Official GIVORA App'}</span>
+                {appFirstOrderPromoEnabled && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#D4AF37]/20 text-[#E8C868] border border-[#D4AF37]/30">
+                    {isAr ? 'شحن مجاني لأول أوردر' : 'Free 1st Shipping'}
+                  </span>
+                )}
+              </p>
+              <p className="text-[11px] text-neutral-400 mt-0.5">
+                {isAr
+                  ? 'افتح التطبيق من شاشتك الرئيسية لتجربة أسرع وتفعيل مكافأة الشحن المجاني.'
+                  : 'Launch directly from your home screen for faster checkout & app perks.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => triggerInstall('store')}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-white text-neutral-950 text-xs font-extrabold hover:bg-neutral-100 transition-colors shrink-0 cursor-pointer"
+          >
+            <Smartphone className="h-3.5 w-3.5" />
+            <span>{isAr ? 'تحميل التطبيق الآن' : 'Install App'}</span>
+          </button>
+        </div>
+      )}
+
       {/* Profile Header Bar */}
       <div className="bg-white dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800 rounded-sm p-6 sm:p-8 mb-8 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">

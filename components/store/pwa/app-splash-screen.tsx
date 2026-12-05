@@ -1,0 +1,48 @@
+'use client';
+import { useState, useEffect } from 'react';
+import Image from 'next/image';
+import { usePwa } from '@/lib/store/pwa-context';
+
+export function AppSplashScreen() {
+  const { isStandalone } = usePwa();
+  const [visible, setVisible] = useState(false);
+  const [fading, setFading] = useState(false);
+
+  useEffect(() => {
+    if (!isStandalone) return;
+    try {
+      if (sessionStorage.getItem('givora_app_splash_shown') === '1') return;
+      sessionStorage.setItem('givora_app_splash_shown', '1');
+    } catch {}
+
+    setVisible(true);
+    const fadeTimer = setTimeout(() => setFading(true), 680);
+    const hideTimer = setTimeout(() => setVisible(false), 1050);
+
+    return () => {
+      clearTimeout(fadeTimer);
+      clearTimeout(hideTimer);
+    };
+  }, [isStandalone]);
+
+  if (!visible) return null;
+
+  return (
+    <div
+      aria-hidden="true"
+      className={`fixed inset-0 z-[100] bg-[#09090B] flex flex-col items-center justify-center transition-opacity duration-350 ${
+        fading ? 'opacity-0 pointer-events-none' : 'opacity-100'
+      }`}
+    >
+      <div className="flex flex-col items-center gap-4 animate-in fade-in zoom-in-95 duration-300">
+        <div className="relative w-20 h-20 rounded-2xl overflow-hidden shadow-[0_0_50px_rgba(212,175,55,0.2)] border border-white/10">
+          <Image src="/icon-192.png" alt="GIVORA" fill className="object-cover" priority />
+        </div>
+        <div className="text-center space-y-2">
+          <p className="text-xl font-black tracking-[0.32em] text-white uppercase">GIVORA</p>
+          <div className="w-10 h-0.5 bg-[#D4AF37] mx-auto rounded-full" />
+        </div>
+      </div>
+    </div>
+  );
+}

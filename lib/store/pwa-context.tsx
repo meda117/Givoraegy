@@ -1,0 +1,229 @@
+'use client';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '@/lib/firebase/client';
+import { COLLECTIONS } from '@/lib/firebase/collections';
+import { useCustomerAuth } from './customer-auth-context';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+interface PwaContextValue {
+  /** True when opened from the installed Home Screen app (standalone mode) */
+  isStandalone: boolean;
+  /** True on iPhone / iPad Safari */
+  isIOS: boolean;
+  /** True when native 1-click browser install prompt is ready */
+  canNativeInstall: boolean;
+  /** True once the user accepted installation during this session or is already in standalone */
+  isAppInstalled: boolean;
+  /** Whether Admin enabled the App First-Order Free Shipping offer */
+  appFirstOrderPromoEnabled: boolean;
+  /** True when customer is in standalone app + signed in + has 0 prior orders + promo enabled */
+  isEligibleForAppFreeShipping: boolean;
+  /** True while checking customer's first-order eligibility */
+  checkingEligibility: boolean;
+  /** True if customer has 0 previous orders (even before checking standalone) */
+  hasZeroPriorOrders: boolean;
+  /** Re-check eligibility (e.g. when customer enters phone in checkout) */
+  recheckEligibility: (extraPhone?: string) => Promise<void>;
+  /** Triggers native install prompt on Android/Desktop, or opens iOS/manual guide modal */
+  triggerInstall: (mode?: 'store' | 'admin') => Promise<'accepted' | 'dismissed' | 'guide'>;
+  /** Install Guide Modal state */
+  installGuideMode: 'store' | 'admin' | null;
+  openInstallGuide: (mode?: 'store' | 'admin') => void;
+  closeInstallGuide: () => void;
+}
+
+const PwaContext = createContext<PwaContextValue>({
+  isStandalone: false,
+  isIOS: false,
+  canNativeInstall: false,
+  isAppInstalled: false,
+  appFirstOrderPromoEnabled: true,
+  isEligibleForAppFreeShipping: false,
+  checkingEligibility: false,
+  hasZeroPriorOrders: false,
+  recheckEligibility: async () => {},
+  triggerInstall: async () => 'guide',
+  installGuideMode: null,
+  openInstallGuide: () => {},
+  closeInstallGuide: () => {},
+});
+
+export function PwaProvider({ children }: { children: React.ReactNode }) {
+  const { customer } = useCustomerAuth();
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalone, setIsStandalone] = useState(false);
+  const [isIOS, setIsIOS] = useState(false);
+  const [isAppInstalled, setIsAppInstalled] = useState(false);
+  const [appFirstOrderPromoEnabled, setAppFirstOrderPromoEnabled] = useState(true);
+  const [hasZeroPriorOrders, setHasZeroPriorOrders] = useState(false);
+  const [checkingEligibility, setCheckingEligibility] = useState(false);
+  const [installGuideMode, setInstallGuideMode] = useState<'store' | 'admin' | null>(null);
+
+  // 1. Register Service Worker + detect standalone / iOS + capture beforeinstallprompt
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    // Register lightweight pass-through SW for PWA installability
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((err) => {
+        console.warn('SW registration skipped:', err);
+      });
+    }
+
+    // Detect standalone app mode (Android, iOS, Desktop installed PWA)
+    const checkStandalone = () => {
+      const mql = window.matchMedia?.('(display-mode: standalone)');
+      const standalone = Boolean(mql?.matches || (window.navigator as any).standalone === true);
+      setIsStandalone(standalone);
+      if (standalone) setIsAppInstalled(true);
+    };
+    checkStandalone();
+
+    const mql = window.matchMedia?.('(display-mode: standalone)');
+    const handleDisplayChange = () => checkStandalone();
+    mql?.addEventListener?.('change', handleDisplayChange);
+
+    // Detect iOS / iPadOS
+    const ua = window.navigator.userAgent || '';
+    const iosDevice =
+      /iPad|iPhone|iPod/.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    setIsIOS(iosDevice);
+
+    // Capture native install prompt event
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+
+    const handleAppInstalled = () => {
+      setDeferredPrompt(null);
+      setIsAppInstalled(true);
+    };
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+
+    return () => {
+      mql?.removeEventListener?.('change', handleDisplayChange);
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, []);
+
+  // 2. Listen to Admin setting: appFirstOrderFreeShippingEnabled
+  useEffect(() => {
+    const unsub = onSnapshot(
+      doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          if (typeof data.appFirstOrderFreeShippingEnabled === 'boolean') {
+            setAppFirstOrderPromoEnabled(data.appFirstOrderFreeShippingEnabled);
+          } else {
+            setAppFirstOrderPromoEnabled(true);
+          }
+        }
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, []);
+
+  // 3. Check signed-in customer's first-order eligibility from server
+  const recheckEligibility = useCallback(
+    async (extraPhone?: string) => {
+      if (!customer?.uid) {
+        setHasZeroPriorOrders(false);
+        return;
+      }
+
+      setCheckingEligibility(true);
+      try {
+        const params = new URLSearchParams();
+        params.set('uid', customer.uid);
+        if (customer.email) params.set('email', customer.email);
+        const phoneToCheck = extraPhone || customer.phone || '';
+        if (phoneToCheck) params.set('phone', phoneToCheck);
+
+        const res = await fetch(`/api/orders/first-order-eligibility?${params.toString()}`, {
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          const json = await res.json();
+          setHasZeroPriorOrders(Boolean(json?.eligible));
+        } else {
+          setHasZeroPriorOrders((customer.ordersCount ?? 0) === 0);
+        }
+      } catch {
+        setHasZeroPriorOrders((customer.ordersCount ?? 0) === 0);
+      } finally {
+        setCheckingEligibility(false);
+      }
+    },
+    [customer?.uid, customer?.email, customer?.phone, customer?.ordersCount]
+  );
+
+  useEffect(() => {
+    recheckEligibility();
+  }, [recheckEligibility]);
+
+  const triggerInstall = useCallback(
+    async (mode: 'store' | 'admin' = 'store'): Promise<'accepted' | 'dismissed' | 'guide'> => {
+      if (deferredPrompt) {
+        try {
+          await deferredPrompt.prompt();
+          const choice = await deferredPrompt.userChoice;
+          if (choice.outcome === 'accepted') {
+            setDeferredPrompt(null);
+            setIsAppInstalled(true);
+            return 'accepted';
+          }
+          return 'dismissed';
+        } catch {
+          setInstallGuideMode(mode);
+          return 'guide';
+        }
+      }
+      // iOS Safari or browser without beforeinstallprompt: show sleek visual 2-step guide
+      setInstallGuideMode(mode);
+      return 'guide';
+    },
+    [deferredPrompt]
+  );
+
+  // Strict reward condition: Promo enabled + Installed App (standalone) + Signed-In Customer + 0 prior orders
+  const isEligibleForAppFreeShipping =
+    appFirstOrderPromoEnabled && isStandalone && Boolean(customer?.uid) && hasZeroPriorOrders;
+
+  return (
+    <PwaContext.Provider
+      value={{
+        isStandalone,
+        isIOS,
+        canNativeInstall: Boolean(deferredPrompt),
+        isAppInstalled,
+        appFirstOrderPromoEnabled,
+        isEligibleForAppFreeShipping,
+        checkingEligibility,
+        hasZeroPriorOrders,
+        recheckEligibility,
+        triggerInstall,
+        installGuideMode,
+        openInstallGuide: (mode = 'store') => setInstallGuideMode(mode),
+        closeInstallGuide: () => setInstallGuideMode(null),
+      }}
+    >
+      {children}
+    </PwaContext.Provider>
+  );
+}
+
+export function usePwa() {
+  return useContext(PwaContext);
+}

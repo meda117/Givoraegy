@@ -26,6 +26,7 @@ interface GlobalSettingsData {
   allowGuestCheckout: boolean;
   freeShippingEnabled?: boolean;
   freeShippingThreshold?: number;
+  appFirstOrderFreeShippingEnabled?: boolean;
   logoLightUrl: string;
   logoDarkUrl: string;
 }
@@ -51,6 +52,9 @@ export default function AdminSettingsPage() {
   const [allowGuestCheckout, setAllowGuestCheckout] = useState(cached?.allowGuestCheckout ?? true);
   const [freeShippingEnabled, setFreeShippingEnabled] = useState(cached?.freeShippingEnabled ?? false);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(String(cached?.freeShippingThreshold || 1000));
+  const [appFirstOrderFreeShippingEnabled, setAppFirstOrderFreeShippingEnabled] = useState(
+    cached?.appFirstOrderFreeShippingEnabled ?? true
+  );
 
   // Logo States
   const [logoLightUrl, setLogoLightUrl] = useState(cached?.logoLightUrl || '');
@@ -86,6 +90,10 @@ export default function AdminSettingsPage() {
           const guest = data.allowGuestCheckout !== undefined ? data.allowGuestCheckout : true;
           const freeShip = data.freeShippingEnabled !== undefined ? Boolean(data.freeShippingEnabled) : false;
           const freeThresh = data.freeShippingThreshold !== undefined ? String(data.freeShippingThreshold) : '1000';
+          const appFirstOrderFree =
+            data.appFirstOrderFreeShippingEnabled !== undefined
+              ? Boolean(data.appFirstOrderFreeShippingEnabled)
+              : true;
           const lLight = data.logoLightUrl || '';
           const lDark = data.logoDarkUrl || '';
 
@@ -103,6 +111,7 @@ export default function AdminSettingsPage() {
           setAllowGuestCheckout(guest);
           setFreeShippingEnabled(freeShip);
           setFreeShippingThreshold(freeThresh);
+          setAppFirstOrderFreeShippingEnabled(appFirstOrderFree);
           setLogoLightUrl(lLight);
           setLogoDarkUrl(lDark);
 
@@ -121,6 +130,7 @@ export default function AdminSettingsPage() {
             allowGuestCheckout: guest,
             freeShippingEnabled: freeShip,
             freeShippingThreshold: parseFloat(freeThresh) || 1000,
+            appFirstOrderFreeShippingEnabled: appFirstOrderFree,
             logoLightUrl: lLight,
             logoDarkUrl: lDark,
           };
@@ -250,6 +260,7 @@ export default function AdminSettingsPage() {
         allowGuestCheckout,
         freeShippingEnabled,
         freeShippingThreshold: parsedThreshold,
+        appFirstOrderFreeShippingEnabled,
         logoLightUrl,
         logoDarkUrl,
         updatedAt: new Date().toISOString(),
@@ -645,6 +656,35 @@ export default function AdminSettingsPage() {
                 hint={isAr ? 'القيمة التي إذا وصل إليها العميل في السلة يحصل على شحن مجاني' : 'Cart subtotal required for free delivery'}
               />
             </div>
+
+            {/* App First-Order Free Shipping Promo Toggle */}
+            <label className="flex items-start sm:items-center gap-3 cursor-pointer select-none pt-3 border-t border-neutral-100 dark:border-neutral-800">
+              <input
+                type="checkbox"
+                checked={appFirstOrderFreeShippingEnabled}
+                onChange={(e) => setAppFirstOrderFreeShippingEnabled(e.target.checked)}
+                className="accent-black dark:accent-white h-4 w-4 rounded-xs mt-0.5 sm:mt-0"
+              />
+              <div>
+                <p className="text-xs font-bold text-neutral-900 dark:text-white flex items-center gap-2">
+                  <span>{isAr ? 'عرض تطبيق GIVORA: شحن مجاني لأول أوردر' : 'GIVORA App Offer: Free Shipping on 1st Order'}</span>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                      appFirstOrderFreeShippingEnabled
+                        ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
+                        : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border-neutral-300 dark:border-neutral-700'
+                    }`}
+                  >
+                    {appFirstOrderFreeShippingEnabled ? (isAr ? 'مفعل' : 'Enabled') : (isAr ? 'معطل' : 'Disabled')}
+                  </span>
+                </p>
+                <p className="text-[11px] text-neutral-500 mt-0.5">
+                  {isAr
+                    ? 'يحصل العميل تلقائياً على شحن مجاني 0 ج.م عند تثبيت تطبيق GIVORA وفتحه من الأيقونة وتسجيل الدخول لأول أوردر فقط (مع منع التكرار).'
+                    : 'Customers automatically unlock 0 EGP shipping on their very first order when signed in inside the installed GIVORA App.'}
+                </p>
+              </div>
+            </label>
           </div>
         </div>
 

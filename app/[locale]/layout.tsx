@@ -1,12 +1,21 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { notFound } from 'next/navigation';
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages } from 'next-intl/server';
 import { ToastProvider } from '@/components/ui/toast';
 import { ThemeProvider } from '@/components/shared/theme-provider';
 import { CustomerAuthProvider } from '@/lib/store/customer-auth-context';
+import { PwaProvider } from '@/lib/store/pwa-context';
+import { AppInstallPrompt } from '@/components/store/pwa/app-install-prompt';
 import { CustomerAuthModal } from '@/components/store/auth/auth-modal';
 import '../globals.css';
+
+export const viewport: Viewport = {
+  themeColor: '#09090B',
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+};
 
 type Props = {
   children: React.ReactNode;
@@ -102,11 +111,14 @@ export default async function LocaleLayout({ children, params }: Props) {
       >
         <ThemeProvider>
           <CustomerAuthProvider>
-            <NextIntlClientProvider messages={messages} locale={locale}>
-              {children}
-              <CustomerAuthModal locale={locale as 'ar' | 'en'} />
-              <ToastProvider />
-            </NextIntlClientProvider>
+            <PwaProvider>
+              <NextIntlClientProvider messages={messages} locale={locale}>
+                {children}
+                <CustomerAuthModal locale={locale as 'ar' | 'en'} />
+                <AppInstallPrompt />
+                <ToastProvider />
+              </NextIntlClientProvider>
+            </PwaProvider>
           </CustomerAuthProvider>
         </ThemeProvider>
       </body>

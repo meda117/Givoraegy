@@ -399,7 +399,7 @@ export function StoreFooter({ initialGlobal }: StoreFooterProps = {}) {
         </div>
 
         {/* Bottom Rights */}
-        <div className="border-t border-neutral-900 mt-12 pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-neutral-500">
+        <div className="border-t border-neutral-900 mt-12 pt-8 pb-20 md:pb-0 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-neutral-500">
           <p>
             &copy; {new Date().getFullYear()} Givora. {isAr ? 'جميع الحقوق محفوظة' : 'All rights reserved'}.
           </p>

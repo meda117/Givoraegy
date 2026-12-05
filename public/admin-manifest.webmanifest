@@ -1,0 +1,34 @@
+{
+  "id": "/ar/admin",
+  "name": "GIVORA Admin — لوحة التحكم",
+  "short_name": "GIVORA Admin",
+  "description": "تطبيق إدارة متجر جيفورا الخاص — الطلبات، المنتجات، العملاء، والشحن.",
+  "start_url": "/ar/admin?source=admin-pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "ar",
+  "dir": "rtl",
+  "background_color": "#09090B",
+  "theme_color": "#09090B",
+  "icons": [
+    {
+      "src": "/admin-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/admin-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/admin-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

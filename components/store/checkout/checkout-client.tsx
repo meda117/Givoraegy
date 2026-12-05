@@ -49,6 +49,7 @@ import { OrderStatusTracker } from '@/components/store/track/order-status-tracke
 import { generateOrderNumber, formatPrice, isValidEgyptianPhone } from '@/lib/utils';
 import { useCartStore } from '@/lib/store/cart';
 import { useCustomerAuth } from '@/lib/store/customer-auth-context';
+import { usePwa } from '@/lib/store/pwa-context';
 import {
   mergePaymentSettings,
   listenPaymentSettings,
@@ -175,6 +176,13 @@ export function CheckoutClient({
 }: CheckoutClientProps) {
   const isAr = locale === 'ar';
   const { customer, openAuthModal } = useCustomerAuth();
+  const {
+    isStandalone,
+    isEligibleForAppFreeShipping,
+    appFirstOrderPromoEnabled,
+    recheckEligibility,
+    triggerInstall,
+  } = usePwa();
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
   const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(() =>
     mergePaymentSettings(initialPaymentDoc)
@@ -446,7 +454,15 @@ export function CheckoutClient({
     );
   }, [cartItems]);
 
-  const isFreeShipping = shippingConfig.freeShippingEnabled && subtotal >= shippingConfig.globalThreshold;
+  // Re-verify app first-order eligibility if shopper enters a valid Egyptian phone number
+  useEffect(() => {
+    if (customer?.uid && isStandalone && phoneValue && isValidEgyptianPhone(phoneValue)) {
+      recheckEligibility(phoneValue);
+    }
+  }, [customer?.uid, isStandalone, phoneValue, recheckEligibility]);
+
+  const isStoreFreeShipping = shippingConfig.freeShippingEnabled && subtotal >= shippingConfig.globalThreshold;
+  const isFreeShipping = isStoreFreeShipping || isEligibleForAppFreeShipping;
   const govFee = typeof activeGovernorate?.shippingFee === 'number' ? activeGovernorate.shippingFee : 50;
   const shippingFee = isFreeShipping ? 0 : govFee;
   const total = Math.max(0, subtotal + shippingFee - (discountAmount || 0));
@@ -1020,6 +1036,8 @@ export function CheckoutClient({
         advanceShippingRequired: currentIsCodWithAdvance,
         advanceShippingAmount: currentAdvanceAmount,
         remainingAmountDue: currentRemainingDue,
+        orderedFromApp: isStandalone,
+        appFirstOrderFreeShippingApplied: isEligibleForAppFreeShipping,
         paymentReceipt: receipt
           ? {
               url: receipt.url,
@@ -3382,13 +3400,60 @@ I would like to follow up on order status and delivery.`
                   <span className="text-[var(--text-main)] font-semibold">
                     {isFreeShipping ? (
                       <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                        {isAr ? 'شحن مجاني' : 'Free Shipping'}
+                        {isEligibleForAppFreeShipping
+                          ? (isAr ? 'شحن مجاني (مكافأة التطبيق)' : 'Free (App 1st Order)')
+                          : (isAr ? 'شحن مجاني' : 'Free Shipping')}
                       </span>
                     ) : (
                       formatPrice(shippingFee, 'EGP', locale)
                     )}
                   </span>
                 </div>
+
+                {appFirstOrderPromoEnabled && isEligibleForAppFreeShipping && (
+                  <div className="p-2.5 rounded-md bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 flex items-center gap-2 text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <span>
+                      {isAr
+                        ? 'مكافأة تطبيق GIVORA مفعّلة — شحن مجاني لأول أوردر!'
+                        : 'GIVORA App Reward active — Free shipping on your 1st order!'}
+                    </span>
+                  </div>
+                )}
+
+                {appFirstOrderPromoEnabled && isStandalone && !customer && !isFreeShipping && (
+                  <div className="p-2.5 rounded-md bg-neutral-950 text-white dark:bg-neutral-900 border border-neutral-800 space-y-2">
+                    <p className="text-[11px] font-bold text-[#E8C868]">
+                      {isAr
+                        ? 'سجّل دخولك داخل التطبيق الآن واحصل على شحن مجاني لأول أوردر!'
+                        : 'Sign in inside the app to unlock Free 1st Order Shipping!'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={openAuthModal}
+                      className="w-full py-1.5 px-3 rounded-xs bg-white text-neutral-950 text-xs font-extrabold hover:bg-neutral-100 cursor-pointer"
+                    >
+                      {isAr ? 'تسجيل الدخول وتفعيل الشحن المجاني' : 'Sign In & Unlock Free Shipping'}
+                    </button>
+                  </div>
+                )}
+
+                {appFirstOrderPromoEnabled && !isStandalone && !isFreeShipping && (
+                  <div className="p-2.5 rounded-md bg-[var(--bg-secondary)] border border-[var(--border-color)] flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[var(--text-secondary)] leading-snug">
+                      {isAr
+                        ? 'حمّل تطبيق GIVORA وسجّل دخولك لشحن مجاني لأول أوردر'
+                        : 'Install GIVORA App & sign in for Free 1st Shipping'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => triggerInstall('store')}
+                      className="px-2.5 py-1 rounded-xs bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-[11px] font-extrabold shrink-0 cursor-pointer"
+                    >
+                      {isAr ? 'تحميل' : 'Install'}
+                    </button>
+                  </div>
+                )}
 
                 {discountAmount > 0 && (
                   <div className="flex justify-between text-xs text-emerald-600 dark:text-emerald-400">

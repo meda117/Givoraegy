@@ -3,12 +3,13 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { Search, ShoppingBag, Heart, User, Menu, X, Globe, LogOut, Package, ChevronDown } from 'lucide-react';
+import { Search, ShoppingBag, Heart, User, Menu, X, Globe, LogOut, Package, ChevronDown, Download } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { GivoraLogo } from '@/components/shared/givora-logo';
 import { ThemeSwitcher } from '@/components/shared/theme-switcher';
 import { useCartStore } from '@/lib/store/cart';
 import { useCustomerAuth } from '@/lib/store/customer-auth-context';
+import { usePwa } from '@/lib/store/pwa-context';
 import { listenMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
 import type { MainCategoryConfig } from '@/types';
 import { cn } from '@/lib/utils';
@@ -26,6 +27,7 @@ export function StoreHeader() {
   const t = useTranslations('nav');
   const itemCount = useCartStore((state) => state.getItemCount());
   const { customer, openAuthModal, logout } = useCustomerAuth();
+  const { isStandalone, isAppInstalled, appFirstOrderPromoEnabled, triggerInstall } = usePwa();
 
   useEffect(() => {
     setMounted(true);
@@ -357,7 +359,27 @@ export function StoreHeader() {
               );
             })}
 
-            <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800">
+            <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800 space-y-2">
+              {!isStandalone && !isAppInstalled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    triggerInstall('store');
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-4 py-3 rounded-md bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-extrabold cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Download className="h-4 w-4 text-[#D4AF37]" />
+                    <span>{isAr ? 'تحميل تطبيق GIVORA' : 'Install GIVORA App'}</span>
+                  </span>
+                  {appFirstOrderPromoEnabled && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#D4AF37]/20 text-[#E8C868] dark:bg-neutral-950 dark:text-[#D4AF37]">
+                      {isAr ? 'شحن مجاني لأول أوردر' : 'Free 1st Shipping'}
+                    </span>
+                  )}
+                </button>
+              )}
               <Link
                 href={switchLocalePath}
                 onClick={() => setIsMobileMenuOpen(false)}

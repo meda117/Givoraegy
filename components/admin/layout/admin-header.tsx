@@ -2,10 +2,11 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { Bell, Globe, ExternalLink, ChevronDown, LogOut, ShieldCheck, Menu } from 'lucide-react';
+import { Bell, Globe, ExternalLink, ChevronDown, LogOut, ShieldCheck, Menu, Download } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import { adminAuth } from '@/lib/firebase/client';
 import { ThemeSwitcher } from '@/components/shared/theme-switcher';
+import { usePwa } from '@/lib/store/pwa-context';
 import type { Locale, AdminRole } from '@/types';
 
 export function AdminHeader({ locale }: { locale: Locale }) {
@@ -17,6 +18,7 @@ export function AdminHeader({ locale }: { locale: Locale }) {
 
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [adminUser, setAdminUser] = useState<{ email: string; role: AdminRole } | null>(null);
+  const { isStandalone, triggerInstall } = usePwa();
 
   useEffect(() => {
     try {
@@ -78,6 +80,19 @@ export function AdminHeader({ locale }: { locale: Locale }) {
       </div>
 
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Private Admin App Install Button (hidden once opened in standalone app) */}
+        {!isStandalone && (
+          <button
+            type="button"
+            onClick={() => triggerInstall('admin')}
+            className="flex items-center gap-1.5 text-xs font-bold bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 hover:opacity-90 transition-opacity px-2.5 sm:px-3 py-1.5 rounded-sm border border-[#D4AF37]/40 cursor-pointer"
+            title={isAr ? 'تثبيت تطبيق لوحة التحكم الخاص' : 'Install Private Admin App'}
+          >
+            <Download className="h-3.5 w-3.5 text-[#D4AF37]" />
+            <span className="hidden sm:inline">{isAr ? 'تثبيت تطبيق الإدارة' : 'Admin App'}</span>
+          </button>
+        )}
+
         {/* Store link */}
         <Link
           href={`/${locale}`}

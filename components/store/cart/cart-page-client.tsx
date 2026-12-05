@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Trash2, Plus, Minus, ArrowRight, ShoppingBag, Tag, Package, Image as ImageIcon, Type, Truck, ShieldCheck, Gift } from 'lucide-react';
+import { Trash2, Plus, Minus, ArrowRight, ShoppingBag, Tag, Package, Image as ImageIcon, Type, Truck, ShieldCheck, Gift, Download, CheckCircle2, Smartphone } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,6 +13,8 @@ import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { listenShippingConfig } from '@/lib/shipping/config';
 import { useCartStore } from '@/lib/store/cart';
+import { useCustomerAuth } from '@/lib/store/customer-auth-context';
+import { usePwa } from '@/lib/store/pwa-context';
 import type { Locale, CartItem } from '@/types';
 
 interface CartPageClientProps {
@@ -62,11 +64,20 @@ export function CartPageClient({ locale }: CartPageClientProps) {
     return () => unsub();
   }, []);
 
+  const { customer, openAuthModal } = useCustomerAuth();
+  const {
+    isStandalone,
+    isEligibleForAppFreeShipping,
+    appFirstOrderPromoEnabled,
+    triggerInstall,
+  } = usePwa();
+
   const subtotal = items.reduce(
     (acc, item) => acc + ((item.unitPrice || 0) + (item.customizationPrice || 0)) * item.quantity,
     0
   );
-  const isFreeShipping = shippingConfig.freeShippingEnabled && subtotal >= shippingConfig.freeShippingThreshold;
+  const isStoreFreeShipping = shippingConfig.freeShippingEnabled && subtotal >= shippingConfig.freeShippingThreshold;
+  const isFreeShipping = isStoreFreeShipping || isEligibleForAppFreeShipping;
   const shipping = isFreeShipping ? 0 : shippingConfig.defaultShippingFee;
   const discount = discountAmount || 0;
   const total = Math.max(0, subtotal + shipping - discount);
@@ -487,14 +498,63 @@ export function CartPageClient({ locale }: CartPageClientProps) {
                 <span className="text-[var(--text-secondary)]">{isAr ? 'الشحن المقدر' : 'Estimated Shipping'}</span>
                 <span className="text-[var(--text-main)] font-medium">
                   {isFreeShipping ? (
-                    <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                      {isAr ? 'شحن مجاني' : 'Free Shipping'}
+                    <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                      {isEligibleForAppFreeShipping
+                        ? (isAr ? 'شحن مجاني (مكافأة التطبيق)' : 'Free (App 1st Order)')
+                        : (isAr ? 'شحن مجاني' : 'Free Shipping')}
                     </span>
                   ) : (
                     formatPrice(shipping, 'EGP', locale)
                   )}
                 </span>
               </div>
+
+              {/* App First-Order Free Shipping Status / CTA */}
+              {appFirstOrderPromoEnabled && isEligibleForAppFreeShipping && (
+                <div className="p-2.5 rounded-md bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 flex items-center gap-2 text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <span>
+                    {isAr
+                      ? 'تم تفعيل مكافأة تطبيق GIVORA — شحن مجاني 0 ج.م لأول أوردر!'
+                      : 'GIVORA App Reward active — Free shipping on your 1st order!'}
+                  </span>
+                </div>
+              )}
+
+              {appFirstOrderPromoEnabled && isStandalone && !customer && !isFreeShipping && (
+                <div className="p-3 rounded-md bg-neutral-950 text-white dark:bg-neutral-900 border border-neutral-800 space-y-2">
+                  <p className="text-[11px] font-bold flex items-center gap-1.5 text-[#E8C868]">
+                    <Truck className="h-3.5 w-3.5 shrink-0" />
+                    <span>{isAr ? 'سجّل دخولك الآن داخل التطبيق للحصول على شحن مجاني لأول أوردر!' : 'Sign in inside the app to unlock Free Shipping on your 1st order!'}</span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={openAuthModal}
+                    className="w-full py-1.5 px-3 rounded-xs bg-white text-neutral-950 text-xs font-extrabold hover:bg-neutral-100 transition-colors cursor-pointer"
+                  >
+                    {isAr ? 'تسجيل الدخول وتفعيل الشحن المجاني' : 'Sign In & Unlock Free Shipping'}
+                  </button>
+                </div>
+              )}
+
+              {appFirstOrderPromoEnabled && !isStandalone && !isFreeShipping && (
+                <div className="p-2.5 rounded-md bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[11px] text-neutral-700 dark:text-neutral-300 font-semibold min-w-0">
+                    <Smartphone className="h-4 w-4 shrink-0 text-neutral-900 dark:text-white" />
+                    <span className="leading-snug">
+                      {isAr ? 'افتح من تطبيق GIVORA وسجّل دخولك لشحن مجاني لأول أوردر' : 'Use the GIVORA App & sign in for Free 1st Order Shipping'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => triggerInstall('store')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xs bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-[11px] font-extrabold shrink-0 cursor-pointer hover:opacity-90"
+                  >
+                    <Download className="h-3 w-3" />
+                    <span>{isAr ? 'تحميل' : 'Install'}</span>
+                  </button>
+                </div>
+              )}
 
               {discount > 0 && (
                 <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
