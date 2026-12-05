@@ -28,6 +28,7 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
   const [url, setUrl] = useState('/ar');
   const [image, setImage] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [includeAdmins, setIncludeAdmins] = useState(true);
   const [result, setResult] = useState<{ delivered: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,7 +59,7 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
         headers,
         body: JSON.stringify({
           type: draft.type,
-          target: 'customers',
+          target: includeAdmins ? 'all' : 'customers',
           title: title.trim(),
           body: body.trim(),
           url: url.trim() || '/ar',
@@ -183,6 +184,16 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
               )}
             </div>
           </div>
+
+          <label className="flex items-center gap-2 text-xs font-semibold text-neutral-600 dark:text-neutral-300 cursor-pointer select-none pt-1">
+            <input
+              type="checkbox"
+              checked={includeAdmins}
+              onChange={(e) => setIncludeAdmins(e.target.checked)}
+              className="accent-neutral-950 dark:accent-white h-4 w-4 rounded-xs"
+            />
+            <span>إرسال نسخة أيضاً لجهاز الإدارة (للمعاينة الفورية على موبايلك)</span>
+          </label>
 
           <div className="flex items-center justify-end gap-2 pt-1">
             <Button type="button" variant="outline" onClick={onClose}>

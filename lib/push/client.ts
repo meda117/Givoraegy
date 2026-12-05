@@ -85,7 +85,7 @@ async function persistSubscription(
   // 2. Fallback: Save directly via authenticated Firestore client SDK
   try {
     if (!subJson.endpoint || !subJson.keys?.p256dh || !subJson.keys?.auth) return false;
-    const docId = await sha256Hex40(subJson.endpoint);
+    const docId = `${role}_${await sha256Hex40(subJson.endpoint)}`;
     const nowIso = new Date().toISOString();
     const targetDb = role === 'admin' ? adminClientDb : db;
     await setDoc(
@@ -187,8 +187,33 @@ export async function syncExistingPushSubscription(meta: {
 }): Promise<void> {
   if (!isPushSupported() || Notification.permission !== 'granted') return;
   try {
-    const registration = await navigator.serviceWorker.ready;
-    const existing = await registration.pushManager.getSubscription();
+    let registration = await navigator.serviceWorker.getRegistration('/');
+    if (!registration) {
+      registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    }
+    registration = await navigator.serviceWorker.ready;
+    let existing = await registration.pushManager.getSubscription();
+
+    // If user previously granted permission before VAPID was ready, create the PushSubscription silently now
+    if (!existing) {
+      let publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || '';
+      if (!publicKey) {
+        const keyRes = await fetch('/api/push/subscribe', { cache: 'no-store' }).catch(() => null);
+        if (keyRes?.ok) {
+          const keyJson = await keyRes.json().catch(() => null);
+          publicKey = keyJson?.publicKey || '';
+        }
+      }
+      if (publicKey) {
+        existing = await registration.pushManager
+          .subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(publicKey) as unknown as BufferSource,
+          })
+          .catch(() => null);
+      }
+    }
+
     if (existing) {
       await persistSubscription(existing.toJSON(), meta);
     }

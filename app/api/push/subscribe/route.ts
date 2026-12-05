@@ -97,7 +97,7 @@ export async function POST(req: NextRequest) {
       if (session) role = 'admin';
     }
 
-    const docId = hashSubscriptionEndpoint(String(sub.endpoint));
+    const docId = `${role}_${hashSubscriptionEndpoint(String(sub.endpoint))}`;
     const nowIso = new Date().toISOString();
     const payload = {
       endpoint: String(sub.endpoint),
@@ -146,13 +146,22 @@ export async function DELETE(req: NextRequest) {
     if (!endpoint) {
       return NextResponse.json({ success: false, error: 'Missing endpoint' }, { status: 400 });
     }
-    const docId = hashSubscriptionEndpoint(endpoint);
+    const hash = hashSubscriptionEndpoint(endpoint);
+    const candidateIds = [hash, `customer_${hash}`, `admin_${hash}`];
     const adminDb = await tryGetAdminDb();
     if (adminDb) {
-      await adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS).doc(docId).delete().catch(() => {});
+      await Promise.all(
+        candidateIds.map((docId) =>
+          adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS).doc(docId).delete().catch(() => {})
+        )
+      );
     } else {
       const idToken = extractBearerToken(req);
-      await restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, docId, idToken).catch(() => {});
+      await Promise.all(
+        candidateIds.map((docId) =>
+          restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, docId, idToken).catch(() => {})
+        )
+      );
     }
     return NextResponse.json({ success: true });
   } catch {

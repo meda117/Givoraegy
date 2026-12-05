@@ -81,6 +81,8 @@ export default function AdminNotificationsPage() {
   const [broadcastImage, setBroadcastImage] = useState('');
 
   const [isSending, setIsSending] = useState(false);
+  const [isTestingSelf, setIsTestingSelf] = useState(false);
+  const [includeAdmins, setIncludeAdmins] = useState(true);
   const [sentFeedback, setSentFeedback] = useState<{ delivered: number; total: number } | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
 
@@ -163,6 +165,7 @@ export default function AdminNotificationsPage() {
 
   const handleEnableAdminPush = async () => {
     setEnablingAdminPush(true);
+    setSendError(null);
     const res = await subscribeToPush({ role: 'admin', isStandalone });
     setEnablingAdminPush(false);
     if (res.success) {
@@ -170,6 +173,44 @@ export default function AdminNotificationsPage() {
       loadStatsAndHistory();
     } else if (res.error) {
       setSendError(res.error);
+    }
+  };
+
+  const handleTestMyDevice = async () => {
+    setIsTestingSelf(true);
+    setSendError(null);
+    setSentFeedback(null);
+    try {
+      // Ensure this device is subscribed as admin first
+      if (isPushSupported()) {
+        await subscribeToPush({ role: 'admin', isStandalone });
+      }
+      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/push/send', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          type: 'custom',
+          target: 'admins',
+          title: 'اختبار ناجح — إشعارات GIVORA شغّالة 100%',
+          body: 'مبروك! هذا الإشعار التجريبي وصل مباشرة على جهازك بنجاح، ونفس الشكل سيصل لكل عملاء التطبيق.',
+          url: '/ar/admin/notifications',
+          logToHistory: false,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'تعذر إرسال الإشعار التجريبي');
+      }
+      setSentFeedback({
+        delivered: Number(data.deliveredCount) || 0,
+        total: Number(data.totalTargets) || 0,
+      });
+      await loadStatsAndHistory();
+    } catch (err: any) {
+      setSendError(err?.message || 'تعذر إرسال الإشعار التجريبي');
+    } finally {
+      setIsTestingSelf(false);
     }
   };
 
@@ -194,7 +235,7 @@ export default function AdminNotificationsPage() {
         headers,
         body: JSON.stringify({
           type: campaignType,
-          target: 'customers',
+          target: includeAdmins ? 'all' : 'customers',
           title: broadcastTitle.trim(),
           body: broadcastBody.trim(),
           url: broadcastUrl.trim() || '/ar',
@@ -244,6 +285,15 @@ export default function AdminNotificationsPage() {
             leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
           >
             تحديث الإحصائيات
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleTestMyDevice}
+            isLoading={isTestingSelf}
+            leftIcon={<Send className="h-3.5 w-3.5 rtl:rotate-180" />}
+          >
+            اختبار إشعار لجهازي الآن
           </Button>
           <button
             type="button"
@@ -430,13 +480,29 @@ export default function AdminNotificationsPage() {
               </div>
             </div>
 
+            <label className="flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={includeAdmins}
+                onChange={(e) => setIncludeAdmins(e.target.checked)}
+                className="accent-neutral-950 dark:accent-white h-4 w-4 rounded-xs"
+              />
+              <span>إرسال نسخة أيضاً لأجهزة الإدارة (عشان تشوف الإشعار بنفسك على موبايلك فور الإرسال)</span>
+            </label>
+
+            {stats.customerSubscribers === 0 && (
+              <div className="p-3 rounded-sm bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                ملاحظة: عدد أجهزة العملاء المفعّلة حالياً (0). عشان يظهر جهازك ضمن «أجهزة العملاء المفعّلة»، افتح المتجر أو تطبيق العملاء على موبايلك واضغط «تفعيل الإشعارات».
+              </div>
+            )}
+
             <Button
               type="submit"
               size="lg"
               isLoading={isSending}
               leftIcon={<Send className="h-4 w-4 rtl:rotate-180" />}
             >
-              إرسال الإشعار لجميع عملاء التطبيق الآن
+              إرسال الإشعار الآن
             </Button>
           </form>
         </div>

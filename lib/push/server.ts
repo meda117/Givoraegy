@@ -182,7 +182,7 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
   }
 
   const targetPhone = normalizePhoneDigits(input.customerPhone);
-  const matchingSubs = allSubs.filter((data) => {
+  const rawMatchingSubs = allSubs.filter((data) => {
     if (!data?.endpoint || !data?.keys?.p256dh || !data?.keys?.auth) return false;
     const role = data.role || 'customer';
 
@@ -197,9 +197,20 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
     return false;
   });
 
+  // Deduplicate by endpoint so a device subscribed as both admin + customer gets exactly 1 notification
+  const seenEndpoints = new Set<string>();
+  const matchingSubs: StoredSub[] = [];
+  for (const sub of rawMatchingSubs) {
+    if (!seenEndpoints.has(sub.endpoint)) {
+      seenEndpoints.add(sub.endpoint);
+      matchingSubs.push(sub);
+    }
+  }
+
   let deliveredCount = 0;
   let failedCount = 0;
   let removedExpired = 0;
+  let lastError: string | undefined;
 
   const normalizedImage = normalizePushImageUrl(input.image);
 
@@ -235,6 +246,9 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
         } catch (err: any) {
           failedCount += 1;
           const statusCode = err?.statusCode;
+          if (!lastError) {
+            lastError = `Push error (${statusCode || 'network'}): ${err?.body || err?.message || 'unknown'}`;
+          }
           if (statusCode === 404 || statusCode === 410) {
             if (adminDb) {
               await adminDb
@@ -295,5 +309,6 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
     deliveredCount,
     failedCount,
     removedExpired,
+    ...(lastError ? { error: lastError } : {}),
   };
 }
