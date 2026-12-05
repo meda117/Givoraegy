@@ -75,6 +75,7 @@ export interface CompleteCustomerProfile {
   id: string;
   uid?: string;
   name: string;
+  username?: string;
   email?: string;
   phone: string;
   whatsappNumber?: string;
@@ -82,6 +83,8 @@ export interface CompleteCustomerProfile {
   city: string;
   address?: string;
   isGoogleAccount?: boolean;
+  authProvider?: 'google' | 'password';
+  registeredFromApp?: boolean;
   registeredAt?: string;
   lastOrderDate?: string;
   lastActiveAt?: string;
@@ -226,12 +229,26 @@ export default function AdminCustomersPage() {
         } catch {}
       }
 
-      // 2. Fetch Customers & Coupons (graceful fallback if empty/restricted)
-      let customersDocs: any[] = [];
+      // 2. Fetch Customers via Admin SDK API first (with client Firestore fallback)
+      let customersDocs: Array<{ id: string; data: () => any }> = [];
       try {
-        const customersSnap = await getDocs(collection(db, COLLECTIONS.CUSTOMERS));
-        customersDocs = customersSnap.docs;
+        const custRes = await fetch('/api/admin/customers', { cache: 'no-store' });
+        if (custRes.ok) {
+          const custJson = await custRes.json();
+          if (Array.isArray(custJson.customers)) {
+            customersDocs = custJson.customers.map((c: any) => ({
+              id: c.id || c.uid,
+              data: () => c,
+            }));
+          }
+        }
       } catch {}
+      if (customersDocs.length === 0) {
+        try {
+          const customersSnap = await getDocs(collection(db, COLLECTIONS.CUSTOMERS));
+          customersDocs = customersSnap.docs;
+        } catch {}
+      }
       let couponsDocs: any[] = [];
       try {
         const couponsSnap = await getDocs(collection(db, COLLECTIONS.COUPONS));
@@ -246,20 +263,23 @@ export default function AdminCustomersPage() {
         const id = d.id;
         const phone = data.phone || '';
         const email = data.email || '';
-        const name = data.name || data.displayName || 'عميل مسجل';
+        const name = data.name || data.displayName || `${data.firstName || ''} ${data.lastName || ''}`.trim() || 'عميل مسجل';
         const key = phone || email || id;
 
         const profile: CompleteCustomerProfile = {
           id: key,
           uid: id,
           name,
+          username: data.username || undefined,
           email: email || undefined,
           phone,
           whatsappNumber: data.whatsappNumber || phone,
           governorate: data.governorate || 'القاهرة',
           city: data.city || '',
           address: data.address || '',
-          isGoogleAccount: Boolean(data.photoURL || data.lastLoginAt || data.uid),
+          isGoogleAccount: data.authProvider === 'google' || Boolean(data.photoURL),
+          authProvider: data.authProvider || (data.photoURL ? 'google' : 'password'),
+          registeredFromApp: Boolean(data.registeredFromApp),
           registeredAt: data.createdAt || data.lastLoginAt || new Date().toISOString(),
           lastOrderDate: data.lastOrderDate,
           lastActiveAt: data.lastActiveAt || data.lastLoginAt,
@@ -418,8 +438,10 @@ export default function AdminCustomersPage() {
     return customers.filter(
       (c) =>
         c.name.toLowerCase().includes(s) ||
+        (c.username && c.username.toLowerCase().includes(s)) ||
         (c.email && c.email.toLowerCase().includes(s)) ||
         c.phone.includes(s) ||
+        (c.whatsappNumber && c.whatsappNumber.includes(s)) ||
         c.governorate.toLowerCase().includes(s) ||
         c.city.toLowerCase().includes(s)
     );
@@ -622,16 +644,25 @@ export default function AdminCustomersPage() {
                   >
                     <td>
                       <div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <p className="font-bold text-xs text-neutral-900 dark:text-white">{customer.name}</p>
-                          {customer.isGoogleAccount && (
+                          {customer.isGoogleAccount ? (
                             <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-bold border border-blue-200 dark:border-blue-800">
                               جوجل
+                            </span>
+                          ) : customer.username ? (
+                            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200 font-mono font-bold border border-neutral-200 dark:border-neutral-700">
+                              @{customer.username}
+                            </span>
+                          ) : null}
+                          {customer.registeredFromApp && (
+                            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 font-bold border border-amber-200 dark:border-amber-800">
+                              التطبيق
                             </span>
                           )}
                         </div>
                         {customer.email && (
-                          <div className="text-[11px] text-neutral-400 font-mono mt-0.5 truncate max-w-[180px]">
+                          <div className="text-[11px] text-neutral-400 font-mono mt-0.5 truncate max-w-[190px]">
                             {customer.email}
                           </div>
                         )}
@@ -642,6 +673,11 @@ export default function AdminCustomersPage() {
                       <div className="font-mono text-xs font-semibold text-neutral-800 dark:text-neutral-200">
                         {customer.phone || '—'}
                       </div>
+                      {customer.whatsappNumber && customer.whatsappNumber !== customer.phone && (
+                        <div className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400 mt-0.5">
+                          WA: {customer.whatsappNumber}
+                        </div>
+                      )}
                     </td>
 
                     <td>

@@ -116,13 +116,15 @@ export function AdminHeader({ locale }: { locale: Locale }) {
         </Link>
 
         {/* Notifications */}
-        <button
+        <Link
+          href={`/${locale}/admin/notifications`}
           className="relative p-2 text-[var(--text-secondary)] hover:text-[var(--text-main)] transition-colors rounded-sm hover:bg-[var(--bg-secondary)] border border-[var(--border-color)]"
           aria-label="Notifications"
+          title={isAr ? 'مركز الإشعارات وتنبيهات الطلبات' : 'Push Notifications Center'}
         >
           <Bell className="h-4 w-4" />
           <span className="absolute top-1 end-1 w-2 h-2 rounded-full bg-emerald-500" />
-        </button>
+        </Link>
 
         {/* Admin user menu */}
         <div className="relative">

@@ -968,6 +968,47 @@ function ProductFormInner() {
         body: JSON.stringify({ productId: docId, slugAr, slugEn }),
       }).catch(() => {});
 
+      // Auto-broadcast luxury Web Push notification to all app subscribers (non-blocking!)
+      if (productPayload.status === 'published') {
+        const pPrice = Number(productPayload.price) || 0;
+        const pCompare = Number(productPayload.compareAtPrice) || 0;
+        const hasDiscount = pCompare > pPrice && pPrice > 0;
+        const discountPct = hasDiscount ? Math.round(((pCompare - pPrice) / pCompare) * 100) : 0;
+        const targetUrl = `/ar/products/${encodeURIComponent(slugAr || docId)}`;
+
+        if (!editId) {
+          fetch('/api/push/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              type: hasDiscount ? 'discount' : 'new_product',
+              target: 'customers',
+              title: hasDiscount
+                ? `وصل حديثاً بخصم ${discountPct}% — ${capturedNameAr}`
+                : `وصل حديثاً في GIVORA — ${capturedNameAr}`,
+              body: hasDiscount
+                ? `الآن بسعر ${pPrice} ج.م بدلاً من ${pCompare} ج.م • اطلبه الآن قبل نفاد الكمية!`
+                : `${capturedShortDescAr ? `${capturedShortDescAr.slice(0, 85)} • ` : ''}بسعر ${pPrice} ج.م — اكتشفه الآن في جيفورا!`,
+              image: coverUrl || '',
+              url: targetUrl,
+            }),
+          }).catch(() => {});
+        } else if (hasDiscount) {
+          fetch('/api/push/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              type: 'discount',
+              target: 'customers',
+              title: `خصم خاص ${discountPct}% في GIVORA — ${capturedNameAr}`,
+              body: `احصل عليه الآن بسعر ${pPrice} ج.م بدلاً من ${pCompare} ج.م لفترة محدودة!`,
+              image: coverUrl || '',
+              url: targetUrl,
+            }),
+          }).catch(() => {});
+        }
+      }
+
       setSavedProductId(docId);
       setSavedProductSlug(slugAr || docId);
       setSavedProductName(capturedNameAr);

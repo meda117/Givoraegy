@@ -28,6 +28,8 @@ export const COLLECTIONS = {
   CUSTOMIZATION_FORMS: 'customization_forms',
   WEBSITE_PAGES: 'website_pages',
   ABANDONED_CARTS: 'abandoned_carts',
+  PUSH_SUBSCRIPTIONS: 'push_subscriptions',
+  USERNAMES: 'usernames',
 } as const;
 
 export type CollectionName = typeof COLLECTIONS[keyof typeof COLLECTIONS];

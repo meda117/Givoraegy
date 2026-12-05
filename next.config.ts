@@ -44,7 +44,7 @@ const nextConfig: NextConfig = {
       },
     ],
   },
-  serverExternalPackages: ['firebase-admin'],
+  serverExternalPackages: ['firebase-admin', 'web-push'],
   devIndicators: false,
   async headers() {
     const noStoreHeaders = [

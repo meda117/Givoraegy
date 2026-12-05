@@ -3,6 +3,9 @@ import { createContext, useContext, useState, useEffect, ReactNode } from 'react
 import {
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile as firebaseUpdateProfile,
   signOut as firebaseSignOut,
   onAuthStateChanged,
   User,
@@ -26,15 +29,32 @@ export interface CustomerProfile {
   uid: string;
   email: string;
   displayName: string;
+  firstName?: string;
+  lastName?: string;
+  username?: string;
   photoURL?: string;
   phone?: string;
+  whatsappNumber?: string;
   governorate?: string;
   city?: string;
+  authProvider?: 'google' | 'password';
+  registeredFromApp?: boolean;
   savedAddresses?: CustomerAddress[];
   createdAt?: string;
   lastLoginAt?: string;
   ordersCount?: number;
   totalSpent?: number;
+}
+
+export interface RegisterCustomerInput {
+  firstName: string;
+  lastName: string;
+  username: string;
+  email: string;
+  phone: string;
+  whatsappNumber: string;
+  password: string;
+  registeredFromApp?: boolean;
 }
 
 interface CustomerAuthContextType {
@@ -44,7 +64,9 @@ interface CustomerAuthContextType {
   isAuthModalOpen: boolean;
   openAuthModal: () => void;
   closeAuthModal: () => void;
-  loginWithGoogle: () => Promise<{ success: boolean; error?: string }>;
+  loginWithGoogle: (fromApp?: boolean) => Promise<{ success: boolean; error?: string }>;
+  loginWithCredentials: (identifier: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  registerWithEmail: (input: RegisterCustomerInput) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   updateProfile: (updates: Partial<CustomerProfile>) => Promise<boolean>;
   saveAddress: (address: Omit<CustomerAddress, 'id'>, editId?: string) => Promise<boolean>;
@@ -53,6 +75,43 @@ interface CustomerAuthContextType {
 }
 
 const CustomerAuthContext = createContext<CustomerAuthContextType | undefined>(undefined);
+
+async function syncCustomerProfileServer(
+  user: User,
+  extra: Partial<CustomerProfile>
+): Promise<CustomerProfile | null> {
+  try {
+    const idToken = await user.getIdToken();
+    const res = await fetch('/api/customers/sync', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        firstName: extra.firstName || '',
+        lastName: extra.lastName || '',
+        displayName: extra.displayName || user.displayName || '',
+        username: extra.username || '',
+        email: extra.email || user.email || '',
+        phone: extra.phone || user.phoneNumber || '',
+        whatsappNumber: extra.whatsappNumber || extra.phone || user.phoneNumber || '',
+        photoURL: extra.photoURL || user.photoURL || '',
+        authProvider: extra.authProvider || 'google',
+        registeredFromApp: Boolean(extra.registeredFromApp),
+      }),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json?.success && json?.profile) {
+        return json.profile as CustomerProfile;
+      }
+    }
+  } catch (err) {
+    console.warn('Customer server sync skipped, using client Firestore:', err);
+  }
+  return null;
+}
 
 export function CustomerAuthProvider({ children }: { children: ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -77,9 +136,24 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
         .then(async (result) => {
           if (result?.user) {
             const user = result.user;
+            const isStandalone =
+              typeof window !== 'undefined' &&
+              Boolean(
+                window.matchMedia?.('(display-mode: standalone)')?.matches ||
+                  (window.navigator as any).standalone === true
+              );
+            const synced = await syncCustomerProfileServer(user, {
+              authProvider: 'google',
+              registeredFromApp: isStandalone,
+            });
+            if (synced) {
+              setCustomer(synced);
+              localStorage.setItem('givora_customer_session', JSON.stringify(synced));
+              return;
+            }
+
             const docRef = doc(db, COLLECTIONS.CUSTOMERS, user.uid);
             const snap = await getDoc(docRef);
-
             let profileData: CustomerProfile;
             if (snap.exists()) {
               profileData = snap.data() as CustomerProfile;
@@ -96,13 +170,16 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
                 displayName: user.displayName || 'عميل جيفورا',
                 photoURL: user.photoURL || '',
                 phone: user.phoneNumber || '',
+                whatsappNumber: user.phoneNumber || '',
+                authProvider: 'google',
+                registeredFromApp: isStandalone,
                 savedAddresses: [],
                 createdAt: new Date().toISOString(),
                 lastLoginAt: new Date().toISOString(),
                 ordersCount: 0,
                 totalSpent: 0,
               };
-              await setDoc(docRef, profileData);
+              await setDoc(docRef, profileData, { merge: true });
             }
 
             setCustomer(profileData);
@@ -113,22 +190,11 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  // 3. Sync with Firebase Auth state listener (Google Customers ONLY)
+  // 3. Sync with Firebase Auth state listener (both Google & Email/Password storefront customers)
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user) {
-        // STRICT SEPARATION: Ensure this user is a genuine Google-authenticated customer
-        const isGoogleAuth = user.providerData?.some((p) => p.providerId === 'google.com');
-        const hasCustomerSession = typeof window !== 'undefined' && localStorage.getItem('givora_customer_session');
-
-        if (!isGoogleAuth && !hasCustomerSession) {
-          // Do NOT treat admin/password users as customers
-          setCustomer(null);
-          setIsLoading(false);
-          return;
-        }
-
         try {
           const docRef = doc(db, COLLECTIONS.CUSTOMERS, user.uid);
           const snap = await getDoc(docRef);
@@ -145,26 +211,28 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
             setCustomer(updated);
             localStorage.setItem('givora_customer_session', JSON.stringify(updated));
 
-            // Silently update last login
             updateDoc(docRef, {
               lastLoginAt: new Date().toISOString(),
               photoURL: user.photoURL || data.photoURL || '',
             }).catch(() => {});
           } else {
-            // First time user registered via Google
+            const isGoogle = user.providerData?.some((p) => p.providerId === 'google.com');
             const newCust: CustomerProfile = {
               uid: user.uid,
               email: user.email || '',
               displayName: user.displayName || 'عميل جيفورا',
               photoURL: user.photoURL || '',
               phone: user.phoneNumber || '',
+              whatsappNumber: user.phoneNumber || '',
+              authProvider: isGoogle ? 'google' : 'password',
               savedAddresses: [],
               createdAt: new Date().toISOString(),
               lastLoginAt: new Date().toISOString(),
               ordersCount: 0,
               totalSpent: 0,
             };
-            await setDoc(docRef, newCust);
+            await setDoc(docRef, newCust, { merge: true }).catch(() => {});
+            syncCustomerProfileServer(user, newCust).catch(() => {});
             setCustomer(newCust);
             localStorage.setItem('givora_customer_session', JSON.stringify(newCust));
           }
@@ -184,7 +252,7 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
   const openAuthModal = () => setIsAuthModalOpen(true);
   const closeAuthModal = () => setIsAuthModalOpen(false);
 
-  const loginWithGoogle = async (): Promise<{ success: boolean; error?: string }> => {
+  const loginWithGoogle = async (fromApp = false): Promise<{ success: boolean; error?: string }> => {
     try {
       const provider = new GoogleAuthProvider();
       provider.addScope('email');
@@ -196,7 +264,6 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
         const res = await signInWithPopup(auth, provider);
         user = res.user;
       } catch (popupErr: any) {
-        // Fallback to redirect if popup is blocked by browser
         if (popupErr.code === 'auth/popup-blocked') {
           const { signInWithRedirect } = await import('firebase/auth');
           await signInWithRedirect(auth, provider);
@@ -205,32 +272,53 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
         throw popupErr;
       }
 
-      const docRef = doc(db, COLLECTIONS.CUSTOMERS, user.uid);
-      const snap = await getDoc(docRef);
+      const nameParts = (user.displayName || '').trim().split(/\s+/);
+      const synced = await syncCustomerProfileServer(user, {
+        firstName: nameParts[0] || '',
+        lastName: nameParts.slice(1).join(' ') || '',
+        displayName: user.displayName || 'عميل جيفورا',
+        email: user.email || '',
+        photoURL: user.photoURL || '',
+        phone: user.phoneNumber || '',
+        whatsappNumber: user.phoneNumber || '',
+        authProvider: 'google',
+        registeredFromApp: fromApp,
+      });
 
       let profileData: CustomerProfile;
-      if (snap.exists()) {
-        profileData = snap.data() as CustomerProfile;
-        profileData.lastLoginAt = new Date().toISOString();
-        if (user.photoURL) profileData.photoURL = user.photoURL;
-        await updateDoc(docRef, {
-          lastLoginAt: profileData.lastLoginAt,
-          photoURL: profileData.photoURL || '',
-        });
+      if (synced) {
+        profileData = synced;
       } else {
-        profileData = {
-          uid: user.uid,
-          email: user.email || '',
-          displayName: user.displayName || 'عميل جيفورا',
-          photoURL: user.photoURL || '',
-          phone: user.phoneNumber || '',
-          savedAddresses: [],
-          createdAt: new Date().toISOString(),
-          lastLoginAt: new Date().toISOString(),
-          ordersCount: 0,
-          totalSpent: 0,
-        };
-        await setDoc(docRef, profileData);
+        const docRef = doc(db, COLLECTIONS.CUSTOMERS, user.uid);
+        const snap = await getDoc(docRef);
+        if (snap.exists()) {
+          profileData = snap.data() as CustomerProfile;
+          profileData.lastLoginAt = new Date().toISOString();
+          if (user.photoURL) profileData.photoURL = user.photoURL;
+          await updateDoc(docRef, {
+            lastLoginAt: profileData.lastLoginAt,
+            photoURL: profileData.photoURL || '',
+          }).catch(() => {});
+        } else {
+          profileData = {
+            uid: user.uid,
+            email: user.email || '',
+            firstName: nameParts[0] || '',
+            lastName: nameParts.slice(1).join(' ') || '',
+            displayName: user.displayName || 'عميل جيفورا',
+            photoURL: user.photoURL || '',
+            phone: user.phoneNumber || '',
+            whatsappNumber: user.phoneNumber || '',
+            authProvider: 'google',
+            registeredFromApp: fromApp,
+            savedAddresses: [],
+            createdAt: new Date().toISOString(),
+            lastLoginAt: new Date().toISOString(),
+            ordersCount: 0,
+            totalSpent: 0,
+          };
+          await setDoc(docRef, profileData, { merge: true });
+        }
       }
 
       setCustomer(profileData);
@@ -246,6 +334,165 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
         errorMsg = 'تعذر الاتصال بالشبكة. تحقق من اتصالك بالإنترنت.';
       } else if (err.code === 'auth/operation-not-allowed') {
         errorMsg = 'تسجيل الدخول عبر Google غير مفعل في إعدادات Firebase.';
+      }
+      return { success: false, error: errorMsg };
+    }
+  };
+
+  const loginWithCredentials = async (
+    identifier: string,
+    password: string
+  ): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const cleanId = identifier.trim();
+      if (!cleanId || !password) {
+        return { success: false, error: 'يرجى إدخال اسم المستخدم أو البريد الإلكتروني وكلمة المرور.' };
+      }
+
+      let resolvedEmail = cleanId.toLowerCase();
+      if (!cleanId.includes('@')) {
+        const lookupRes = await fetch('/api/auth/resolve-username', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: cleanId }),
+        });
+        const lookupData = await lookupRes.json().catch(() => ({}));
+        if (!lookupRes.ok || !lookupData?.found || !lookupData?.email) {
+          return {
+            success: false,
+            error: 'اسم المستخدم غير مسجل. تأكد من كتابته بشكل صحيح أو أنشئ حساباً جديداً.',
+          };
+        }
+        resolvedEmail = lookupData.email;
+      }
+
+      const cred = await signInWithEmailAndPassword(auth, resolvedEmail, password);
+      const user = cred.user;
+
+      const synced = await syncCustomerProfileServer(user, {
+        email: resolvedEmail,
+        authProvider: 'password',
+      });
+
+      let profileData: CustomerProfile | null = synced;
+      if (!profileData) {
+        const snap = await getDoc(doc(db, COLLECTIONS.CUSTOMERS, user.uid));
+        if (snap.exists()) {
+          profileData = snap.data() as CustomerProfile;
+        } else {
+          profileData = {
+            uid: user.uid,
+            email: resolvedEmail,
+            displayName: user.displayName || 'عميل جيفورا',
+            authProvider: 'password',
+            savedAddresses: [],
+            createdAt: new Date().toISOString(),
+            lastLoginAt: new Date().toISOString(),
+            ordersCount: 0,
+            totalSpent: 0,
+          };
+          await setDoc(doc(db, COLLECTIONS.CUSTOMERS, user.uid), profileData, { merge: true }).catch(() => {});
+        }
+      }
+
+      setCustomer(profileData);
+      localStorage.setItem('givora_customer_session', JSON.stringify(profileData));
+      closeAuthModal();
+      return { success: true };
+    } catch (err: any) {
+      console.error('Credential Sign-In Error:', err);
+      let errorMsg = 'بيانات الدخول غير صحيحة. تأكد من اسم المستخدم وكلمة المرور.';
+      if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password') {
+        errorMsg = 'اسم المستخدم أو كلمة المرور غير صحيحة.';
+      } else if (err.code === 'auth/too-many-requests') {
+        errorMsg = 'محاولات دخول كثيرة متتالية. انتظر دقيقة وحاول مرة أخرى.';
+      } else if (err.code === 'auth/network-request-failed') {
+        errorMsg = 'تعذر الاتصال بالإنترنت. تحقق من الشبكة وحاول مرة أخرى.';
+      }
+      return { success: false, error: errorMsg };
+    }
+  };
+
+  const registerWithEmail = async (
+    input: RegisterCustomerInput
+  ): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const firstName = input.firstName.trim();
+      const lastName = input.lastName.trim();
+      const username = input.username.trim().toLowerCase().replace(/^@+/, '');
+      const email = input.email.trim().toLowerCase();
+      const phone = input.phone.trim();
+      const whatsappNumber = (input.whatsappNumber || phone).trim();
+      const fullName = `${firstName} ${lastName}`.trim();
+
+      if (!firstName || !lastName) {
+        return { success: false, error: 'يرجى كتابة الاسم الأول واسم العائلة.' };
+      }
+      if (!username || username.length < 3 || !/^[a-z0-9._-]+$/.test(username)) {
+        return {
+          success: false,
+          error: 'اسم المستخدم يجب أن يكون 3 أحرف إنجليزية أو أرقام على الأقل بدون مسافات.',
+        };
+      }
+
+      // Check username uniqueness before creating auth account
+      const checkRes = await fetch(`/api/auth/resolve-username?check=${encodeURIComponent(username)}`);
+      if (checkRes.ok) {
+        const checkData = await checkRes.json();
+        if (checkData.available === false) {
+          return {
+            success: false,
+            error: 'اسم المستخدم ده محجوز بالفعل، جرّب اسم مستخدم تاني.',
+          };
+        }
+      }
+
+      const cred = await createUserWithEmailAndPassword(auth, email, input.password);
+      const user = cred.user;
+      await firebaseUpdateProfile(user, { displayName: fullName }).catch(() => {});
+
+      const profileInput: CustomerProfile = {
+        uid: user.uid,
+        email,
+        firstName,
+        lastName,
+        displayName: fullName,
+        username,
+        phone,
+        whatsappNumber,
+        authProvider: 'password',
+        registeredFromApp: Boolean(input.registeredFromApp),
+        savedAddresses: [],
+        createdAt: new Date().toISOString(),
+        lastLoginAt: new Date().toISOString(),
+        ordersCount: 0,
+        totalSpent: 0,
+      };
+
+      // Sync to Admin CRM (customers + users + usernames) via verified Admin SDK route
+      const synced = await syncCustomerProfileServer(user, profileInput);
+      const finalProfile = synced || profileInput;
+
+      // Also ensure client Firestore doc is written if server sync fell back
+      if (!synced) {
+        await setDoc(doc(db, COLLECTIONS.CUSTOMERS, user.uid), finalProfile, { merge: true }).catch(() => {});
+      }
+
+      setCustomer(finalProfile);
+      localStorage.setItem('givora_customer_session', JSON.stringify(finalProfile));
+      closeAuthModal();
+      return { success: true };
+    } catch (err: any) {
+      console.error('Register Error:', err);
+      let errorMsg = 'تعذر إنشاء الحساب. يرجى المحاولة مرة أخرى.';
+      if (err.code === 'auth/email-already-in-use') {
+        errorMsg = 'هذا البريد الإلكتروني مسجل بالفعل — يمكنك تسجيل الدخول مباشرة.';
+      } else if (err.code === 'auth/weak-password') {
+        errorMsg = 'كلمة المرور ضعيفة، يجب أن تكون 6 أحرف أو أرقام على الأقل.';
+      } else if (err.code === 'auth/invalid-email') {
+        errorMsg = 'صيغة البريد الإلكتروني غير صحيحة.';
+      } else if (err.code === 'auth/operation-not-allowed') {
+        errorMsg = 'يرجى تفعيل Email/Password في إعدادات Firebase Authentication.';
       }
       return { success: false, error: errorMsg };
     }
@@ -327,7 +574,6 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
       const existing = customer.savedAddresses || [];
       const nextAddresses = existing.filter((a) => a.id !== id);
 
-      // If we deleted the default, set the first remaining one as default
       if (nextAddresses.length > 0 && !nextAddresses.some((a) => a.isDefault)) {
         nextAddresses[0].isDefault = true;
       }
@@ -379,6 +625,8 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
         openAuthModal,
         closeAuthModal,
         loginWithGoogle,
+        loginWithCredentials,
+        registerWithEmail,
         logout,
         updateProfile,
         saveAddress,

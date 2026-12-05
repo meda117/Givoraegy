@@ -25,6 +25,41 @@ async function tryGetAdminDb() {
 }
 
 /**
+ * GET /api/admin/customers
+ * Returns all registered customer profiles from Firestore using Firebase Admin SDK.
+ */
+export async function GET() {
+  try {
+    const session = await getAdminSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const adminDb = await tryGetAdminDb();
+    if (!adminDb) {
+      return NextResponse.json({ customers: [] });
+    }
+
+    const snap = await adminDb.collection(COLLECTIONS.CUSTOMERS).get();
+    const customers = snap.docs.map((d) => ({
+      id: d.id,
+      ...d.data(),
+    }));
+
+    return NextResponse.json(
+      { customers },
+      { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+    );
+  } catch (error: any) {
+    console.error('Admin GET /api/admin/customers error:', error);
+    return NextResponse.json(
+      { error: error?.message || 'Failed to load customers' },
+      { status: 500 }
+    );
+  }
+}
+
+/**
  * DELETE /api/admin/customers
  * Permanently removes a customer profile (and optionally their linked orders + tracking mirrors)
  * from Firebase Firestore to reclaim storage & document limits.

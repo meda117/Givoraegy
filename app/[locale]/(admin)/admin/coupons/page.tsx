@@ -96,6 +96,23 @@ export default function AdminCouponsPage() {
       await setDoc(doc(db, COLLECTIONS.COUPONS, newId), newCoupon);
       invalidateCache(CACHE_KEY);
       setCoupons((prev) => [...prev, newCoupon]);
+
+      // Auto-broadcast luxury offer push notification to all app subscribers (non-blocking)
+      fetch('/api/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'offer',
+          target: 'customers',
+          title:
+            newCoupon.discountType === 'percentage'
+              ? `عرض حصري من GIVORA — خصم ${newCoupon.discountValue}%`
+              : `عرض حصري من GIVORA — خصم ${newCoupon.discountValue} ج.م`,
+          body: `استخدم كود الخصم ${newCoupon.code} عند إتمام طلبك الآن واستمتع بالعرض فوراً!`,
+          url: '/ar',
+        }),
+      }).catch(() => {});
+
       setCode('');
       setValue('');
       setExpiresAt('');

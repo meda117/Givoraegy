@@ -1,0 +1,139 @@
+'use client';
+import { useState, useEffect } from 'react';
+import { Bell, X, CheckCircle2, Loader2 } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { useCustomerAuth } from '@/lib/store/customer-auth-context';
+import { usePwa } from '@/lib/store/pwa-context';
+import {
+  isPushSupported,
+  getNotificationPermission,
+  subscribeToPush,
+  syncExistingPushSubscription,
+} from '@/lib/push/client';
+
+const DISMISS_KEY = 'givora_push_optin_dismissed_at';
+const DISMISS_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function PushOptInBanner() {
+  const pathname = usePathname();
+  const isAr = !pathname.startsWith('/en');
+  const { customer } = useCustomerAuth();
+  const { isStandalone } = usePwa();
+
+  const [visible, setVisible] = useState(false);
+  const [enabling, setEnabling] = useState(false);
+  const [enabledSuccess, setEnabledSuccess] = useState(false);
+
+  // Silently sync existing granted push subscription with signed-in customer info
+  useEffect(() => {
+    if (!isPushSupported()) return;
+    if (getNotificationPermission() === 'granted') {
+      syncExistingPushSubscription({
+        role: 'customer',
+        customerId: customer?.uid || '',
+        email: customer?.email || '',
+        phone: customer?.phone || '',
+        isStandalone,
+      });
+      setVisible(false);
+      return;
+    }
+
+    // Show clean opt-in bar inside installed app OR for signed-in customers if permission is still 'default'
+    if (getNotificationPermission() !== 'default') return;
+    if (!isStandalone && !customer?.uid) return;
+
+    try {
+      const dismissedAt = Number(localStorage.getItem(DISMISS_KEY) || '0');
+      if (dismissedAt && Date.now() - dismissedAt < DISMISS_TTL_MS) return;
+    } catch {}
+
+    const timer = setTimeout(() => setVisible(true), 4500);
+    return () => clearTimeout(timer);
+  }, [customer?.uid, customer?.email, customer?.phone, isStandalone]);
+
+  if (!visible || pathname.includes('/admin') || pathname.includes('/checkout')) return null;
+
+  const handleDismiss = () => {
+    setVisible(false);
+    try {
+      localStorage.setItem(DISMISS_KEY, String(Date.now()));
+    } catch {}
+  };
+
+  const handleEnable = async () => {
+    setEnabling(true);
+    const res = await subscribeToPush({
+      role: 'customer',
+      customerId: customer?.uid || '',
+      email: customer?.email || '',
+      phone: customer?.phone || '',
+      isStandalone,
+    });
+    setEnabling(false);
+    if (res.success) {
+      setEnabledSuccess(true);
+      setTimeout(() => setVisible(false), 2000);
+    } else if (res.permission === 'denied') {
+      setVisible(false);
+    }
+  };
+
+  return (
+    <div className="fixed top-20 start-3 end-3 sm:start-auto sm:end-6 sm:w-[370px] z-40 print:hidden animate-in fade-in slide-in-from-top-3 duration-300">
+      <div className="rounded-xl bg-white/95 dark:bg-[#141414]/95 backdrop-blur-xl border border-neutral-200 dark:border-neutral-800 shadow-[0_18px_45px_-12px_rgba(0,0,0,0.3)] p-3.5 flex items-start gap-3">
+        <div className="w-9 h-9 rounded-full bg-neutral-950 text-[#D4AF37] dark:bg-white dark:text-neutral-950 flex items-center justify-center shrink-0">
+          {enabledSuccess ? <CheckCircle2 className="h-4 w-4 text-emerald-500" /> : <Bell className="h-4 w-4" />}
+        </div>
+
+        <div className="flex-1 min-w-0">
+          {enabledSuccess ? (
+            <p className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400 pt-1">
+              {isAr ? 'تم تفعيل إشعارات جيفورا بنجاح!' : 'Givora notifications enabled!'}
+            </p>
+          ) : (
+            <>
+              <p className="text-xs font-extrabold text-neutral-950 dark:text-white">
+                {isAr ? 'فعّل إشعارات جيفورا الحصرية' : 'Enable Givora Notifications'}
+              </p>
+              <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5 leading-snug">
+                {isAr
+                  ? 'خليك أول واحد يعرف بالمنتجات الجديدة والعروض والخصومات وتحديثات طلبك.'
+                  : 'Be the first to know about new drops, exclusive discounts & order updates.'}
+              </p>
+              <div className="flex items-center gap-2 mt-2.5">
+                <button
+                  type="button"
+                  onClick={handleEnable}
+                  disabled={enabling}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-[11px] font-extrabold hover:opacity-90 cursor-pointer disabled:opacity-60"
+                >
+                  {enabling ? <Loader2 className="h-3 w-3 animate-spin" /> : <Bell className="h-3 w-3" />}
+                  <span>{isAr ? 'تفعيل الإشعارات' : 'Enable Now'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDismiss}
+                  className="text-[11px] font-semibold text-neutral-500 hover:text-neutral-900 dark:hover:text-white px-2 py-1 cursor-pointer"
+                >
+                  {isAr ? 'لاحقاً' : 'Later'}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        {!enabledSuccess && (
+          <button
+            type="button"
+            onClick={handleDismiss}
+            className="text-neutral-400 hover:text-neutral-900 dark:hover:text-white p-1 cursor-pointer"
+            aria-label="Close"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

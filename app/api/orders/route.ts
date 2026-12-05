@@ -5,6 +5,7 @@ import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { getAdminSession } from '@/lib/firebase/admin-auth';
 import { buildPublicTrackingDoc, normalizeOrderCode } from '@/lib/firebase/order-tracking';
+import { sendLuxuryPushNotification } from '@/lib/push/server';
 
 export const runtime = 'nodejs';
 
@@ -208,6 +209,16 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Instant push notification to subscribed GIVORA Admin app devices (non-blocking)
+    sendLuxuryPushNotification({
+      type: 'admin_new_order',
+      target: 'admins',
+      title: `طلب جديد في GIVORA — #${orderNumber}`,
+      body: `من ${body.customerName || body.shippingAddress?.fullName || 'عميل جديد'} بقيمة ${order.total} ج.م • اضغط لمراجعة الطلب`,
+      url: '/ar/admin/orders',
+      logToHistory: false,
+    }).catch(() => {});
+
     return NextResponse.json({
       success: true,
       orderId,
@@ -256,12 +267,52 @@ export async function PATCH(request: NextRequest) {
       try {
         const orderSnap = await adminDb.collection(COLLECTIONS.ORDERS).doc(orderId).get();
         if (orderSnap.exists) {
-          const trackingDoc = stripUndefinedDeep(buildPublicTrackingDoc(orderId, orderSnap.data()));
+          const orderData = orderSnap.data() || {};
+          const trackingDoc = stripUndefinedDeep(buildPublicTrackingDoc(orderId, orderData));
           await adminDb
             .collection(COLLECTIONS.ORDER_TRACKING)
             .doc(trackingDoc.orderNumber)
             .set(trackingDoc, { merge: true });
           trackingSynced = true;
+
+          // Notify customer instantly on their mobile device when order status changes
+          if (updates.status) {
+            const statusMessages: Record<string, { title: string; body: string }> = {
+              confirmed: {
+                title: `تم تأكيد طلبك #${trackingDoc.orderNumber}`,
+                body: 'تمت مراجعة وتأكيد طلبك في GIVORA بنجاح وسيبدأ تجهيزه قريباً.',
+              },
+              preparing: {
+                title: `جاري تجهيز طلبك #${trackingDoc.orderNumber}`,
+                body: 'فريق GIVORA يقوم الآن بتجهيز وتغليف طلبك بأعلى عناية.',
+              },
+              ready_for_shipping: {
+                title: `طلبك #${trackingDoc.orderNumber} جاهز للشحن`,
+                body: 'تم تغليف طلبك بالكامل وجاري تسليمه لشركة الشحن.',
+              },
+              shipped: {
+                title: `طلبك #${trackingDoc.orderNumber} في الطريق إليك!`,
+                body: 'طلبك خرج الآن مع المندوب — تابع حالة التوصيل لحظة بلحظة من تطبيق GIVORA.',
+              },
+              delivered: {
+                title: `تم تسليم طلبك #${trackingDoc.orderNumber}`,
+                body: 'شكراً لتسوقك من GIVORA — نتمنى أن ينال طلبك إعجابك!',
+              },
+            };
+            const msg = statusMessages[String(updates.status)];
+            if (msg) {
+              sendLuxuryPushNotification({
+                type: 'order_status',
+                target: 'user',
+                customerId: orderData.customerId || '',
+                customerPhone: orderData.phone || orderData.shippingAddress?.phone || '',
+                title: msg.title,
+                body: msg.body,
+                url: '/ar/track-order',
+                logToHistory: false,
+              }).catch(() => {});
+            }
+          }
         } else if (orderNumber) {
           const code = normalizeOrderCode(orderNumber);
           await adminDb

@@ -1,22 +1,82 @@
 // ============================================================
-// GIVORA — ZERO-STALE-CACHE PWA SERVICE WORKER
-// Satisfies native Android/Chrome/Edge PWA installability while
-// ALWAYS fetching live pages & APIs from the network (zero stale cache!).
+// GIVORA — ZERO-STALE-CACHE PWA SERVICE WORKER + WEB PUSH
+// 1. Always fetches live pages/APIs from network (zero stale cache!)
+// 2. Receives & displays rich luxury GIVORA push notifications even when closed!
 // ============================================================
 
-const SW_VERSION = 'givora-pwa-v1';
-
-self.addEventListener('install', (event) => {
+self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      // Clear any old caches so users never see stale content
       const keys = await caches.keys();
       await Promise.all(keys.map((k) => caches.delete(k)));
       await self.clients.claim();
+    })()
+  );
+});
+
+// Rich Luxury Push Notifications Handler (works even when app & browser are closed)
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'GIVORA — جيفورا',
+    body: 'اكتشف أحدث العروض والمنتجات المميزة في جيفورا الآن.',
+    url: '/ar',
+    image: '',
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    tag: 'givora-notification',
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = { ...payload, ...parsed };
+    } catch {
+      payload.body = event.data.text() || payload.body;
+    }
+  }
+
+  const options = {
+    body: payload.body,
+    icon: payload.icon || '/icon-192.png',
+    badge: payload.badge || '/icon-192.png',
+    ...(payload.image ? { image: payload.image } : {}),
+    tag: payload.tag || 'givora-notification',
+    renotify: true,
+    dir: 'rtl',
+    lang: 'ar',
+    vibrate: [120, 60, 120],
+    data: {
+      url: payload.url || '/ar',
+    },
+  };
+
+  event.waitUntil(self.registration.showNotification(payload.title, options));
+});
+
+// Open the exact product / offer / order page when customer taps notification
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/ar';
+
+  event.waitUntil(
+    (async () => {
+      const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of allClients) {
+        if ('focus' in client) {
+          await client.focus();
+          if ('navigate' in client) {
+            await client.navigate(targetUrl).catch(() => {});
+          }
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        await self.clients.openWindow(targetUrl);
+      }
     })()
   );
 });
@@ -25,7 +85,6 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
-  // Always go straight to network for live data — only show luxury offline fallback on navigation failure
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req).catch(

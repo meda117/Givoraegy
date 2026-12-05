@@ -3,6 +3,8 @@ import { StoreFooter } from '@/components/store/layout/footer';
 import { AnnouncementBar, type AnnouncementBarConfig } from '@/components/store/layout/announcement-bar';
 import { FloatingConcierge } from '@/components/store/layout/floating-concierge';
 import { AppSplashScreen } from '@/components/store/pwa/app-splash-screen';
+import { AppAuthGate } from '@/components/store/pwa/app-auth-gate';
+import { PushOptInBanner } from '@/components/store/pwa/push-opt-in-banner';
 import { MobileBottomNav } from '@/components/store/pwa/mobile-bottom-nav';
 import { getWebsiteSettingRest } from '@/lib/firebase/rest';
 
@@ -54,6 +56,8 @@ export default async function StoreLayout({ children }: { children: React.ReactN
   return (
     <>
       <AppSplashScreen />
+      <AppAuthGate />
+      <PushOptInBanner />
       <AnnouncementBar initialConfig={initialAnnouncement} />
       <StoreHeader />
       <main className="min-h-screen">
