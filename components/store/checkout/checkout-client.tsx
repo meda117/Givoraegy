@@ -47,6 +47,7 @@ import { Button } from '@/components/ui/button';
 import { ReceiptUploader } from './receipt-uploader';
 import { OrderStatusTracker } from '@/components/store/track/order-status-tracker';
 import { generateOrderNumber, formatPrice, isValidEgyptianPhone } from '@/lib/utils';
+import { trackPixelInitiateCheckout, trackPixelPurchase } from '@/lib/marketing/pixels';
 import { useCartStore } from '@/lib/store/cart';
 import { useCustomerAuth } from '@/lib/store/customer-auth-context';
 import { usePwa } from '@/lib/store/pwa-context';
@@ -248,6 +249,27 @@ export function CheckoutClient({
   const [liveOrderUpdatedAt, setLiveOrderUpdatedAt] = useState<string>('');
   const [livePaymentVerification, setLivePaymentVerification] = useState<string | null>(null);
   const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
+
+  // Fire InitiateCheckout once on mount across Meta / TikTok / Google Pixels
+  useEffect(() => {
+    try {
+      const store = useCartStore.getState();
+      if (store.items.length > 0) {
+        trackPixelInitiateCheckout(
+          store.items.map((it) => ({
+            id: it.productId,
+            name:
+              typeof it.productName === 'object'
+                ? it.productName?.ar || it.productName?.en || 'منتج جيفورا'
+                : String(it.productName || 'منتج جيفورا'),
+            price: (Number(it.unitPrice) || 0) + (Number(it.customizationPrice) || 0),
+            quantity: Number(it.quantity) || 1,
+          })),
+          store.getSubtotal()
+        );
+      }
+    } catch {}
+  }, []);
 
   // Real-time Firestore subscriptions for payment methods, shipping/governorates, and global store info
   useEffect(() => {
@@ -1168,6 +1190,21 @@ export function CheckoutClient({
         localStorage.setItem('givora_recent_order_codes', JSON.stringify(updatedCodes));
       } catch {}
       markAbandonedCartRecovered(num);
+      // Fire Purchase conversion across Meta, TikTok & Google Pixels (matched by Product ID + Order Number)
+      trackPixelPurchase({
+        orderNumber: num,
+        totalValue: orderSnapshot.total,
+        shipping: orderSnapshot.shippingFee,
+        items: orderSnapshot.items.map((it: any) => ({
+          id: it.productId || it.id,
+          name:
+            typeof it.productName === 'object'
+              ? it.productName?.ar || it.productName?.en || 'منتج جيفورا'
+              : String(it.productName || 'منتج جيفورا'),
+          price: (Number(it.unitPrice) || 0) + (Number(it.customizationPrice) || 0),
+          quantity: Number(it.quantity) || 1,
+        })),
+      });
       clearCart();
       setOrderSuccess(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });

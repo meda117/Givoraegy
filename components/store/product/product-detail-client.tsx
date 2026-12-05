@@ -32,6 +32,7 @@ import { useCartStore } from '@/lib/store/cart';
 import { useWishlistStore } from '@/lib/store/wishlist';
 import { getMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
 import { cn, formatPrice, calculateDiscount, t } from '@/lib/utils';
+import { trackPixelViewContent } from '@/lib/marketing/pixels';
 import { ProductReviews } from './product-reviews';
 import { RelatedProducts } from './related-products';
 import type { Locale, Product, OrderCustomizationSnapshot, ProductVariationItem, MainCategoryConfig } from '@/types';
@@ -52,6 +53,24 @@ export function ProductDetailClient({
   const isAr = locale === 'ar';
   const [liveProduct, setLiveProduct] = useState<Product | null>(initialProduct);
   const [isClientLoading, setIsClientLoading] = useState(!initialProduct);
+
+  // Fire ViewContent across Meta / TikTok / Google Pixels matched by Firestore Product ID
+  useEffect(() => {
+    if (!liveProduct?.id) return;
+    const pBase = Number((liveProduct as any).basePrice ?? (liveProduct as any).price ?? 0);
+    const pDisc = Number((liveProduct as any).discountedPrice ?? 0);
+    const effectivePrice = pDisc > 0 && pDisc < pBase ? pDisc : pBase;
+    const pName =
+      typeof liveProduct.name === 'object'
+        ? liveProduct.name?.ar || liveProduct.name?.en || 'منتج جيفورا'
+        : String(liveProduct.name || 'منتج جيفورا');
+    trackPixelViewContent({
+      id: liveProduct.id,
+      name: pName,
+      price: effectivePrice,
+      category: (liveProduct as any).categoryNameAr || (liveProduct as any).categoryId || '',
+    });
+  }, [liveProduct?.id]);
 
   useEffect(() => {
     if (liveProduct) return;

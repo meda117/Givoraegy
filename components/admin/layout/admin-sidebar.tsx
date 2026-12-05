@@ -22,6 +22,7 @@ import {
   X,
   CreditCard,
   Bell,
+  Radio,
 } from 'lucide-react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
@@ -118,6 +119,12 @@ const NAV_GROUPS: NavGroup[] = [
         icon: Bell,
         label: { ar: 'إشعارات التطبيق', en: 'Push Notifications' },
         href: '/admin/notifications',
+      },
+      {
+        id: 'pixels',
+        icon: Radio,
+        label: { ar: 'البيكسل وكتالوج الإعلانات', en: 'Pixels & Catalog' },
+        href: '/admin/pixels',
       },
       {
         id: 'reviews',

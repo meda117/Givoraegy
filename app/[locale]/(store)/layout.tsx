@@ -6,7 +6,9 @@ import { AppSplashScreen } from '@/components/store/pwa/app-splash-screen';
 import { AppAuthGate } from '@/components/store/pwa/app-auth-gate';
 import { PushOptInBanner } from '@/components/store/pwa/push-opt-in-banner';
 import { MobileBottomNav } from '@/components/store/pwa/mobile-bottom-nav';
+import { MarketingPixelScripts } from '@/components/store/marketing/pixel-scripts';
 import { getWebsiteSettingRest } from '@/lib/firebase/rest';
+import type { MarketingPixelsConfig } from '@/lib/marketing/pixels';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -25,9 +27,10 @@ export interface StoreGlobalSettings {
 }
 
 export default async function StoreLayout({ children }: { children: React.ReactNode }) {
-  const [initialAnnouncement, initialGlobal] = await Promise.all([
+  const [initialAnnouncement, initialGlobal, initialPixels] = await Promise.all([
     getWebsiteSettingRest<AnnouncementBarConfig>('announcement_bar'),
     getWebsiteSettingRest<StoreGlobalSettings>('global'),
+    getWebsiteSettingRest<MarketingPixelsConfig>('pixels'),
   ]);
 
   if (initialGlobal?.maintenanceMode === true) {
@@ -55,6 +58,7 @@ export default async function StoreLayout({ children }: { children: React.ReactN
 
   return (
     <>
+      <MarketingPixelScripts initialPixels={initialPixels} />
       <AppSplashScreen />
       <AppAuthGate />
       <PushOptInBanner />

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { getAdminSession } from '@/lib/firebase/admin-auth';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { extractBearerToken, restSetDoc } from '@/lib/firebase/server-firestore';
 
 export const runtime = 'nodejs';
 
@@ -13,6 +14,7 @@ const ALLOWED_SETTINGS_DOCS = new Set([
   'hero_carousel',
   'main_categories',
   'seo',
+  'pixels',
 ]);
 
 function stripUndefinedDeep<T>(value: T): T {
@@ -71,33 +73,50 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Invalid settings payload' }, { status: 400 });
     }
 
-    const adminDb = await tryGetAdminDb();
-    if (!adminDb) {
-      return NextResponse.json(
-        { success: false, error: 'Admin database not initialized' },
-        { status: 503 }
-      );
-    }
-
     const cleanData = stripUndefinedDeep({
       ...data,
       updatedAt: new Date().toISOString(),
     });
 
-    await adminDb
-      .collection(COLLECTIONS.WEBSITE_SETTINGS)
-      .doc(docId)
-      .set(cleanData, { merge });
+    const adminDb = await tryGetAdminDb();
+    if (adminDb) {
+      await adminDb
+        .collection(COLLECTIONS.WEBSITE_SETTINGS)
+        .doc(docId)
+        .set(cleanData, { merge });
 
-    // Optional secondary sync (e.g., shipping <-> global free shipping promo)
-    if (body?.syncDoc && typeof body.syncDoc === 'object') {
-      const syncDocId = typeof body.syncDoc.docId === 'string' ? body.syncDoc.docId.trim() : '';
-      const syncData = body.syncDoc.data;
-      if (syncDocId && ALLOWED_SETTINGS_DOCS.has(syncDocId) && syncData && typeof syncData === 'object') {
-        await adminDb
-          .collection(COLLECTIONS.WEBSITE_SETTINGS)
-          .doc(syncDocId)
-          .set(stripUndefinedDeep({ ...syncData, updatedAt: new Date().toISOString() }), { merge: true });
+      if (body?.syncDoc && typeof body.syncDoc === 'object') {
+        const syncDocId = typeof body.syncDoc.docId === 'string' ? body.syncDoc.docId.trim() : '';
+        const syncData = body.syncDoc.data;
+        if (syncDocId && ALLOWED_SETTINGS_DOCS.has(syncDocId) && syncData && typeof syncData === 'object') {
+          await adminDb
+            .collection(COLLECTIONS.WEBSITE_SETTINGS)
+            .doc(syncDocId)
+            .set(stripUndefinedDeep({ ...syncData, updatedAt: new Date().toISOString() }), { merge: true });
+        }
+      }
+    } else {
+      const idToken = extractBearerToken(req);
+      if (!idToken) {
+        return NextResponse.json(
+          { success: false, error: 'Missing admin auth token' },
+          { status: 401 }
+        );
+      }
+      await restSetDoc(COLLECTIONS.WEBSITE_SETTINGS, docId, cleanData, idToken, merge);
+
+      if (body?.syncDoc && typeof body.syncDoc === 'object') {
+        const syncDocId = typeof body.syncDoc.docId === 'string' ? body.syncDoc.docId.trim() : '';
+        const syncData = body.syncDoc.data;
+        if (syncDocId && ALLOWED_SETTINGS_DOCS.has(syncDocId) && syncData && typeof syncData === 'object') {
+          await restSetDoc(
+            COLLECTIONS.WEBSITE_SETTINGS,
+            syncDocId,
+            stripUndefinedDeep({ ...syncData, updatedAt: new Date().toISOString() }),
+            idToken,
+            true
+          );
+        }
       }
     }
 
