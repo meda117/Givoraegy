@@ -835,17 +835,23 @@ function ProductFormInner() {
       const initialSeoTitleEn = effectiveSeoTitleAr;
       const initialSeoDescEn = effectiveSeoDescAr;
 
-      const docId = editId || `prod_${Date.now()}`;
-      const slugAr =
+      // Collision-proof unique ID so multiple supervisors can publish products simultaneously with zero conflict
+      const uniqueRand =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+          : Math.random().toString(36).slice(2, 10);
+      const docId = editId || `prod_${Date.now()}_${uniqueRand}`;
+      const baseSlugAr =
         nameAr
           .trim()
           .replace(/\s+/g, '-')
           .replace(/[^a-zA-Z0-9\u0621-\u064A-]/g, '') || docId;
+      const slugAr = editId ? baseSlugAr : `${baseSlugAr}-${uniqueRand.slice(0, 4)}`;
       const slugEn =
         initialNameEn
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
-          .replace(/(^-|-$)/g, '') || `item-${docId.slice(-6)}`;
+          .replace(/(^-|-$)/g, '') || `item-${uniqueRand}`;
 
       const badges: string[] = [];
       if (isBestSeller) badges.push('best_seller');
@@ -970,10 +976,11 @@ function ProductFormInner() {
 
       // Auto-broadcast luxury Web Push notification to all app subscribers (non-blocking!)
       if (productPayload.status === 'published') {
-        const pPrice = Number(productPayload.price) || 0;
-        const pCompare = Number(productPayload.compareAtPrice) || 0;
-        const hasDiscount = pCompare > pPrice && pPrice > 0;
-        const discountPct = hasDiscount ? Math.round(((pCompare - pPrice) / pCompare) * 100) : 0;
+        const pBase = Number(productPayload.basePrice) || 0;
+        const pDisc = Number(productPayload.discountedPrice) || 0;
+        const hasDiscount = pDisc > 0 && pDisc < pBase;
+        const activePrice = hasDiscount ? pDisc : pBase;
+        const calcDiscountPct = hasDiscount ? Math.round(((pBase - pDisc) / pBase) * 100) : 0;
         const targetUrl = `/ar/products/${encodeURIComponent(slugAr || docId)}`;
 
         if (!editId) {
@@ -984,11 +991,11 @@ function ProductFormInner() {
               type: hasDiscount ? 'discount' : 'new_product',
               target: 'customers',
               title: hasDiscount
-                ? `وصل حديثاً بخصم ${discountPct}% — ${capturedNameAr}`
+                ? `وصل حديثاً بخصم ${calcDiscountPct}% — ${capturedNameAr}`
                 : `وصل حديثاً في GIVORA — ${capturedNameAr}`,
               body: hasDiscount
-                ? `الآن بسعر ${pPrice} ج.م بدلاً من ${pCompare} ج.م • اطلبه الآن قبل نفاد الكمية!`
-                : `${capturedShortDescAr ? `${capturedShortDescAr.slice(0, 85)} • ` : ''}بسعر ${pPrice} ج.م — اكتشفه الآن في جيفورا!`,
+                ? `الآن بسعر ${pDisc} ج.م بدلاً من ${pBase} ج.م • اطلبه الآن قبل نفاد الكمية!`
+                : `${capturedShortDescAr ? `${capturedShortDescAr.slice(0, 85)} • ` : ''}بسعر ${activePrice} ج.م — اكتشفه الآن في جيفورا!`,
               image: coverUrl || '',
               url: targetUrl,
             }),
@@ -1000,8 +1007,8 @@ function ProductFormInner() {
             body: JSON.stringify({
               type: 'discount',
               target: 'customers',
-              title: `خصم خاص ${discountPct}% في GIVORA — ${capturedNameAr}`,
-              body: `احصل عليه الآن بسعر ${pPrice} ج.م بدلاً من ${pCompare} ج.م لفترة محدودة!`,
+              title: `خصم خاص ${calcDiscountPct}% في GIVORA — ${capturedNameAr}`,
+              body: `احصل عليه الآن بسعر ${pDisc} ج.م بدلاً من ${pBase} ج.م لفترة محدودة!`,
               image: coverUrl || '',
               url: targetUrl,
             }),

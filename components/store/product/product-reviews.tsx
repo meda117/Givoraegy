@@ -144,7 +144,22 @@ export function ProductReviews({ product, locale }: ProductReviewsProps) {
         createdAt: new Date().toISOString(),
       };
 
-      await addDoc(collection(db, 'reviews'), newReviewDoc);
+      let submittedViaApi = false;
+      try {
+        const res = await fetch('/api/reviews', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(newReviewDoc),
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.success) submittedViaApi = true;
+        }
+      } catch {}
+
+      if (!submittedViaApi) {
+        await addDoc(collection(db, 'reviews'), newReviewDoc);
+      }
 
       setSubmitSuccess(true);
       setComment('');

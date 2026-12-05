@@ -15,7 +15,7 @@ export interface AdminSession {
 }
 
 const SESSION_COOKIE_NAME = 'givora_admin_session';
-const SESSION_DURATION_MS = 24 * 60 * 60 * 1000; // 24 hours
+const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days for seamless multi-supervisor Admin App usage
 const SECRET_KEY = process.env.NEXTAUTH_SECRET || process.env.SESSION_SECRET || 'givora_luxury_secure_admin_secret_key_2026';
 
 /**

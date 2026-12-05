@@ -112,13 +112,13 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 3. Set secure HTTP-only session cookie
+    // 3. Set secure HTTP-only stateless session cookie (30 days — supports unlimited concurrent supervisors on the same account)
     const sessionPayload = {
       uid,
       email,
       role,
       issuedAt: Date.now(),
-      expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
     };
 
     await setAdminSessionCookie(sessionPayload);

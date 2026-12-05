@@ -209,13 +209,24 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Instant push notification to subscribed GIVORA Admin app devices (non-blocking)
+    // Instant luxury push notification to ALL subscribed GIVORA Admin app devices (multi-supervisor parallel fan-out)
+    const orderItemsCount = Array.isArray(order.items) ? order.items.length : 1;
+    const firstItemImage =
+      Array.isArray(order.items) && order.items[0]?.productImage
+        ? String(order.items[0].productImage)
+        : '';
+    const orderGovName =
+      body.shippingAddress?.governorateName || body.governorateName || '';
+    const sourceBadge = body.orderedFromApp ? ' • من التطبيق' : '';
+
     sendLuxuryPushNotification({
       type: 'admin_new_order',
       target: 'admins',
       title: `طلب جديد في GIVORA — #${orderNumber}`,
-      body: `من ${body.customerName || body.shippingAddress?.fullName || 'عميل جديد'} بقيمة ${order.total} ج.م • اضغط لمراجعة الطلب`,
+      body: `${body.customerName || body.shippingAddress?.fullName || 'عميل جديد'}${orderGovName ? ` (${orderGovName})` : ''} • ${orderItemsCount} منتج • الإجمالي ${order.total} ج.م${sourceBadge}`,
+      image: firstItemImage,
       url: '/ar/admin/orders',
+      tag: `givora-admin-order-${orderNumber}`,
       logToHistory: false,
     }).catch(() => {});
 
