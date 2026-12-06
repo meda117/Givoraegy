@@ -8,6 +8,11 @@ import { CustomerAuthProvider } from '@/lib/store/customer-auth-context';
 import { PwaProvider } from '@/lib/store/pwa-context';
 import { AppInstallPrompt } from '@/components/store/pwa/app-install-prompt';
 import { CustomerAuthModal } from '@/components/store/auth/auth-modal';
+import { getWebsiteSettingRest } from '@/lib/firebase/rest';
+import {
+  extractMetaDomainVerificationCode,
+  type MarketingPixelsConfig,
+} from '@/lib/marketing/pixels';
 import '../globals.css';
 
 export const viewport: Viewport = {
@@ -22,77 +27,85 @@ type Props = {
   params: Promise<{ locale: string }>;
 };
 
-export const metadata: Metadata = {
-  title: {
-    default: 'Givora | جيفورا — متجر المنتجات التريندي المتنوعة وبوكسات الهدايا',
-    template: '%s | Givora',
-  },
-  description:
-    'جيفورا (Givora) متجر مصري عصري يضم تشكيلة واسعة ومتجددة من أجدد المنتجات التريندي والمميزة، بالإضافة لقسم خاص ببوكسات الهدايا وتوصيل سريع لكل محافظات مصر.',
-  keywords: [
-    'جيفورا',
-    'Givora',
-    'منتجات تريندي',
-    'منتجات مميزة',
-    'تسوق أونلاين مصر',
-    'متجر إلكتروني مصر',
-    'بوكسات هدايا',
-    'عروض أونلاين مصر',
-  ],
-  applicationName: 'GIVORA',
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://www.givoraegy.com'),
-  verification: {
-    google: 'RqKokfAunkfPgqueHwpTb1mjXLm3oM2Jv_9EOkk5OCA',
-  },
-  icons: {
-    icon: [
-      { url: '/icon.svg?v=3', type: 'image/svg+xml' },
-      { url: '/favicon.ico?v=3', sizes: 'any' },
-      { url: '/icon-192.png?v=3', sizes: '192x192', type: 'image/png' },
-      { url: '/icon-512.png?v=3', sizes: '512x512', type: 'image/png' },
-    ],
-    shortcut: [{ url: '/favicon.ico?v=3' }],
-    apple: [{ url: '/apple-touch-icon.png?v=3', sizes: '180x180', type: 'image/png' }],
-  },
-  appleWebApp: {
-    capable: true,
-    title: 'GIVORA',
-    statusBarStyle: 'black-translucent',
-  },
-  openGraph: {
-    title: 'Givora | جيفورا — متجر المنتجات التريندي المتنوعة وبوكسات الهدايا في مصر',
-    description:
-      'اكتشف أجدد المنتجات التريندي المتنوعة وبوكسات الهدايا في جيفورا بأعلى جودة وتوصيل سريع لكل محافظات مصر.',
-    siteName: 'Givora | جيفورا',
-    type: 'website',
-    locale: 'ar_EG',
-    images: [
-      {
-        url: '/icon-512.png?v=3',
-        width: 512,
-        height: 512,
-        alt: 'GIVORA',
-      },
-    ],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Givora | جيفورا — متجر المنتجات التريندي المتنوعة',
-    description:
-      'تشكيلة واسعة من أجدد المنتجات التريندي وبوكسات الهدايا — توصيل سريع لكل مصر.',
-    images: ['/icon-512.png?v=3'],
-  },
-  robots: {
-    index: true,
-    follow: true,
-  },
-  alternates: {
-    languages: {
-      'ar': '/ar',
-      'en': '/en',
+export async function generateMetadata(): Promise<Metadata> {
+  const pixels = await getWebsiteSettingRest<MarketingPixelsConfig>('pixels').catch(() => null);
+  const metaVerification = extractMetaDomainVerificationCode(pixels?.meta?.domainVerification);
+
+  return {
+    title: {
+      default: 'Givora | جيفورا — متجر المنتجات التريندي المتنوعة وبوكسات الهدايا',
+      template: '%s | Givora',
     },
-  },
-};
+    description:
+      'جيفورا (Givora) متجر مصري عصري يضم تشكيلة واسعة ومتجددة من أجدد المنتجات التريندي والمميزة، بالإضافة لقسم خاص ببوكسات الهدايا وتوصيل سريع لكل محافظات مصر.',
+    keywords: [
+      'جيفورا',
+      'Givora',
+      'منتجات تريندي',
+      'منتجات مميزة',
+      'تسوق أونلاين مصر',
+      'متجر إلكتروني مصر',
+      'بوكسات هدايا',
+      'عروض أونلاين مصر',
+    ],
+    applicationName: 'GIVORA',
+    metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://www.givoraegy.com'),
+    verification: {
+      google: 'RqKokfAunkfPgqueHwpTb1mjXLm3oM2Jv_9EOkk5OCA',
+      ...(metaVerification
+        ? { other: { 'facebook-domain-verification': metaVerification } }
+        : {}),
+    },
+    icons: {
+      icon: [
+        { url: '/icon.svg?v=3', type: 'image/svg+xml' },
+        { url: '/favicon.ico?v=3', sizes: 'any' },
+        { url: '/icon-192.png?v=3', sizes: '192x192', type: 'image/png' },
+        { url: '/icon-512.png?v=3', sizes: '512x512', type: 'image/png' },
+      ],
+      shortcut: [{ url: '/favicon.ico?v=3' }],
+      apple: [{ url: '/apple-touch-icon.png?v=3', sizes: '180x180', type: 'image/png' }],
+    },
+    appleWebApp: {
+      capable: true,
+      title: 'GIVORA',
+      statusBarStyle: 'black-translucent',
+    },
+    openGraph: {
+      title: 'Givora | جيفورا — متجر المنتجات التريندي المتنوعة وبوكسات الهدايا في مصر',
+      description:
+        'اكتشف أجدد المنتجات التريندي المتنوعة وبوكسات الهدايا في جيفورا بأعلى جودة وتوصيل سريع لكل محافظات مصر.',
+      siteName: 'Givora | جيفورا',
+      type: 'website',
+      locale: 'ar_EG',
+      images: [
+        {
+          url: '/icon-512.png?v=3',
+          width: 512,
+          height: 512,
+          alt: 'GIVORA',
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: 'Givora | جيفورا — متجر المنتجات التريندي المتنوعة',
+      description:
+        'تشكيلة واسعة من أجدد المنتجات التريندي وبوكسات الهدايا — توصيل سريع لكل مصر.',
+      images: ['/icon-512.png?v=3'],
+    },
+    robots: {
+      index: true,
+      follow: true,
+    },
+    alternates: {
+      languages: {
+        'ar': '/ar',
+        'en': '/en',
+      },
+    },
+  };
+}
 
 export default async function LocaleLayout({ children, params }: Props) {
   const { locale } = await params;

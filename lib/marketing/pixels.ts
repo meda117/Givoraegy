@@ -78,6 +78,14 @@ export function mergePixelsConfig(raw?: Partial<MarketingPixelsConfig> | null): 
   };
 }
 
+export function extractMetaDomainVerificationCode(raw?: string | null): string {
+  const s = (raw || '').trim();
+  if (!s) return '';
+  const match = s.match(/content\s*=\s*["']([^"']+)["']/i);
+  if (match?.[1]) return match[1].trim();
+  return s.replace(/^["']|["']$/g, '').trim();
+}
+
 /**
  * Automatically extracts Pixel / Tag IDs when an admin pastes the full vendor snippet
  * from Meta Events Manager, TikTok Ads Manager, or Google Tag / Analytics / Ads.

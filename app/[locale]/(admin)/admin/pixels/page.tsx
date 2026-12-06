@@ -24,6 +24,7 @@ import {
   DEFAULT_MARKETING_PIXELS_CONFIG,
   mergePixelsConfig,
   extractPixelIdFromSnippet,
+  extractMetaDomainVerificationCode,
   type MarketingPixelsConfig,
 } from '@/lib/marketing/pixels';
 import { Button } from '@/components/ui/button';
@@ -156,7 +157,7 @@ export default function AdminPixelsPage() {
       meta: {
         ...config.meta,
         pixelId: (config.meta.pixelId || metaExtracted.primaryId || '').trim(),
-        domainVerification: (config.meta.domainVerification || '').trim(),
+        domainVerification: extractMetaDomainVerificationCode(config.meta.domainVerification),
         customCode: (config.meta.customCode || '').trim(),
       },
       tiktok: {
