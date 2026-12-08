@@ -13,6 +13,11 @@ import {
   restSetDoc,
   restDeleteDoc,
 } from '@/lib/firebase/server-firestore';
+import {
+  resolveGoogleServiceAccount,
+  getGoogleServiceAccessToken,
+  sendFcmV1Message,
+} from '@/lib/push/fcm-v1';
 
 const ADMIN_PUSH_REGISTRY_COLLECTION = 'admin_push_registry';
 
@@ -97,16 +102,14 @@ function ensureVapidConfigured(): boolean {
   }
 }
 
-async function tryGetAdminServices() {
+async function getPrivilegedAuthToken(fallbackIdToken?: string): Promise<string | undefined> {
   try {
-    const { getFirebaseAdminSafe } = await import('@/lib/firebase/admin');
-    const res = getFirebaseAdminSafe();
-    if (!res.adminDb && !res.adminMessaging) return null;
-    return { adminDb: res.adminDb, adminMessaging: res.adminMessaging };
+    const sa = await getGoogleServiceAccessToken();
+    if (sa?.accessToken) return sa.accessToken;
   } catch (err: any) {
-    console.error('[Push] Firebase Admin init failed:', err?.message || err);
-    return null;
+    console.warn('[Push] Service account token skipped:', err?.message || err);
   }
+  return fallbackIdToken;
 }
 
 export async function syncAdminDeviceToRegistry(
@@ -130,21 +133,9 @@ export async function syncAdminDeviceToRegistry(
       };
 
   try {
-    const admin = await tryGetAdminServices();
-    if (admin?.adminDb) {
-      const ref = admin.adminDb.collection(ADMIN_PUSH_REGISTRY_COLLECTION).doc(registryId);
-      const snap = await ref.get();
-      const devices =
-        snap.exists && snap.data()?.devices && typeof snap.data()?.devices === 'object'
-          ? { ...snap.data()!.devices }
-          : {};
-      devices[devHash] = entry;
-      await ref.set({ devices, updatedAt: nowIso }, { merge: true });
-      return;
-    }
-
-    if (!adminIdToken) return;
-    const existing = await restGetDoc(ADMIN_PUSH_REGISTRY_COLLECTION, registryId, adminIdToken).catch(() => null);
+    const authToken = await getPrivilegedAuthToken(adminIdToken);
+    if (!authToken) return;
+    const existing = await restGetDoc(ADMIN_PUSH_REGISTRY_COLLECTION, registryId, authToken).catch(() => null);
     const devices =
       existing?.devices && typeof existing.devices === 'object' ? { ...existing.devices } : {};
     devices[devHash] = entry;
@@ -152,7 +143,7 @@ export async function syncAdminDeviceToRegistry(
       ADMIN_PUSH_REGISTRY_COLLECTION,
       registryId,
       { devices, updatedAt: nowIso },
-      adminIdToken,
+      authToken,
       false
     );
   } catch (err) {
@@ -170,20 +161,9 @@ export async function removeAdminDeviceFromRegistry(
   const nowIso = new Date().toISOString();
 
   try {
-    const admin = await tryGetAdminServices();
-    if (admin?.adminDb) {
-      const ref = admin.adminDb.collection(ADMIN_PUSH_REGISTRY_COLLECTION).doc(registryId);
-      const snap = await ref.get();
-      if (!snap.exists) return;
-      const devices = { ...(snap.data()?.devices || {}) };
-      if (devHash in devices) {
-        delete devices[devHash];
-        await ref.set({ devices, updatedAt: nowIso }, { merge: false });
-      }
-      return;
-    }
-    if (!adminIdToken) return;
-    const existing = await restGetDoc(ADMIN_PUSH_REGISTRY_COLLECTION, registryId, adminIdToken).catch(() => null);
+    const authToken = await getPrivilegedAuthToken(adminIdToken);
+    if (!authToken) return;
+    const existing = await restGetDoc(ADMIN_PUSH_REGISTRY_COLLECTION, registryId, authToken).catch(() => null);
     if (!existing?.devices || !(devHash in existing.devices)) return;
     const devices = { ...existing.devices };
     delete devices[devHash];
@@ -191,7 +171,7 @@ export async function removeAdminDeviceFromRegistry(
       ADMIN_PUSH_REGISTRY_COLLECTION,
       registryId,
       { devices, updatedAt: nowIso },
-      adminIdToken,
+      authToken,
       false
     );
   } catch {}
@@ -271,10 +251,10 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
   error?: string;
 }> {
   const vapidOk = ensureVapidConfigured();
-  const admin = await tryGetAdminServices();
-  const adminDb = admin?.adminDb || null;
-  const adminMessaging = admin?.adminMessaging || null;
-  const configured = vapidOk || Boolean(adminMessaging);
+  const saInfo = resolveGoogleServiceAccount();
+  const fcmOk = Boolean(saInfo.creds);
+  const privilegedToken = await getPrivilegedAuthToken(input.adminIdToken);
+  const configured = vapidOk || fcmOk;
 
   if (!configured) {
     return {
@@ -292,84 +272,55 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
   const shouldLog = input.logToHistory !== false && target !== 'admins' && target !== 'user';
 
   let allSubs: StoredSub[] = [];
-  let campaignId = '';
+  let campaignId = shouldLog ? `push_${Date.now()}_${crypto.randomBytes(4).toString('hex')}` : '';
 
-  if (adminDb) {
-    const subsSnap = await adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS).get();
-    allSubs = subsSnap.docs.map((d) => ({
-      id: d.id,
-      ...(d.data() as any),
-    }));
-    if (shouldLog) {
-      campaignId = adminDb.collection(COLLECTIONS.NOTIFICATIONS).doc().id;
-    }
-  } else if (target === 'admins' && !input.adminIdToken) {
-    const registryId = getAdminPushRegistryDocId();
-    if (!registryId) {
-      return {
-        success: false,
-        configured,
-        totalTargets: 0,
-        deliveredCount: 0,
-        failedCount: 0,
-        removedExpired: 0,
-        error: 'Admin push registry key missing.',
-      };
-    }
+  if (privilegedToken) {
     try {
-      const regDoc = await restGetDoc(ADMIN_PUSH_REGISTRY_COLLECTION, registryId);
-      const devicesMap = regDoc?.devices && typeof regDoc.devices === 'object' ? regDoc.devices : {};
-      allSubs = Object.entries(devicesMap)
-        .filter(([, v]: [string, any]) => v?.fcmToken || (v?.endpoint && v?.p256dh && v?.auth))
-        .map(([k, v]: [string, any]) =>
-          v?.fcmToken
-            ? {
-                id: `admin_fcm_${k}`,
-                fcmToken: String(v.fcmToken),
-                platform: 'android' as const,
-                role: 'admin',
-              }
-            : {
-                id: `admin_${k}`,
-                endpoint: String(v.endpoint),
-                keys: { p256dh: String(v.p256dh), auth: String(v.auth) },
-                platform: 'web' as const,
-                role: 'admin',
-              }
-        );
-    } catch (err: any) {
-      console.warn('[Push] Failed to read admin_push_registry:', err?.message || err);
-      return {
-        success: false,
-        configured,
-        totalTargets: 0,
-        deliveredCount: 0,
-        failedCount: 0,
-        removedExpired: 0,
-        error: 'Failed to load admin push registry.',
-      };
-    }
-  } else {
-    try {
-      const restDocs = await restListCollection(
-        COLLECTIONS.PUSH_SUBSCRIPTIONS,
-        input.adminIdToken
-      );
+      const restDocs = await restListCollection(COLLECTIONS.PUSH_SUBSCRIPTIONS, privilegedToken);
       allSubs = restDocs as StoredSub[];
-      if (shouldLog) {
-        campaignId = `push_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-      }
     } catch (err: any) {
       console.warn('[Push] REST list push_subscriptions failed:', err?.message || err);
-      return {
-        success: false,
-        configured,
-        totalTargets: 0,
-        deliveredCount: 0,
-        failedCount: 0,
-        removedExpired: 0,
-        error: 'تعذر تحميل قائمة الأجهزة حالياً، يرجى إعادة المحاولة.',
-      };
+      if (target !== 'admins') {
+        return {
+          success: false,
+          configured,
+          totalTargets: 0,
+          deliveredCount: 0,
+          failedCount: 0,
+          removedExpired: 0,
+          error: 'تعذر تحميل قائمة الأجهزة حالياً، يرجى إعادة المحاولة.',
+        };
+      }
+    }
+  }
+
+  if (allSubs.length === 0 && target === 'admins') {
+    const registryId = getAdminPushRegistryDocId();
+    if (registryId) {
+      try {
+        const regDoc = await restGetDoc(ADMIN_PUSH_REGISTRY_COLLECTION, registryId, privilegedToken);
+        const devicesMap = regDoc?.devices && typeof regDoc.devices === 'object' ? regDoc.devices : {};
+        allSubs = Object.entries(devicesMap)
+          .filter(([, v]: [string, any]) => v?.fcmToken || (v?.endpoint && v?.p256dh && v?.auth))
+          .map(([k, v]: [string, any]) =>
+            v?.fcmToken
+              ? {
+                  id: `admin_fcm_${k}`,
+                  fcmToken: String(v.fcmToken),
+                  platform: 'android' as const,
+                  role: 'admin',
+                }
+              : {
+                  id: `admin_${k}`,
+                  endpoint: String(v.endpoint),
+                  keys: { p256dh: String(v.p256dh), auth: String(v.auth) },
+                  platform: 'web' as const,
+                  role: 'admin',
+                }
+          );
+      } catch (err: any) {
+        console.warn('[Push] Failed to read admin_push_registry:', err?.message || err);
+      }
     }
   }
 
@@ -415,10 +366,8 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
   const notifTag = input.tag || `givora-${input.type || 'general'}-${campaignId || Date.now()}`;
 
   const deleteExpiredSub = async (subId: string) => {
-    if (adminDb) {
-      await adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS).doc(subId).delete().catch(() => {});
-    } else if (input.adminIdToken) {
-      await restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, subId, input.adminIdToken).catch(() => {});
+    if (privilegedToken) {
+      await restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, subId, privilegedToken).catch(() => {});
     }
     removedExpired += 1;
   };
@@ -438,35 +387,23 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
 
     await Promise.all(
       matchingSubs.map(async (sub) => {
-        // 1. NATIVE ANDROID APK via Firebase Cloud Messaging (FCM HTTP v1)
+        // 1. NATIVE ANDROID APK via zero-dependency FCM HTTP v1 REST API
         if (sub.fcmToken) {
-          if (!adminMessaging) {
+          if (!fcmOk) {
             failedCount += 1;
             if (!lastError) {
-              lastError = 'تعذر إرسال إشعارات الأندرويد حالياً.';
+              lastError = `خدمة إشعارات الأندرويد غير مفعّلة (${saInfo.diagnostic}).`;
             }
             return;
           }
           try {
-            await adminMessaging.send({
+            const res = await sendFcmV1Message({
               token: sub.fcmToken,
-              notification: {
-                title: input.title,
-                body: input.body,
-                ...(normalizedImage ? { imageUrl: normalizedImage } : {}),
-              },
-              android: {
-                priority: 'high',
-                ttl: 24 * 60 * 60 * 1000,
-                notification: {
-                  channelId: sub.role === 'admin' ? 'givora_admin_alerts' : 'givora_high_priority',
-                  sound: 'default',
-                  defaultVibrateTimings: true,
-                  color: '#09090B',
-                  tag: notifTag,
-                  ...(normalizedImage ? { imageUrl: normalizedImage } : {}),
-                },
-              },
+              title: input.title,
+              body: input.body,
+              image: normalizedImage || undefined,
+              channelId: sub.role === 'admin' ? 'givora_admin_alerts' : 'givora_high_priority',
+              tag: notifTag,
               data: {
                 url: targetUrl,
                 campaignId: campaignId || '',
@@ -476,18 +413,19 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
                 image: normalizedImage || '',
               },
             });
-            deliveredCount += 1;
+            if (res.ok) {
+              deliveredCount += 1;
+            } else {
+              failedCount += 1;
+              if (!lastError && res.error) lastError = res.error;
+              if (res.unregistered) {
+                await deleteExpiredSub(sub.id);
+              }
+            }
           } catch (err: any) {
             failedCount += 1;
-            const code = err?.code || '';
             if (!lastError) {
-              lastError = `FCM error (${code || 'unknown'}): ${err?.message || ''}`;
-            }
-            if (
-              code === 'messaging/registration-token-not-registered' ||
-              code === 'messaging/invalid-registration-token'
-            ) {
-              await deleteExpiredSub(sub.id);
+              lastError = `FCM error: ${err?.message || 'unknown'}`;
             }
           }
           return;
@@ -539,14 +477,12 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
       sentAt: new Date().toISOString(),
     };
     try {
-      if (adminDb) {
-        await adminDb.collection(COLLECTIONS.NOTIFICATIONS).doc(campaignId).set(campaignDoc);
-      } else if (input.adminIdToken) {
+      if (privilegedToken) {
         await restSetDoc(
           COLLECTIONS.NOTIFICATIONS,
           campaignId,
           campaignDoc,
-          input.adminIdToken
+          privilegedToken
         );
       }
     } catch (logErr) {

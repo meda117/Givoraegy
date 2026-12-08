@@ -9,10 +9,15 @@ import {
 } from '@/lib/push/server';
 import {
   extractBearerToken,
+  restGetDoc,
   restListCollection,
   restSetDoc,
   restDeleteDoc,
 } from '@/lib/firebase/server-firestore';
+import {
+  resolveGoogleServiceAccount,
+  getGoogleServiceAccessToken,
+} from '@/lib/push/fcm-v1';
 
 export const runtime = 'nodejs';
 
@@ -34,39 +39,48 @@ function isMisclassifiedCustomerAsAdmin(
   adminSession: { uid: string; email: string }
 ): boolean {
   if (data?.role !== 'admin') return false;
-  // 1. Any device from the Customer Storefront APK can NEVER be an admin
   if (isStorefrontAndroidUA(data?.userAgent)) return true;
-  // 2. Any subscription carrying a non-admin customer email belongs to a customer
   const subEmail = String(data?.customerEmail || '').trim().toLowerCase();
   const adminEmail = String(adminSession.email || '').trim().toLowerCase();
   if (subEmail && adminEmail && subEmail !== adminEmail) return true;
-  // 3. Any subscription carrying a non-admin customer UID belongs to a customer
   const subUid = String(data?.customerId || '').trim();
   if (subUid && adminSession.uid && subUid !== adminSession.uid) return true;
   return false;
 }
 
-async function tryGetAdminServices() {
-  try {
-    const { getFirebaseAdminSafe } = await import('@/lib/firebase/admin');
-    const res = getFirebaseAdminSafe();
-    return {
-      adminDb: res.adminDb,
-      adminMessaging: res.adminMessaging,
-      diagnostic: res.diagnostic,
-    };
-  } catch (err: any) {
-    return {
-      adminDb: null,
-      adminMessaging: null,
-      diagnostic: `import_failed:${String(err?.message || err).slice(0, 80)}`,
-    };
+async function getBestAuthToken(req: NextRequest): Promise<{
+  token?: string;
+  isServiceAccount: boolean;
+  fcmReady: boolean;
+  fcmDiagnostic: string;
+}> {
+  const sa = resolveGoogleServiceAccount();
+  if (sa.creds) {
+    try {
+      const access = await getGoogleServiceAccessToken();
+      if (access?.accessToken) {
+        return {
+          token: access.accessToken,
+          isServiceAccount: true,
+          fcmReady: true,
+          fcmDiagnostic: 'ok',
+        };
+      }
+    } catch (err: any) {
+      return {
+        token: extractBearerToken(req),
+        isServiceAccount: false,
+        fcmReady: false,
+        fcmDiagnostic: `oauth_failed:${String(err?.message || err).slice(0, 80)}`,
+      };
+    }
   }
-}
-
-async function tryGetAdminDb() {
-  const s = await tryGetAdminServices();
-  return s.adminDb;
+  return {
+    token: extractBearerToken(req),
+    isServiceAccount: false,
+    fcmReady: false,
+    fcmDiagnostic: sa.diagnostic,
+  };
 }
 
 // GET /api/push/subscribe -> returns public VAPID key (and deduplicated, self-healed subscriber stats if admin)
@@ -85,6 +99,9 @@ export async function GET(req: NextRequest) {
   let customerAndroidCount = 0;
   let customerWebCount = 0;
   let reclassifiedCount = 0;
+  let fcmReady = false;
+  let fcmDiagnostic = '';
+
   const devices: Array<{
     id: string;
     role: 'customer' | 'admin';
@@ -95,21 +112,14 @@ export async function GET(req: NextRequest) {
     updatedAt: string;
   }> = [];
 
-  let fcmReady = false;
-  let fcmDiagnostic = '';
   try {
-    const adminServices = await tryGetAdminServices();
-    const adminDb = adminServices.adminDb;
-    fcmReady = Boolean(adminServices.adminMessaging);
-    fcmDiagnostic = fcmReady ? 'ok' : adminServices.diagnostic;
-    const idToken = extractBearerToken(req);
-    let rawDocs: Array<{ id: string; [key: string]: any }> = [];
+    const authInfo = await getBestAuthToken(req);
+    fcmReady = authInfo.fcmReady;
+    fcmDiagnostic = authInfo.fcmDiagnostic;
 
-    if (adminDb) {
-      const snap = await adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS).get();
-      rawDocs = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
-    } else if (idToken) {
-      rawDocs = await restListCollection(COLLECTIONS.PUSH_SUBSCRIPTIONS, idToken);
+    let rawDocs: Array<{ id: string; [key: string]: any }> = [];
+    if (authInfo.token) {
+      rawDocs = await restListCollection(COLLECTIONS.PUSH_SUBSCRIPTIONS, authInfo.token);
     }
 
     const seenCustomerKeys = new Set<string>();
@@ -123,7 +133,7 @@ export async function GET(req: NextRequest) {
       const deviceKey = String(d.fcmToken || d.endpoint || d.id);
       let effectiveRole: 'customer' | 'admin' = d.role === 'admin' ? 'admin' : 'customer';
 
-      // Auto-heal any customer device that was previously misclassified as admin
+      // Auto-heal any customer device previously misclassified as admin
       if (isMisclassifiedCustomerAsAdmin(d, session)) {
         effectiveRole = 'customer';
         reclassifiedCount += 1;
@@ -136,26 +146,13 @@ export async function GET(req: NextRequest) {
         };
         delete healedData.id;
 
-        if (adminDb) {
-          await adminDb
-            .collection(COLLECTIONS.PUSH_SUBSCRIPTIONS)
-            .doc(newDocId)
-            .set(healedData, { merge: true })
-            .catch(() => {});
+        if (authInfo.token) {
+          await restSetDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, newDocId, healedData, authInfo.token, false).catch(() => {});
           if (d.id !== newDocId) {
-            await adminDb
-              .collection(COLLECTIONS.PUSH_SUBSCRIPTIONS)
-              .doc(d.id)
-              .delete()
-              .catch(() => {});
-          }
-        } else if (idToken) {
-          await restSetDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, newDocId, healedData, idToken, false).catch(() => {});
-          if (d.id !== newDocId) {
-            await restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, d.id, idToken).catch(() => {});
+            await restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, d.id, authInfo.token).catch(() => {});
           }
         }
-        await removeAdminDeviceFromRegistry(deviceKey, idToken).catch(() => {});
+        await removeAdminDeviceFromRegistry(deviceKey, authInfo.token).catch(() => {});
         d.id = newDocId;
         d.role = 'customer';
       }
@@ -185,8 +182,8 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    if (!adminDb && idToken) {
-      backfillAdminRegistryFromList(rawDocs, idToken).catch(() => {});
+    if (authInfo.token) {
+      backfillAdminRegistryFromList(rawDocs, authInfo.token).catch(() => {});
     }
 
     devices.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
@@ -239,9 +236,6 @@ export async function POST(req: NextRequest) {
         ? body.customerId.trim()
         : '';
 
-    // STRICT ROLE SEPARATION:
-    // 1. Customer Storefront APK (GivoraAndroidApp) is NEVER allowed to register as admin.
-    // 2. role='admin' requires an active verified admin session AND must not carry a non-admin customer UID/email.
     let role: 'customer' | 'admin' = 'customer';
     let verifiedAdminSession: { uid: string; email: string } | null = null;
 
@@ -282,10 +276,7 @@ export async function POST(req: NextRequest) {
     };
 
     const payload = isNativeFcm
-      ? {
-          ...baseMeta,
-          fcmToken,
-        }
+      ? { ...baseMeta, fcmToken }
       : {
           ...baseMeta,
           endpoint: String(sub.endpoint),
@@ -295,23 +286,14 @@ export async function POST(req: NextRequest) {
           },
         };
 
-    const idToken = extractBearerToken(req);
-    const adminDb = await tryGetAdminDb();
-    if (adminDb) {
-      await adminDb
-        .collection(COLLECTIONS.PUSH_SUBSCRIPTIONS)
-        .doc(docId)
-        .set(payload, { merge: true });
+    const authInfo = await getBestAuthToken(req);
+    const restPayload = authInfo.isServiceAccount || authInfo.token ? payload : { ...payload, customerId: null };
+    await restSetDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, docId, restPayload, authInfo.token, false);
 
-      // If Storefront APK registered this device as customer, remove any accidental old admin doc for the same token
-      if (role === 'customer' && isFromStoreApk) {
-        const staleAdminId = isNativeFcm ? `admin_fcm_${hash}` : `admin_${hash}`;
-        await adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS).doc(staleAdminId).delete().catch(() => {});
-        await removeAdminDeviceFromRegistry(deviceKey).catch(() => {});
-      }
-    } else {
-      const restPayload = idToken ? payload : { ...payload, customerId: null };
-      await restSetDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, docId, restPayload, idToken, false);
+    if (role === 'customer' && isFromStoreApk && authInfo.isServiceAccount && authInfo.token) {
+      const staleAdminId = isNativeFcm ? `admin_fcm_${hash}` : `admin_${hash}`;
+      await restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, staleAdminId, authInfo.token).catch(() => {});
+      await removeAdminDeviceFromRegistry(deviceKey, authInfo.token).catch(() => {});
     }
 
     if (role === 'admin') {
@@ -322,7 +304,7 @@ export async function POST(req: NextRequest) {
               endpoint: String(sub.endpoint),
               keys: { p256dh: String(sub.keys.p256dh), auth: String(sub.keys.auth) },
             },
-        idToken
+        authInfo.token
       ).catch(() => {});
     }
 
@@ -352,44 +334,39 @@ export async function PATCH(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const action = String(body?.action || '');
     const targetDocId = String(body?.id || '').trim();
-    const adminDb = await tryGetAdminDb();
-    const idToken = extractBearerToken(req);
+    const authInfo = await getBestAuthToken(req);
+
+    if (!authInfo.token) {
+      return NextResponse.json({ success: false, error: 'Unauthorized token' }, { status: 401 });
+    }
 
     if (action === 'move_to_customer' && targetDocId) {
-      if (!adminDb) {
-        return NextResponse.json({ success: false, error: 'Admin DB unavailable' }, { status: 503 });
-      }
-      const ref = adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS).doc(targetDocId);
-      const snap = await ref.get();
-      if (!snap.exists) {
+      const existing = await restGetDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, targetDocId, authInfo.token).catch(() => null);
+      if (!existing) {
         return NextResponse.json({ success: false, error: 'Device not found' }, { status: 404 });
       }
-      const data = snap.data() || {};
-      const key = String(data.fcmToken || data.endpoint || targetDocId);
+      const key = String(existing.fcmToken || existing.endpoint || targetDocId);
       const hash = hashSubscriptionEndpoint(key);
-      const newDocId = data.fcmToken ? `customer_fcm_${hash}` : `customer_${hash}`;
-      await adminDb
-        .collection(COLLECTIONS.PUSH_SUBSCRIPTIONS)
-        .doc(newDocId)
-        .set({ ...data, role: 'customer', updatedAt: new Date().toISOString() }, { merge: true });
+      const newDocId = existing.fcmToken ? `customer_fcm_${hash}` : `customer_${hash}`;
+      const nextData = { ...existing, role: 'customer', updatedAt: new Date().toISOString() };
+      delete (nextData as any).id;
+
+      await restSetDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, newDocId, nextData, authInfo.token, false);
       if (newDocId !== targetDocId) {
-        await ref.delete().catch(() => {});
+        await restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, targetDocId, authInfo.token).catch(() => {});
       }
-      await removeAdminDeviceFromRegistry(key, idToken).catch(() => {});
+      await removeAdminDeviceFromRegistry(key, authInfo.token).catch(() => {});
       return NextResponse.json({ success: true, newId: newDocId });
     }
 
     if (action === 'delete_device' && targetDocId) {
-      if (adminDb) {
-        const ref = adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS).doc(targetDocId);
-        const snap = await ref.get().catch(() => null);
-        const data = snap?.exists ? snap.data() : null;
-        await ref.delete().catch(() => {});
-        if (data?.fcmToken || data?.endpoint) {
-          await removeAdminDeviceFromRegistry(String(data.fcmToken || data.endpoint), idToken).catch(() => {});
-        }
-      } else if (idToken) {
-        await restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, targetDocId, idToken).catch(() => {});
+      const existing = await restGetDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, targetDocId, authInfo.token).catch(() => null);
+      await restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, targetDocId, authInfo.token).catch(() => {});
+      if (existing?.fcmToken || existing?.endpoint) {
+        await removeAdminDeviceFromRegistry(
+          String(existing.fcmToken || existing.endpoint),
+          authInfo.token
+        ).catch(() => {});
       }
       return NextResponse.json({ success: true });
     }
@@ -420,21 +397,12 @@ export async function DELETE(req: NextRequest) {
       candidateIds.push(`customer_fcm_${hash}`, `admin_fcm_${hash}`);
     }
 
-    const adminDb = await tryGetAdminDb();
-    if (adminDb) {
-      await Promise.all(
-        candidateIds.map((docId) =>
-          adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS).doc(docId).delete().catch(() => {})
-        )
-      );
-    } else {
-      const idToken = extractBearerToken(req);
-      await Promise.all(
-        candidateIds.map((docId) =>
-          restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, docId, idToken).catch(() => {})
-        )
-      );
-    }
+    const authInfo = await getBestAuthToken(req);
+    await Promise.all(
+      candidateIds.map((docId) =>
+        restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, docId, authInfo.token).catch(() => {})
+      )
+    );
     return NextResponse.json({ success: true });
   } catch {
     return NextResponse.json({ success: false }, { status: 500 });
