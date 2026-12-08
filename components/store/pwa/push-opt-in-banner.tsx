@@ -6,7 +6,9 @@ import { useCustomerAuth } from '@/lib/store/customer-auth-context';
 import { usePwa } from '@/lib/store/pwa-context';
 import {
   isPushSupported,
+  isNativeCapacitorApp,
   getNotificationPermission,
+  getRealNotificationPermission,
   subscribeToPush,
   syncExistingPushSubscription,
 } from '@/lib/push/client';
@@ -29,6 +31,9 @@ export function PushOptInBanner() {
   // Silently sync existing granted push subscription with signed-in customer info (on mount & app resume)
   useEffect(() => {
     if (!isPushSupported()) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
     const syncPayload = {
       role: 'customer' as const,
       customerId: customer?.uid || '',
@@ -37,36 +42,69 @@ export function PushOptInBanner() {
       isStandalone: isStandalone || isAppInstalled,
     };
 
-    if (getNotificationPermission() === 'granted') {
-      syncExistingPushSubscription(syncPayload);
+    const onNativeGranted = () => {
       setVisible(false);
+    };
+    window.addEventListener('givora:push-granted', onNativeGranted);
 
-      const handleResume = () => {
-        if (document.visibilityState === 'visible') {
-          syncExistingPushSubscription(syncPayload);
-        }
-      };
-      document.addEventListener('visibilitychange', handleResume);
-      return () => document.removeEventListener('visibilitychange', handleResume);
-    }
+    const handleResume = () => {
+      if (document.visibilityState === 'visible') {
+        getRealNotificationPermission().then((p) => {
+          if (p === 'granted') {
+            setVisible(false);
+            syncExistingPushSubscription(syncPayload);
+          }
+        });
+      }
+    };
+    document.addEventListener('visibilitychange', handleResume);
 
-    // Show clean opt-in bar inside installed app OR for signed-in customers if permission is still 'default'
-    if (getNotificationPermission() !== 'default') {
-      setVisible(false);
-      return;
-    }
-    if (!isStandalone && !customer?.uid) return;
+    (async () => {
+      // Inside native Android APK, NativeAndroidBridge already requests OS permission
+      // and registers FCM automatically — never pop a duplicate web opt-in banner there!
+      const realPerm = await getRealNotificationPermission();
+      if (cancelled) return;
 
-    try {
-      if (localStorage.getItem(ENABLED_KEY) === '1' && getNotificationPermission() === 'granted') {
+      if (realPerm === 'granted') {
+        syncExistingPushSubscription(syncPayload);
+        setVisible(false);
         return;
       }
-      const dismissedAt = Number(localStorage.getItem(DISMISS_KEY) || '0');
-      if (dismissedAt && Date.now() - dismissedAt < DISMISS_TTL_MS) return;
-    } catch {}
 
-    const timer = setTimeout(() => setVisible(true), 3500);
-    return () => clearTimeout(timer);
+      if (isNativeCapacitorApp()) {
+        setVisible(false);
+        return;
+      }
+
+      if (realPerm !== 'default') {
+        setVisible(false);
+        return;
+      }
+      if (!isStandalone && !customer?.uid) return;
+
+      try {
+        if (localStorage.getItem(ENABLED_KEY) === '1' && getNotificationPermission() === 'granted') {
+          return;
+        }
+        const dismissedAt = Number(localStorage.getItem(DISMISS_KEY) || '0');
+        if (dismissedAt && Date.now() - dismissedAt < DISMISS_TTL_MS) return;
+      } catch {}
+
+      timer = setTimeout(async () => {
+        if (cancelled) return;
+        const latestPerm = await getRealNotificationPermission();
+        if (!cancelled && latestPerm === 'default') {
+          setVisible(true);
+        }
+      }, 3500);
+    })();
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('givora:push-granted', onNativeGranted);
+      document.removeEventListener('visibilitychange', handleResume);
+    };
   }, [customer?.uid, customer?.email, customer?.phone, isStandalone, isAppInstalled]);
 
   if (!visible || pathname.includes('/admin') || pathname.includes('/checkout')) return null;

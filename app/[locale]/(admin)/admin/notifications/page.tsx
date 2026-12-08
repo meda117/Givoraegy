@@ -29,7 +29,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { EmptyState } from '@/components/ui/empty-state';
-import { subscribeToPush, getNotificationPermission, isPushSupported } from '@/lib/push/client';
+import { subscribeToPush, getRealNotificationPermission, isPushSupported } from '@/lib/push/client';
 import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import { usePwa } from '@/lib/store/pwa-context';
 
@@ -182,9 +182,20 @@ export default function AdminNotificationsPage() {
 
   useEffect(() => {
     loadStatsAndHistory();
-    if (isPushSupported() && getNotificationPermission() === 'granted') {
-      setAdminPushActive(true);
-    }
+    let cancelled = false;
+    const checkPerm = async () => {
+      if (!isPushSupported()) return;
+      const p = await getRealNotificationPermission();
+      if (!cancelled && p === 'granted') {
+        setAdminPushActive(true);
+      }
+    };
+    checkPerm();
+    window.addEventListener('givora:push-granted', checkPerm);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('givora:push-granted', checkPerm);
+    };
   }, []);
 
   const analyticsSummary = useMemo(() => {

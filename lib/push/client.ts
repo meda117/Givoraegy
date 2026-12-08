@@ -69,7 +69,13 @@ export function getNotificationPermission(): NotificationPermission | 'unsupport
   if (typeof window === 'undefined') return 'unsupported';
   if (isNativeCapacitorApp()) {
     try {
-      if (localStorage.getItem('givora_native_fcm_registered') === '1') return 'granted';
+      if (
+        localStorage.getItem('givora_native_fcm_registered') === '1' ||
+        localStorage.getItem('givora_native_push_granted') === '1' ||
+        Boolean(localStorage.getItem('givora_native_fcm_token'))
+      ) {
+        return 'granted';
+      }
     } catch {}
     return 'default';
   }
@@ -77,6 +83,50 @@ export function getNotificationPermission(): NotificationPermission | 'unsupport
     return 'unsupported';
   }
   return Notification.permission;
+}
+
+/**
+ * Checks the REAL OS-level notification permission asynchronously.
+ * Inside Android Capacitor APK, queries Capacitor PushNotifications.checkPermissions()
+ * instead of relying only on localStorage (which can lag behind or reset on some OEM ROMs).
+ */
+export async function getRealNotificationPermission(): Promise<NotificationPermission | 'unsupported'> {
+  if (typeof window === 'undefined') return 'unsupported';
+  if (isNativeCapacitorApp()) {
+    try {
+      const cap = (window as any).Capacitor;
+      const PushPlugin = cap?.Plugins?.PushNotifications;
+      if (PushPlugin?.checkPermissions) {
+        const perm = await withTimeout<{ receive?: string }>(
+          PushPlugin.checkPermissions(),
+          2500,
+          'native-check-perm'
+        );
+        if (perm?.receive === 'granted') {
+          try {
+            localStorage.setItem('givora_native_push_granted', '1');
+            localStorage.setItem('givora_native_fcm_registered', '1');
+          } catch {}
+          return 'granted';
+        }
+        if (perm?.receive === 'denied') {
+          return 'denied';
+        }
+        return 'default';
+      }
+    } catch {}
+    return getNotificationPermission();
+  }
+  return getNotificationPermission();
+}
+
+export function markNativePushGranted(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem('givora_native_push_granted', '1');
+    localStorage.setItem('givora_native_fcm_registered', '1');
+  } catch {}
+  window.dispatchEvent(new CustomEvent('givora:push-granted'));
 }
 
 async function getFastHeaders(role: 'customer' | 'admin'): Promise<Record<string, string>> {
@@ -132,9 +182,7 @@ export async function registerNativeFcmToken(
       'fcm-api-subscribe'
     );
     if (res.ok) {
-      try {
-        localStorage.setItem('givora_native_fcm_registered', '1');
-      } catch {}
+      markNativePushGranted();
       return true;
     }
   } catch {}
@@ -164,9 +212,7 @@ export async function registerNativeFcmToken(
       6000,
       'fcm-firestore-fallback'
     );
-    try {
-      localStorage.setItem('givora_native_fcm_registered', '1');
-    } catch {}
+    markNativePushGranted();
     return true;
   } catch (err) {
     console.warn('Direct Firestore FCM fallback failed:', err);
@@ -265,6 +311,7 @@ export async function subscribeToPush(meta: {
       if (PushPlugin) {
         const permStatus = await PushPlugin.requestPermissions();
         if (permStatus?.receive === 'granted') {
+          markNativePushGranted();
           let token = '';
           try {
             token = localStorage.getItem('givora_native_fcm_token') || '';

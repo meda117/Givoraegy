@@ -4,7 +4,7 @@ import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { X } from 'lucide-react';
 import { useCustomerAuth } from '@/lib/store/customer-auth-context';
-import { isNativeCapacitorApp, registerNativeFcmToken } from '@/lib/push/client';
+import { isNativeCapacitorApp, registerNativeFcmToken, markNativePushGranted } from '@/lib/push/client';
 
 interface ForegroundPushBanner {
   title: string;
@@ -186,6 +186,7 @@ export function NativeAndroidBridge() {
             perm = await PushPlugin.requestPermissions();
           }
           if (perm?.receive === 'granted') {
+            markNativePushGranted();
             await PushPlugin.register();
           }
         } catch {}

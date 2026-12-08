@@ -4,7 +4,9 @@ import { BellRing, Check, X, Loader2 } from 'lucide-react';
 import { usePwa } from '@/lib/store/pwa-context';
 import {
   isPushSupported,
-  getNotificationPermission,
+  isNativeCapacitorApp,
+  getRealNotificationPermission,
+  markNativePushGranted,
   subscribeToPush,
   syncExistingPushSubscription,
 } from '@/lib/push/client';
@@ -24,22 +26,44 @@ export function AdminPushSync() {
 
   useEffect(() => {
     if (!isPushSupported()) return;
+    let cancelled = false;
 
-    const perm = getNotificationPermission();
-    if (perm === 'granted') {
-      // Automatically keep this supervisor device registered under role='admin'
-      syncExistingPushSubscription({ role: 'admin', isStandalone });
+    const onNativeGranted = () => {
       setShowPrompt(false);
-      return;
-    }
+    };
+    window.addEventListener('givora:push-granted', onNativeGranted);
 
-    if (perm === 'default') {
-      try {
-        const dismissedAt = Number(localStorage.getItem(ADMIN_DISMISS_KEY) || '0');
-        if (dismissedAt && Date.now() - dismissedAt < 12 * 60 * 60 * 1000) return;
-      } catch {}
-      setShowPrompt(true);
-    }
+    (async () => {
+      const perm = await getRealNotificationPermission();
+      if (cancelled) return;
+
+      if (perm === 'granted') {
+        // Automatically keep this supervisor device registered under role='admin'
+        syncExistingPushSubscription({ role: 'admin', isStandalone });
+        setShowPrompt(false);
+        return;
+      }
+
+      // Inside native Android Admin APK, NativeAndroidBridge already asks Android OS directly on launch.
+      // Only show the in-app banner on Web/PWA (or if Android permission is truly still 'default' after check).
+      if (isNativeCapacitorApp()) {
+        setShowPrompt(false);
+        return;
+      }
+
+      if (perm === 'default') {
+        try {
+          const dismissedAt = Number(localStorage.getItem(ADMIN_DISMISS_KEY) || '0');
+          if (dismissedAt && Date.now() - dismissedAt < 12 * 60 * 60 * 1000) return;
+        } catch {}
+        setShowPrompt(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('givora:push-granted', onNativeGranted);
+    };
   }, [isStandalone]);
 
   if (!showPrompt && !justEnabled) return null;
@@ -49,6 +73,7 @@ export function AdminPushSync() {
     const res = await subscribeToPush({ role: 'admin', isStandalone });
     setIsEnabling(false);
     if (res.success || res.permission === 'granted') {
+      if (isNativeCapacitorApp()) markNativePushGranted();
       setJustEnabled(true);
       setShowPrompt(false);
       setTimeout(() => setJustEnabled(false), 3500);

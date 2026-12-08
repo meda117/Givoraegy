@@ -5,7 +5,7 @@ import { useCustomerAuth } from '@/lib/store/customer-auth-context';
 import { usePwa } from '@/lib/store/pwa-context';
 import {
   isPushSupported,
-  getNotificationPermission,
+  getRealNotificationPermission,
   subscribeToPush,
   syncExistingPushSubscription,
 } from '@/lib/push/client';
@@ -21,17 +21,30 @@ export function DevicePushStatusCard({ locale = 'ar' }: { locale?: 'ar' | 'en' }
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
-    const perm = getNotificationPermission();
-    setPermission(perm);
-    if (perm === 'granted') {
-      syncExistingPushSubscription({
-        role: 'customer',
-        customerId: customer?.uid || '',
-        email: customer?.email || '',
-        phone: customer?.phone || '',
-        isStandalone: isStandalone || isAppInstalled,
-      }).then(() => setIsSubscribedOnServer(true));
-    }
+    let cancelled = false;
+    const checkAndSync = async () => {
+      const perm = await getRealNotificationPermission();
+      if (cancelled) return;
+      setPermission(perm);
+      if (perm === 'granted') {
+        setIsSubscribedOnServer(true);
+        syncExistingPushSubscription({
+          role: 'customer',
+          customerId: customer?.uid || '',
+          email: customer?.email || '',
+          phone: customer?.phone || '',
+          isStandalone: isStandalone || isAppInstalled,
+        }).then(() => {
+          if (!cancelled) setIsSubscribedOnServer(true);
+        });
+      }
+    };
+    checkAndSync();
+    window.addEventListener('givora:push-granted', checkAndSync);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('givora:push-granted', checkAndSync);
+    };
   }, [customer?.uid, customer?.email, customer?.phone, isStandalone, isAppInstalled]);
 
   const handleEnableOrSync = async () => {
