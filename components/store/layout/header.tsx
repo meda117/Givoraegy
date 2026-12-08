@@ -136,12 +136,12 @@ export function StoreHeader() {
 
           {/* Actions */}
           <div className="flex items-center gap-1 sm:gap-2 ms-auto">
-            {/* Always-accessible Install App pill for browser visitors (never hidden by dismissal) */}
+            {/* Desktop-only Install App pill (on mobile, lives cleanly inside the Categories bar & Menu so Cart never clips) */}
             {mounted && !isStandalone && (
               <button
                 type="button"
                 onClick={() => triggerInstall('store')}
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 hover:opacity-90 active:scale-[0.98] text-[11px] font-extrabold transition-all shadow-xs cursor-pointer shrink-0"
+                className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 hover:opacity-90 active:scale-[0.98] text-[11px] font-extrabold transition-all shadow-xs cursor-pointer shrink-0"
                 title={isAr ? 'تحميل تطبيق GIVORA' : 'Install GIVORA App'}
               >
                 <Download className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />

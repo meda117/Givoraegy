@@ -7,7 +7,7 @@ import {
   signInWithPopup,
   signInWithRedirect,
   signOut,
-  type User,
+  type UserCredential,
 } from 'firebase/auth';
 import { Loader2, AlertCircle, ExternalLink, RefreshCw } from 'lucide-react';
 import { auth } from '@/lib/firebase/client';
@@ -29,14 +29,31 @@ function NativeGoogleAuthInner() {
   const handoffRunningRef = useRef(false);
 
   const completeHandoff = useCallback(
-    async (user: User) => {
+    async (result: UserCredential) => {
       if (handoffRunningRef.current) return;
       handoffRunningRef.current = true;
       setStatus('redirecting_back');
       setMessage(isAr ? 'تم تسجيل الدخول بنجاح، جاري العودة إلى جيفورا...' : 'Signed in! Returning to GIVORA...');
 
       try {
-        const idToken = await user.getIdToken(true);
+        // 1. Primary zero-server path: pass verified Google OAuth credential directly back to the app!
+        const oauthCred = GoogleAuthProvider.credentialFromResult(result);
+        const gAccess = oauthCred?.accessToken || '';
+        const gId = oauthCred?.idToken || '';
+
+        if (gAccess || gId) {
+          const qs = new URLSearchParams();
+          if (gAccess) qs.set('ga', gAccess);
+          if (gId) qs.set('gi', gId);
+          const deepLink = `${scheme}://auth-callback?${qs.toString()}`;
+          setCallbackUrl(deepLink);
+          signOut(auth).catch(() => {});
+          window.location.href = deepLink;
+          return;
+        }
+
+        // 2. Fallback: server custom-token handoff if OAuth credential wasn't exposed
+        const idToken = await result.user.getIdToken(true);
         const res = await fetch('/api/auth/native-handoff', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -68,13 +85,13 @@ function NativeGoogleAuthInner() {
     getRedirectResult(auth)
       .then((result) => {
         if (result?.user) {
-          completeHandoff(result.user);
+          completeHandoff(result);
         }
       })
       .catch(() => {});
   }, [completeHandoff]);
 
-  // Trigger signInWithPopup on real user tap (bypasses Chrome 115+ third-party storage partitioning!)
+  // Trigger signInWithPopup on real user tap inside Chrome Custom Tabs
   const handleGoogleTap = useCallback(async () => {
     setStatus('loading');
     setMessage(isAr ? 'جاري فتح حساب Google...' : 'Opening Google Sign-In...');
@@ -87,7 +104,7 @@ function NativeGoogleAuthInner() {
     try {
       const res = await signInWithPopup(auth, provider);
       if (res?.user) {
-        await completeHandoff(res.user);
+        await completeHandoff(res);
         return;
       }
       setStatus('ready');

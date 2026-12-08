@@ -3,6 +3,7 @@ import { createContext, useContext, useState, useEffect, ReactNode } from 'react
 import {
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithCredential,
   signInWithCustomToken,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -221,22 +222,34 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  // 2b. Handle Native Android Chrome Custom Tab Google Auth deep-link handoff (givora://auth-callback?code=...)
+  // 2b. Handle Native Android Chrome Custom Tab Google Auth deep-link handoff (givora://auth-callback)
   useEffect(() => {
-    const consumeNativeAuthCode = async (code: string) => {
-      if (!code) return;
+    const consumeNativeAuthPayload = async (payload: { code?: string; ga?: string; gi?: string }) => {
+      const { code, ga, gi } = payload || {};
+      if (!code && !ga && !gi) return;
       try {
-        delete (window as any).__givoraPendingAuthCode;
-        const res = await fetch('/api/auth/native-handoff', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'exchange', code }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data?.ok || !data?.customToken) return;
+        delete (window as any).__givoraPendingAuthPayload;
+        let user: User | null = null;
 
-        const cred = await signInWithCustomToken(auth, data.customToken);
-        const user = cred.user;
+        if (ga || gi) {
+          const oauthCred = GoogleAuthProvider.credential(gi || null, ga || null);
+          const cred = await signInWithCredential(auth, oauthCred);
+          user = cred.user;
+        } else if (code) {
+          const res = await fetch('/api/auth/native-handoff', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'exchange', code }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data?.ok || !data?.customToken) {
+            throw new Error(data?.error || 'Exchange failed');
+          }
+          const cred = await signInWithCustomToken(auth, data.customToken);
+          user = cred.user;
+        }
+
+        if (!user) return;
         const nameParts = (user.displayName || '').trim().split(/\s+/);
         const synced = await syncCustomerProfileServer(user, {
           firstName: nameParts[0] || '',
@@ -256,20 +269,22 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
         setIsAuthModalOpen(false);
         window.dispatchEvent(new CustomEvent('givora:native-auth-complete', { detail: { ok: true } }));
       } catch (err) {
-        console.error('Native Google handoff exchange error:', err);
+        console.error('Native Google handoff error:', err);
         window.dispatchEvent(new CustomEvent('givora:native-auth-complete', { detail: { ok: false } }));
       }
     };
 
     const onCallback = (e: Event) => {
-      const code = (e as CustomEvent)?.detail?.code;
-      if (code) consumeNativeAuthCode(code);
+      const detail = (e as CustomEvent)?.detail;
+      if (detail && (detail.code || detail.ga || detail.gi)) {
+        consumeNativeAuthPayload(detail);
+      }
     };
     window.addEventListener('givora:native-auth-callback', onCallback);
 
-    const pending = (window as any).__givoraPendingAuthCode;
+    const pending = (window as any).__givoraPendingAuthPayload;
     if (pending) {
-      consumeNativeAuthCode(pending);
+      consumeNativeAuthPayload(pending);
     }
 
     return () => {
@@ -417,7 +432,7 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
               BrowserPlugin.addListener('browserFinished', () => {
                 // Give deep-link event 1.5s to arrive after Chrome Custom Tab closes
                 setTimeout(() => {
-                  if (!settled && !(window as any).__givoraPendingAuthCode) {
+                  if (!settled && !(window as any).__givoraPendingAuthPayload) {
                     finish({
                       success: false,
                       error: 'تم إغلاق نافذة تسجيل الدخول قبل إتمام العملية.',

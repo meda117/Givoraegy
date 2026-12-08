@@ -2,8 +2,9 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, LayoutGrid, ShoppingBag, Truck, User, X, ChevronLeft } from 'lucide-react';
+import { Home, LayoutGrid, ShoppingBag, Truck, User, X, ChevronLeft, Download } from 'lucide-react';
 import { useCartStore } from '@/lib/store/cart';
+import { usePwa } from '@/lib/store/pwa-context';
 import { listenMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
 import type { MainCategoryConfig } from '@/types';
 
@@ -16,6 +17,7 @@ export function MobileBottomNav() {
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [mainCategories, setMainCategories] = useState<MainCategoryConfig[]>(DEFAULT_MAIN_CATEGORIES);
   const itemCount = useCartStore((s) => s.getItemCount());
+  const { isStandalone, appFirstOrderPromoEnabled, triggerInstall } = usePwa();
 
   useEffect(() => {
     setMounted(true);
@@ -96,6 +98,27 @@ export function MobileBottomNav() {
                   </div>
                 );
               })}
+
+              {mounted && !isStandalone && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCategoriesOpen(false);
+                    triggerInstall('store');
+                  }}
+                  className="w-full mt-2 flex items-center justify-between gap-2 px-4 py-3.5 rounded-lg bg-[#09090B] text-white dark:bg-white dark:text-neutral-950 text-xs font-extrabold cursor-pointer shadow-sm"
+                >
+                  <span className="flex items-center gap-2">
+                    <Download className="h-4 w-4 text-[#D4AF37]" />
+                    <span>{isAr ? 'تحميل تطبيق GIVORA' : 'Install GIVORA App'}</span>
+                  </span>
+                  {appFirstOrderPromoEnabled && (
+                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#D4AF37]/20 text-[#E8C868] dark:bg-neutral-950 dark:text-[#D4AF37]">
+                      {isAr ? 'شحن مجاني لأول أوردر' : 'Free 1st Shipping'}
+                    </span>
+                  )}
+                </button>
+              )}
             </div>
           </div>
         </div>

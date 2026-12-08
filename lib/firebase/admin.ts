@@ -29,15 +29,37 @@ function getAdminApp() {
   let clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL?.trim();
   let privateKey = parsePrivateKey(process.env.FIREBASE_ADMIN_PRIVATE_KEY);
 
-  // Also support full JSON service account env var if provided
+  // Also support full JSON (or base64-encoded JSON) service account env var if provided
   if ((!projectId || !clientEmail || !privateKey) && process.env.FIREBASE_SERVICE_ACCOUNT_KEY) {
+    let rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY.trim();
+    if (
+      (rawJson.startsWith('"') && rawJson.endsWith('"')) ||
+      (rawJson.startsWith("'") && rawJson.endsWith("'"))
+    ) {
+      rawJson = rawJson.slice(1, -1).trim();
+    }
+    if (!rawJson.startsWith('{')) {
+      try {
+        const decoded = Buffer.from(rawJson, 'base64').toString('utf8').trim();
+        if (decoded.startsWith('{')) rawJson = decoded;
+      } catch {}
+    }
     try {
-      const parsed = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_KEY);
+      const parsed = JSON.parse(rawJson);
       projectId = projectId || parsed.project_id;
       clientEmail = clientEmail || parsed.client_email;
       privateKey = privateKey || parsePrivateKey(parsed.private_key);
     } catch {
-      // Ignore malformed JSON
+      // Handle pasted multi-line JSON where literal newlines appeared inside private_key
+      try {
+        const sanitized = rawJson.replace(/\r?\n/g, '\\n');
+        const parsed = JSON.parse(sanitized);
+        projectId = projectId || parsed.project_id;
+        clientEmail = clientEmail || parsed.client_email;
+        privateKey = privateKey || parsePrivateKey(parsed.private_key);
+      } catch {
+        // Ignore malformed JSON
+      }
     }
   }
 

@@ -65,9 +65,12 @@ export function NativeAndroidBridge() {
             BrowserPlugin?.close?.().catch?.(() => {});
             const parsed = new URL(url);
             const code = parsed.searchParams.get('code') || '';
-            if (code) {
-              (window as any).__givoraPendingAuthCode = code;
-              window.dispatchEvent(new CustomEvent('givora:native-auth-callback', { detail: { code } }));
+            const ga = parsed.searchParams.get('ga') || '';
+            const gi = parsed.searchParams.get('gi') || '';
+            if (code || ga || gi) {
+              const payload = { code, ga, gi };
+              (window as any).__givoraPendingAuthPayload = payload;
+              window.dispatchEvent(new CustomEvent('givora:native-auth-callback', { detail: payload }));
             }
           }
         } catch {}
