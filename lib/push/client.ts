@@ -347,26 +347,47 @@ export async function subscribeToPush(meta: {
           } catch {}
 
           if (!token) {
+            let fcmErr = '';
             const tokenPromise = new Promise<string>((resolve) => {
+              const cleanup = () => {
+                window.removeEventListener('givora:fcm-token', onToken);
+                window.removeEventListener('givora:fcm-error', onErr);
+              };
               const onToken = (e: Event) => {
                 const t = (e as CustomEvent)?.detail?.token || '';
                 if (t) {
-                  window.removeEventListener('givora:fcm-token', onToken);
+                  cleanup();
                   resolve(t);
                 }
               };
+              const onErr = (e: Event) => {
+                const msg = (e as CustomEvent)?.detail?.error || '';
+                if (msg) {
+                  fcmErr = msg;
+                  cleanup();
+                  resolve('');
+                }
+              };
               window.addEventListener('givora:fcm-token', onToken);
+              window.addEventListener('givora:fcm-error', onErr);
               setTimeout(() => {
-                window.removeEventListener('givora:fcm-token', onToken);
+                cleanup();
                 try {
                   resolve(localStorage.getItem('givora_native_fcm_token') || '');
                 } catch {
                   resolve('');
                 }
-              }, 6000);
+              }, 7000);
             });
             await PushPlugin.register();
             token = await tokenPromise;
+            if (!token && fcmErr) {
+              return {
+                success: false,
+                permission: 'granted',
+                error: `تعذر تسجيل إشعارات الجهاز (${fcmErr})`,
+              };
+            }
           } else {
             PushPlugin.register().catch(() => {});
           }

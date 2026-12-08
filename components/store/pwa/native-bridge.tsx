@@ -120,7 +120,9 @@ export function NativeAndroidBridge() {
         // Always persist token immediately so retries & post-login sync ALWAYS have it
         try {
           localStorage.setItem('givora_native_fcm_token', token);
+          sessionStorage.removeItem('givora_native_fcm_error');
         } catch {}
+        window.dispatchEvent(new CustomEvent('givora:fcm-error', { detail: { error: '' } }));
         window.dispatchEvent(new CustomEvent('givora:fcm-token', { detail: { token } }));
 
         // On Admin APK login screen, wait until admin signs in before saving to server (avoids registering as customer!)
@@ -136,11 +138,25 @@ export function NativeAndroidBridge() {
         });
       });
 
+      let regRetryDone = false;
       PushPlugin.addListener('registrationError', (err: any) => {
         console.warn('[GIVORA Android FCM] registrationError:', err);
+        const errText =
+          typeof err === 'string'
+            ? err
+            : String(err?.error || err?.message || JSON.stringify(err || 'registration_error')).slice(0, 180);
         try {
-          sessionStorage.setItem('givora_native_fcm_error', String(err?.error || err?.message || 'registration_error'));
+          sessionStorage.setItem('givora_native_fcm_error', errText);
         } catch {}
+        window.dispatchEvent(new CustomEvent('givora:fcm-error', { detail: { error: errText } }));
+
+        // Automatic single retry after 3s (handles cold-start Google Play Services hiccups on MIUI/Android)
+        if (!regRetryDone) {
+          regRetryDone = true;
+          setTimeout(() => {
+            PushPlugin?.register?.().catch?.(() => {});
+          }, 3000);
+        }
       });
 
       // Show a sleek in-app top notification banner when a push arrives while the Android app is open in foreground
@@ -211,9 +227,15 @@ export function NativeAndroidBridge() {
           phone: isAdminApp ? '' : customer?.phone || '',
         });
       } else {
-        // Trigger fresh registration if token wasn't cached yet
+        // Only trigger fresh registration if permission is already granted (avoid racing with startup prompt)
         const PushPlugin = (window as any).Capacitor?.Plugins?.PushNotifications;
-        PushPlugin?.register?.().catch?.(() => {});
+        PushPlugin?.checkPermissions?.()
+          .then((p: any) => {
+            if (p?.receive === 'granted') {
+              PushPlugin?.register?.().catch?.(() => {});
+            }
+          })
+          .catch?.(() => {});
       }
     } catch {}
   }, [isAdminApp, pathname, customer?.uid, customer?.email, customer?.phone]);

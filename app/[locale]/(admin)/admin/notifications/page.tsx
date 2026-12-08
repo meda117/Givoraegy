@@ -197,10 +197,22 @@ export default function AdminNotificationsPage() {
       }
     };
     checkPerm();
+    const onFcmErr = (e: Event) => {
+      const msg = (e as CustomEvent)?.detail?.error || '';
+      setNativeFcmError(msg);
+    };
+    const onFcmTok = () => {
+      setNativeFcmError('');
+      setTimeout(() => loadStatsAndHistory(), 1200);
+    };
     window.addEventListener('givora:push-granted', checkPerm);
+    window.addEventListener('givora:fcm-error', onFcmErr);
+    window.addEventListener('givora:fcm-token', onFcmTok);
     return () => {
       cancelled = true;
       window.removeEventListener('givora:push-granted', checkPerm);
+      window.removeEventListener('givora:fcm-error', onFcmErr);
+      window.removeEventListener('givora:fcm-token', onFcmTok);
     };
   }, []);
 
@@ -460,14 +472,17 @@ export default function AdminNotificationsPage() {
             </p>
             <p className="text-[11px] text-neutral-300 leading-relaxed">
               {clientFlavor === 'admin_apk'
-                ? nativeFcmError
-                  ? 'النسخة المثبّتة قديمة ولا تحتوي على إعدادات الإشعارات الجديدة — ثبّت آخر نسخة من تطبيق الإدارة وستصلك إشعارات الطلبات من التطبيق مباشرة.'
-                  : 'بمجرد الربط ستصلك إشعارات الطلبات الجديدة من تطبيق الإدارة فقط بدلاً من متصفح Chrome.'
-                : 'حالياً أنت فاتح لوحة التحكم من المتصفح (Chrome)، لذلك تصلك الطلبات من Chrome. افتح تطبيق GIVORA-Admin الرسمي (أو ثبّت آخر نسخة منه) وسيتحوّل الاستلام للتطبيق تلقائياً.'}
+                ? 'بمجرد الربط ستصلك إشعارات الطلبات الجديدة من تطبيق الإدارة فقط بدلاً من متصفح Chrome.'
+                : 'حالياً أنت فاتح لوحة التحكم من المتصفح (Chrome)، لذلك تصلك الطلبات من Chrome. افتح تطبيق GIVORA-Admin الرسمي وسيتحوّل الاستلام للتطبيق تلقائياً.'}
             </p>
+            {clientFlavor === 'admin_apk' && nativeFcmError && (
+              <p className="text-[10px] font-mono text-amber-300/90 break-all pt-0.5" dir="ltr">
+                FCM: {nativeFcmError}
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {clientFlavor === 'admin_apk' && !nativeFcmError ? (
+            {clientFlavor === 'admin_apk' ? (
               <button
                 type="button"
                 onClick={handleEnableAdminPush}
