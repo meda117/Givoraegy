@@ -289,7 +289,7 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
       deliveredCount: 0,
       failedCount: 0,
       removedExpired: 0,
-      error: 'مفاتيح الإشعارات غير مهيأة على السيرفر.',
+      error: 'خدمة الإشعارات غير متاحة حالياً.',
     };
   }
 
@@ -373,9 +373,7 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
         deliveredCount: 0,
         failedCount: 0,
         removedExpired: 0,
-        error: input.adminIdToken
-          ? 'تعذر قراءة قائمة الأجهزة المشتركة من Firestore — تأكد من نشر قواعد firestore.rules المحدثة.'
-          : 'تعذر الوصول لقائمة الأجهزة بدون صلاحية الأدمن.',
+        error: 'تعذر تحميل قائمة الأجهزة حالياً، يرجى إعادة المحاولة.',
       };
     }
   }
@@ -450,7 +448,7 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
           if (!adminMessaging) {
             failedCount += 1;
             if (!lastError) {
-              lastError = 'يرجى إضافة FIREBASE_SERVICE_ACCOUNT_KEY في Vercel لإرسال إشعارات تطبيق الأندرويد (FCM).';
+              lastError = 'تعذر إرسال إشعارات الأندرويد حالياً.';
             }
             return;
           }

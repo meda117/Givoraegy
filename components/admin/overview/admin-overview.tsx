@@ -152,8 +152,8 @@ export function AdminOverview({ locale }: { locale: Locale }) {
           </h1>
           <p className="text-xs text-[var(--text-muted)] mt-1">
             {isAr
-              ? 'مؤشرات الأداء الحقيقية ومتابعة الطلبات المباشرة من قاعدة البيانات المركزية'
-              : 'Real-time performance metrics synchronized directly from the central database'}
+              ? 'ملخص الأداء والطلبات اليومية'
+              : 'Live performance & order summary'}
           </p>
         </div>
 
@@ -243,7 +243,7 @@ export function AdminOverview({ locale }: { locale: Locale }) {
               {isAr ? 'أحدث الطلبات المسجلة' : 'Recent Live Orders'}
             </h2>
             <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              {isAr ? 'تحديث لحظي ومباشر من قاعدة البيانات المركزية' : 'Live synchronized from central database records'}
+              {isAr ? 'تحديث مباشر' : 'Live updates'}
             </p>
           </div>
           <Link

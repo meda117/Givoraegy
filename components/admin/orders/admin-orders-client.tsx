@@ -518,8 +518,8 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
   const handleDeleteOrder = async (order: RealAdminOrder) => {
     const confirmed = window.confirm(
       isAr
-        ? `هل أنت متأكد من الحذف النهائي للطلب #${order.orderNumber} من قاعدة بيانات Firebase؟ لا يمكن التراجع عن هذا الإجراء.`
-        : `Permanently delete order #${order.orderNumber} from Firebase? This cannot be undone.`
+        ? `هل أنت متأكد من الحذف النهائي للطلب #${order.orderNumber}؟ لا يمكن التراجع عن هذا الإجراء.`
+        : `Permanently delete order #${order.orderNumber}? This cannot be undone.`
     );
     if (!confirmed) return;
 
@@ -563,7 +563,7 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
       setTimeout(() => setStatusFeedback(null), 3500);
     } catch (err) {
       console.error('Failed to permanently delete order:', err);
-      alert(isAr ? 'تعذر حذف الطلب من Firebase، تأكد من تسجيل الدخول كأدمن وجرب مرة تانية' : 'Failed to delete order');
+      alert(isAr ? 'تعذر حذف الطلب حالياً، يرجى المحاولة مرة أخرى' : 'Failed to delete order');
     } finally {
       setDeletingOrderId(null);
     }
@@ -1298,7 +1298,7 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
                               disabled={deletingOrderId === order.id}
                               onClick={() => handleDeleteOrder(order)}
                               className="p-1.5 rounded-xs border border-red-200 dark:border-red-900/60 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-600 hover:text-white transition-colors cursor-pointer disabled:opacity-40"
-                              title={isAr ? 'حذف الطلب نهائياً من Firebase' : 'Permanently delete order'}
+                              title={isAr ? 'حذف الطلب نهائياً' : 'Permanently delete order'}
                             >
                               <Trash2 className="h-4 w-4" />
                             </button>

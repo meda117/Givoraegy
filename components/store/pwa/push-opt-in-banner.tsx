@@ -106,7 +106,7 @@ export function PushOptInBanner() {
       setVisible(false);
     } else {
       setErrorMsg(
-        res.error || (isAr ? 'تعذر حفظ تفعيل الإشعارات، حاول مرة أخرى' : 'Could not save notification subscription')
+        res.error || (isAr ? 'تعذر تفعيل الإشعارات حالياً، يرجى المحاولة لاحقاً' : 'Could not enable notifications')
       );
     }
   };

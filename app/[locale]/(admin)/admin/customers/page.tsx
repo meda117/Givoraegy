@@ -150,11 +150,11 @@ function AdminCustomersContent() {
   const handleDeleteCustomer = async (customer: CompleteCustomerProfile) => {
     const ordersNotice =
       customer.orders.length > 0
-        ? `\nتنبيه: سيتم أيضاً حذف (${customer.orders.length}) طلبات مرتبطة بهذا العميل نهائياً من Firebase عشان ميرجعش يظهر وتوفر المساحة.`
+        ? `\nسيتم أيضاً حذف (${customer.orders.length}) طلبات مرتبطة بهذا العميل نهائياً.`
         : '';
 
     const confirmed = window.confirm(
-      `هل أنت متأكد من الحذف النهائي للعميل «${customer.name}» من قاعدة بيانات Firebase؟${ordersNotice}\nلا يمكن التراجع عن هذا الإجراء.`
+      `هل أنت متأكد من الحذف النهائي للعميل «${customer.name}»؟${ordersNotice}\nلا يمكن التراجع عن هذا الإجراء.`
     );
     if (!confirmed) return;
 
@@ -219,11 +219,11 @@ function AdminCustomersContent() {
       invalidateCache('admin_orders_list');
       invalidateCache('admin_overview_metrics');
 
-      setDeleteFeedback(`تم حذف العميل «${customer.name}» نهائياً من قاعدة بيانات Firebase`);
+      setDeleteFeedback(`تم حذف العميل «${customer.name}» نهائياً`);
       setTimeout(() => setDeleteFeedback(null), 3500);
     } catch (err) {
       console.error('Failed to permanently delete customer:', err);
-      alert('تعذر حذف العميل من Firebase، تأكد من تسجيل الدخول كأدمن وجرب مرة تانية');
+      alert('تعذر حذف العميل حالياً، يرجى المحاولة مرة أخرى');
     } finally {
       setDeletingCustomerId(null);
     }
@@ -884,7 +884,7 @@ function AdminCustomersContent() {
                           disabled={deletingCustomerId === customer.id}
                           onClick={() => handleDeleteCustomer(customer)}
                           className="p-1.5 rounded-xs border border-red-200 dark:border-red-900/60 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-600 hover:text-white transition-colors cursor-pointer disabled:opacity-40"
-                          title="حذف العميل نهائياً من Firebase"
+                          title="حذف العميل نهائياً"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>

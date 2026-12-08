@@ -127,12 +127,12 @@ export default function AdminUsersPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-200 dark:border-neutral-800">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
-            {isAr ? 'إدارة المشرفين والصلاحيات الحقيقية' : 'Admin Users & Roles'}
+            {isAr ? 'إدارة المشرفين والصلاحيات' : 'Admin Users & Roles'}
           </h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             {isAr
-              ? `الحسابات المعتمدة في قاعدة البيانات ومتحكمات الأمان • ${admins.length} مشرفين`
-              : `Authorized administrator accounts in central database • ${admins.length} accounts`}
+              ? `المشرفون المصرح لهم بالوصول • ${admins.length}`
+              : `Authorized administrators • ${admins.length}`}
           </p>
         </div>
         <div className="flex items-center gap-2">

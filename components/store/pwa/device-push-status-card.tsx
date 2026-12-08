@@ -52,22 +52,22 @@ export function DevicePushStatusCard({ locale = 'ar' }: { locale?: 'ar' | 'en' }
       setFeedback({
         type: 'success',
         text: isAr
-          ? 'تم تفعيل وربط إشعارات جيفورا على هذا الجهاز بنجاح! ستصلك كل العروض والمنتجات الجديدة فوراً.'
-          : 'Givora notifications are now active on this device!',
+          ? 'تم تفعيل الإشعارات بنجاح. ستصلك أحدث العروض وتحديثات طلباتك أولاً بأول.'
+          : 'Notifications are now active on your device.',
       });
     } else if (res.permission === 'denied') {
       setFeedback({
         type: 'error',
         text: isAr
-          ? 'الإشعارات محظورة من إعدادات المتصفح على هذا الجهاز — اسمح بها من إعدادات الموقع في المتصفح ثم اضغط تحديث.'
-          : 'Notifications are blocked in your browser settings for this site.',
+          ? 'الإشعارات غير مفعّلة في إعدادات الجهاز. يمكنك تفعيلها من إعدادات التطبيق أو المتصفح.'
+          : 'Notifications are currently disabled in your device settings.',
       });
     } else {
       setFeedback({
         type: 'error',
         text:
           res.error ||
-          (isAr ? 'تعذر تفعيل الإشعارات على هذا الجهاز، حاول مرة أخرى.' : 'Could not enable notifications.'),
+          (isAr ? 'تعذر تفعيل الإشعارات حالياً، يرجى المحاولة مجدداً.' : 'Could not enable notifications.'),
       });
     }
   };
@@ -84,8 +84,8 @@ export function DevicePushStatusCard({ locale = 'ar' }: { locale?: 'ar' | 'en' }
             </p>
             <p className="text-amber-800 dark:text-amber-300 mt-0.5 leading-relaxed">
               {isAr
-                ? 'نظام iOS يفعل الإشعارات بعد تثبيت التطبيق على الشاشة الرئيسية (مشاركة ← إضافة إلى الشاشة الرئيسية) ثم فتحه من أيقونته.'
-                : 'On iOS, install the app to your Home Screen first, then open it to enable push notifications.'}
+                ? 'أضف تطبيق GIVORA إلى الشاشة الرئيسية ثم افتحه لتصلك تنبيهات العروض وطلباتك.'
+                : 'Add GIVORA to your Home Screen and open it to receive offers & order updates.'}
             </p>
           </div>
         </div>
@@ -121,20 +121,20 @@ export function DevicePushStatusCard({ locale = 'ar' }: { locale?: 'ar' | 'en' }
             <p className="text-xs sm:text-sm font-extrabold text-neutral-950 dark:text-white">
               {isActive
                 ? isAr
-                  ? 'إشعارات جيفورا مفعّلة على هذا الجهاز'
-                  : 'Givora Notifications Active on This Device'
+                  ? 'إشعارات جيفورا مفعّلة'
+                  : 'Givora Notifications Active'
                 : isAr
-                ? 'فعّل إشعارات العروض والمنتجات على هذا الجهاز'
-                : 'Enable Notifications on This Device'}
+                ? 'فعّل إشعارات جيفورا'
+                : 'Enable Givora Notifications'}
             </p>
             <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5 leading-relaxed">
               {isActive
                 ? isAr
-                  ? 'ستصلك إشعارات المنتجات الجديدة وأكواد الخصم وتحديثات طلباتك فوراً على شاشة قفل هذا الجهاز.'
-                  : 'You will receive instant drop alerts, promo codes & order updates on this device.'
+                  ? 'تصلك تنبيهات المنتجات الجديدة والعروض الحصرية وتحديثات طلباتك أولاً بأول.'
+                  : 'You receive instant alerts for new drops, exclusive offers & order updates.'
                 : isAr
-                ? 'اضغط للتفعيل عشان توصلك إشعارات المنتجات الجديدة والعروض والخصومات حتى لو التطبيق مقفول.'
-                : 'Tap to receive instant notifications for new drops, discounts & order updates.'}
+                ? 'كن أول من يعرف بالعروض الحصرية والمنتجات الجديدة وتحديثات طلبك.'
+                : 'Be the first to know about new drops, exclusive offers & order updates.'}
             </p>
           </div>
         </div>
@@ -159,10 +159,10 @@ export function DevicePushStatusCard({ locale = 'ar' }: { locale?: 'ar' | 'en' }
           <span>
             {isActive
               ? isAr
-                ? 'تأكيد المزامنة'
-                : 'Sync Device'
+                ? 'تحديث'
+                : 'Refresh'
               : isAr
-              ? 'تفعيل الإشعارات الآن'
+              ? 'تفعيل الإشعارات'
               : 'Enable Notifications'}
           </span>
         </button>

@@ -177,12 +177,12 @@ export default function AdminCouponsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-200 dark:border-neutral-800">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
-            {isAr ? 'إدارة الكوبونات والخصومات الحقيقية' : 'Coupons & Discounts'}
+            {isAr ? 'الكوبونات والخصومات' : 'Coupons & Discounts'}
           </h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             {isAr
-              ? `أكواد الخصم المخزنة في قاعدة البيانات ومفعلة لعملاء المتجر • ${coupons.length} كود مسجل`
-              : `Active coupon records stored in central database • ${coupons.length} coupons`}
+              ? `أكواد الخصم المفعّلة للمتجر • ${coupons.length} كود`
+              : `Active store discount codes • ${coupons.length} coupons`}
           </p>
         </div>
         <div className="flex items-center gap-2">

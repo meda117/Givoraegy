@@ -535,7 +535,7 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
       } else if (err.code === 'auth/network-request-failed') {
         errorMsg = 'تعذر الاتصال بالشبكة. تحقق من اتصالك بالإنترنت.';
       } else if (err.code === 'auth/operation-not-allowed') {
-        errorMsg = 'تسجيل الدخول عبر Google غير مفعل في إعدادات Firebase.';
+        errorMsg = 'تعذر تسجيل الدخول عبر Google حالياً، يمكنك الدخول بالبريد الإلكتروني.';
       }
       return { success: false, error: errorMsg };
     }
@@ -718,7 +718,7 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
       } else if (err.code === 'auth/invalid-email') {
         errorMsg = 'صيغة البريد الإلكتروني غير صحيحة.';
       } else if (err.code === 'auth/operation-not-allowed') {
-        errorMsg = 'يرجى تفعيل Email/Password في إعدادات Firebase Authentication.';
+        errorMsg = 'تعذر إنشاء الحساب حالياً، يرجى المحاولة لاحقاً.';
       }
       return { success: false, error: errorMsg };
     }

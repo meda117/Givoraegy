@@ -113,11 +113,11 @@ export function AppInstallPrompt() {
                 <p className="text-[11px] text-neutral-300 leading-relaxed">
                   {appFirstOrderPromoEnabled
                     ? isAr
-                      ? 'ثبّت التطبيق وافتحه وسجّل دخولك واحصل على شحن مجاني 0 ج.م لأول طلب!'
-                      : 'Install the app, open it & sign in to unlock free shipping on your first order!'
+                      ? 'تسوق أسرع، عروض حصرية، وشحن مجاني على أول طلب من داخل التطبيق.'
+                      : 'Faster shopping, exclusive offers & free shipping on your first app order.'
                     : isAr
-                    ? 'تجربة تسوق أسرع، تتبع لحظي لطلباتك، وعروض حصرية مباشرة من موبايلك.'
-                    : 'Faster luxury shopping, live order tracking, and exclusive drops right on your phone.'}
+                    ? 'تجربة تسوق أسرع، متابعة فورية لطلباتك، وعروض حصرية أولاً بأول.'
+                    : 'Faster luxury shopping, live order tracking & exclusive drops.'}
                 </p>
               </div>
             </div>
@@ -177,11 +177,11 @@ export function AppInstallPrompt() {
                   <p className="text-[11px] text-neutral-400 mt-0.5">
                     {isAdminGuide
                       ? isAr
-                        ? 'نسخة الإدارة الخاصة — يعمل بشاشة كاملة'
-                        : 'Private Admin Dashboard App'
+                        ? 'تطبيق إدارة جيفورا'
+                        : 'GIVORA Management App'
                       : isAr
-                      ? 'في خطوتين بس بدون متجر تطبيقات'
-                      : '2 quick steps — no app store required'}
+                      ? 'خطوات تثبيت سريعة'
+                      : 'Quick installation steps'}
                   </p>
                 </div>
               </div>
@@ -202,8 +202,8 @@ export function AppInstallPrompt() {
                   <Truck className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <span>
                     {isAr
-                      ? 'بعد التثبيت افتح التطبيق من الأيقونة وسجّل دخولك عشان يتفعل الشحن المجاني لأول أوردر!'
-                      : 'Open the installed app & sign in to unlock free shipping on your 1st order!'}
+                      ? 'سجّل دخولك من داخل التطبيق للاستفادة من الشحن المجاني على أول طلب.'
+                      : 'Sign in inside the app to enjoy free shipping on your 1st order.'}
                   </span>
                 </div>
               )}
@@ -221,8 +221,8 @@ export function AppInstallPrompt() {
                       </p>
                       <p className="text-neutral-500 dark:text-neutral-400">
                         {isAr
-                          ? 'موجود في الشريط السفلي لمتصفح Safari على الآيفون.'
-                          : 'Located at the bottom bar of Safari on your iPhone.'}
+                          ? 'في الشريط السفلي لمتصفح Safari.'
+                          : 'In the bottom bar of Safari.'}
                       </p>
                     </div>
                   </div>
@@ -238,8 +238,8 @@ export function AppInstallPrompt() {
                       </p>
                       <p className="text-neutral-500 dark:text-neutral-400">
                         {isAr
-                          ? 'ثم اضغط «إضافة (Add)» — وهتلاقي التطبيق نزل فوراً على شاشتك.'
-                          : 'Then tap "Add" — the app icon will appear immediately on your home screen.'}
+                          ? 'ثم اضغط «إضافة» ليظهر تطبيق GIVORA مباشرة على شاشتك.'
+                          : 'Then tap "Add" to place GIVORA on your home screen.'}
                       </p>
                     </div>
                   </div>
@@ -248,10 +248,10 @@ export function AppInstallPrompt() {
                 <div className="space-y-3">
                   <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 text-xs font-bold text-emerald-900 dark:text-emerald-200">
                     {isAdminGuide
-                      ? 'بدأ تحميل ملف تطبيق الإدارة الأصلي للأندرويد (GIVORA-Admin.apk) تلقائياً!'
+                      ? 'جاري تحميل تطبيق إدارة GIVORA على جهازك...'
                       : isAr
-                      ? 'بدأ تحميل تطبيق GIVORA الأصلي للأندرويد (GIVORA.apk) تلقائياً!'
-                      : 'Downloading the official GIVORA Android App (GIVORA.apk)!'}
+                      ? 'جاري تحميل تطبيق GIVORA على جهازك...'
+                      : 'Downloading the GIVORA App...'}
                   </div>
 
                   <div className="flex items-start gap-3 p-3 rounded-lg bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
@@ -260,12 +260,12 @@ export function AppInstallPrompt() {
                     </div>
                     <div className="text-xs space-y-1">
                       <p className="font-bold text-neutral-900 dark:text-white">
-                        {isAr ? 'اضغط «فتح (Open)» بعد اكتمال التحميل' : 'Tap "Open" once downloaded'}
+                        {isAr ? 'افتح الملف بعد اكتمال التحميل' : 'Open the downloaded file'}
                       </p>
                       <p className="text-neutral-500 dark:text-neutral-400">
                         {isAr
-                          ? 'لو ظهرت رسالة «السماح بالتثبيت من هذا المصدر»، فعّلها مرة واحدة فقط.'
-                          : 'If prompted, allow installation from your browser once.'}
+                          ? 'اضغط «فتح» من شريط الإشعارات أو من مجلد التنزيلات.'
+                          : 'Tap "Open" from notifications or your Downloads folder.'}
                       </p>
                     </div>
                   </div>
@@ -276,14 +276,14 @@ export function AppInstallPrompt() {
                     </div>
                     <div className="text-xs space-y-1">
                       <p className="font-bold text-neutral-900 dark:text-white">
-                        {isAr ? 'اضغط «تثبيت (Install)» واستمتع بالتطبيق الحقيقي' : 'Tap "Install" & enjoy the native app'}
+                        {isAr ? 'اضغط «تثبيت» وابدأ التسوق' : 'Tap "Install" & start shopping'}
                       </p>
                       <p className="text-neutral-500 dark:text-neutral-400">
                         {isAdminGuide
-                          ? 'هينزل تطبيق مستقل بأيقونة ذهبية وإشعارات فورية للطلبات حتى لو مقفول!'
+                          ? 'افتح التطبيق وسجّل دخولك لمتابعة الطلبات والتنبيهات.'
                           : isAr
-                          ? 'إشعارات فورية بصورة المنتج حتى لو التطبيق مقفول + شحن مجاني لأول أوردر!'
-                          : 'Instant native push notifications + Free shipping on your 1st order!'}
+                          ? 'افتح تطبيق GIVORA للاستمتاع بعروضنا الحصرية ومتابعة طلباتك.'
+                          : 'Open GIVORA to explore exclusive offers & track your orders.'}
                       </p>
                     </div>
                   </div>
@@ -296,10 +296,10 @@ export function AppInstallPrompt() {
                     <Download className="h-4 w-4" />
                     <span>
                       {isAdminGuide
-                        ? 'إعادة تحميل GIVORA-Admin.apk'
+                        ? 'إعادة تحميل تطبيق الإدارة'
                         : isAr
-                        ? 'لم يبدأ التحميل؟ اضغط لتحميل GIVORA.apk'
-                        : 'Download GIVORA.apk again'}
+                        ? 'لم يبدأ التحميل؟ اضغط هنا'
+                        : 'Download did not start? Tap here'}
                     </span>
                   </a>
                 </div>
@@ -311,13 +311,13 @@ export function AppInstallPrompt() {
                     </div>
                     <div className="text-xs space-y-1">
                       <p className="font-bold text-neutral-900 dark:text-white flex items-center gap-1.5">
-                        <span>{isAr ? 'اضغط على قائمة المتصفح' : 'Open browser menu'}</span>
+                        <span>{isAr ? 'افتح قائمة المتصفح' : 'Open browser menu'}</span>
                         <MoreVertical className="h-3.5 w-3.5 inline" />
                       </p>
                       <p className="text-neutral-500 dark:text-neutral-400">
                         {isAr
-                          ? 'الثلاث نقاط في أعلى يمين أو يسار متصفح Chrome / Edge.'
-                          : 'Tap the three-dot menu icon in Chrome or Edge.'}
+                          ? 'اضغط على أيقونة القائمة في أعلى المتصفح.'
+                          : 'Tap the menu icon at the top of your browser.'}
                       </p>
                     </div>
                   </div>
@@ -328,13 +328,13 @@ export function AppInstallPrompt() {
                     </div>
                     <div className="text-xs space-y-1">
                       <p className="font-bold text-neutral-900 dark:text-white flex items-center gap-1.5">
-                        <span>{isAr ? 'اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية»' : 'Select "Install App" or "Add to Home Screen"'}</span>
+                        <span>{isAr ? 'اختر «تثبيت التطبيق»' : 'Select "Install App"'}</span>
                         <Smartphone className="h-3.5 w-3.5 inline" />
                       </p>
                       <p className="text-neutral-500 dark:text-neutral-400">
                         {isAr
-                          ? 'وهيتثبت التطبيق على جهازك فوراً ويفتح بشاشة كاملة بدون شريط المتصفح.'
-                          : 'The app will install immediately and launch full-screen like a native app.'}
+                          ? 'سيظهر تطبيق GIVORA مباشرة على شاشتك الرئيسية.'
+                          : 'GIVORA will appear right on your home screen.'}
                       </p>
                     </div>
                   </div>
@@ -347,7 +347,7 @@ export function AppInstallPrompt() {
                 className="w-full py-2.5 px-4 rounded-lg bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-extrabold flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
               >
                 <CheckCircle2 className="h-4 w-4" />
-                <span>{isAr ? 'فهمت، تمام' : 'Got it'}</span>
+                <span>{isAr ? 'حسناً' : 'Done'}</span>
               </button>
             </div>
           </div>

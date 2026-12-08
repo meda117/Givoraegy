@@ -441,8 +441,8 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
           </h3>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 max-w-md mx-auto mb-6 leading-relaxed">
             {isAr
-              ? 'لم يتم تسجيل أي منتجات أو بوكسات هدايا بعد في قاعدة بيانات جيفورا الحقيقية. ابدأ الآن بإضافة أول منتج لتفعيله فوراً لعملاء المتجر.'
-              : 'No products or gift boxes have been added to the live database yet. Create your first product to activate it in the store.'}
+              ? 'لا توجد منتجات مضافة بعد. ابدأ بإضافة أول منتج ليظهر في المتجر فوراً.'
+              : 'No products added yet. Create your first product to publish it to the store.'}
           </p>
           <Link href={`/${locale}/admin/products/new`}>
             <Button size="lg" leftIcon={<Plus className="h-4 w-4" />}>

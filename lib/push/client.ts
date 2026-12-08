@@ -299,7 +299,7 @@ export async function subscribeToPush(meta: {
             return {
               success: false,
               permission: 'granted',
-              error: 'جاري تهيئة خدمة إشعارات الأندرويد — انتظر ثواني واضغط مرة أخرى.',
+              error: 'تعذر تفعيل الإشعارات الآن، يرجى المحاولة بعد لحظات.',
             };
           }
 
@@ -308,20 +308,20 @@ export async function subscribeToPush(meta: {
             return {
               success: false,
               permission: 'granted',
-              error: 'تعذر حفظ جهازك على السيرفر، تأكد من الاتصال بالإنترنت وحاول مرة أخرى.',
+              error: 'تعذر تفعيل الإشعارات حالياً، تحقق من اتصالك بالإنترنت وحاول مجدداً.',
             };
           }
           return { success: true, permission: 'granted' };
         }
-        return { success: false, permission: 'denied', error: 'لم يتم السماح بالإشعارات في إعدادات التطبيق' };
+        return { success: false, permission: 'denied', error: 'يرجى السماح بالإشعارات من إعدادات الجهاز.' };
       }
     } catch (err: any) {
-      return { success: false, permission: 'default', error: err?.message || 'تعذر تفعيل الإشعارات' };
+      return { success: false, permission: 'default', error: 'تعذر تفعيل الإشعارات حالياً.' };
     }
   }
 
   if (!isPushSupported()) {
-    return { success: false, permission: 'unsupported', error: 'المتصفح لا يدعم الإشعارات الفورية' };
+    return { success: false, permission: 'unsupported', error: 'الإشعارات غير متاحة على هذا الجهاز حالياً.' };
   }
 
   try {
@@ -350,12 +350,12 @@ export async function subscribeToPush(meta: {
       permission = await Notification.requestPermission();
     }
     if (permission !== 'granted') {
-      return { success: false, permission, error: 'لم يتم السماح بالإشعارات في المتصفح' };
+      return { success: false, permission, error: 'يرجى السماح بالإشعارات من إعدادات الجهاز.' };
     }
 
     const [publicKey, registration] = await Promise.all([vapidPromise, swPromise]);
     if (!publicKey) {
-      return { success: false, permission, error: 'مفاتيح الإشعارات غير مهيأة على السيرفر' };
+      return { success: false, permission, error: 'خدمة الإشعارات غير متاحة حالياً.' };
     }
 
     let subscription = await registration.pushManager.getSubscription();
@@ -375,7 +375,7 @@ export async function subscribeToPush(meta: {
       return {
         success: false,
         permission,
-        error: 'تعذر حفظ اشتراك جهازك على السيرفر، تأكد من الاتصال بالإنترنت وحاول مرة أخرى.',
+        error: 'تعذر تفعيل الإشعارات حالياً، تحقق من اتصالك بالإنترنت وحاول مجدداً.',
       };
     }
 
@@ -385,10 +385,7 @@ export async function subscribeToPush(meta: {
     return {
       success: false,
       permission: Notification.permission,
-      error:
-        err?.message?.includes('timed out')
-          ? 'انتهت مهلة التفعيل — لو فاتح الموقع من فيسبوك أو إنستجرام، حمّل تطبيق جيفورا للأندرويد أو افتح من Chrome.'
-          : err?.message || 'تعذر تفعيل الإشعارات',
+      error: 'تعذر تفعيل الإشعارات حالياً، يرجى المحاولة لاحقاً.',
     };
   }
 }

@@ -236,8 +236,8 @@ export default function AdminNotificationsPage() {
         body: JSON.stringify({
           type: 'custom',
           target: 'admins',
-          title: 'اختبار ناجح — إشعارات GIVORA شغّالة 100%',
-          body: 'مبروك! هذا الإشعار التجريبي وصل مباشرة على جهازك بنجاح، ونفس الشكل سيصل لكل عملاء التطبيق.',
+          title: 'إشعار تجريبي — GIVORA',
+          body: 'وصل الإشعار التجريبي إلى جهازك بنجاح.',
           url: '/ar/admin/notifications',
           logToHistory: false,
         }),
@@ -314,10 +314,10 @@ export default function AdminNotificationsPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--border-color)]">
         <div>
           <h1 className="text-2xl font-bold text-[var(--text-main)]">
-            مركز إشعارات وتحليلات تطبيق GIVORA
+            إشعارات تطبيق GIVORA
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
-            إرسال إشعارات فورية لشاشة قفل عملاء التطبيق + متابعة دقيقة لعدد العملاء اللي استقبلوا كل إشعار وكام عميل ضغط عليه
+            إرسال العروض والتنبيهات الفورية لعملاء التطبيق ومتابعة نسب الوصول والتفاعل
           </p>
         </div>
 
@@ -422,7 +422,7 @@ export default function AdminNotificationsPage() {
               <span>إنشاء وإرسال إشعار بريميم للعملاء</span>
             </h2>
             <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
-              FCM + Web Push Live
+              متصل
             </span>
           </div>
 
@@ -536,14 +536,8 @@ export default function AdminNotificationsPage() {
                 onChange={(e) => setIncludeAdmins(e.target.checked)}
                 className="accent-neutral-950 dark:accent-white h-4 w-4 rounded-xs"
               />
-              <span>إرسال نسخة أيضاً لأجهزة الإدارة (عشان تشوف الإشعار بنفسك على موبايلك فور الإرسال)</span>
+              <span>إرسال نسخة لأجهزة الإدارة أيضاً</span>
             </label>
-
-            {stats.customerSubscribers === 0 && (
-              <div className="p-3 rounded-sm bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-                ملاحظة: عدد أجهزة العملاء المفعّلة حالياً (0). عشان يظهر جهازك ضمن «أجهزة العملاء المفعّلة»، افتح المتجر أو تطبيق العملاء على موبايلك واضغط «تفعيل الإشعارات».
-              </div>
-            )}
 
             <Button
               type="submit"
@@ -646,10 +640,10 @@ export default function AdminNotificationsPage() {
             <div>
               <h2 className="text-sm font-bold text-[var(--text-main)] flex items-center gap-2">
                 <Smartphone className="h-4 w-4" />
-                <span>الأجهزة المفعّلة للإشعارات (فصل الإدارة عن العملاء)</span>
+                <span>الأجهزة المفعّلة للإشعارات</span>
               </h2>
               <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                حساب الإدارة المعتمد فقط: <span className="font-mono font-bold text-[var(--text-main)]">{stats.adminEmail || 'Admin'}</span> — أي جهاز من تطبيق العملاء يتحوّل تلقائياً لـ «عميل».
+                حساب الإدارة: <span className="font-mono font-bold text-[var(--text-main)]">{stats.adminEmail || 'Admin'}</span>
               </p>
             </div>
             {stats.reclassifiedCount > 0 && (
