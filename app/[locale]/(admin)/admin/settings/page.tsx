@@ -8,6 +8,7 @@ import { adminClientDb as db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { AppUpdateManager } from '@/components/admin/settings/app-update-manager';
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
 import type { Locale } from '@/types';
 
@@ -782,6 +783,9 @@ export default function AdminSettingsPage() {
           {isAr ? 'حفظ كافة الإعدادات والشعار' : 'Save All Settings & Logo'}
         </Button>
       </form>
+
+      {/* In-App Android Update Announcements Manager */}
+      <AppUpdateManager />
     </div>
   );
 }

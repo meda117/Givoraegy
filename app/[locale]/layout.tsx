@@ -7,6 +7,7 @@ import { ThemeProvider } from '@/components/shared/theme-provider';
 import { CustomerAuthProvider } from '@/lib/store/customer-auth-context';
 import { PwaProvider } from '@/lib/store/pwa-context';
 import { AppInstallPrompt } from '@/components/store/pwa/app-install-prompt';
+import { AppUpdateModal } from '@/components/store/pwa/app-update-modal';
 import { NativeAndroidBridge } from '@/components/store/pwa/native-bridge';
 import { CustomerAuthModal } from '@/components/store/auth/auth-modal';
 import { getWebsiteSettingRest } from '@/lib/firebase/rest';
@@ -129,6 +130,7 @@ export default async function LocaleLayout({ children, params }: Props) {
               <NextIntlClientProvider messages={messages} locale={locale}>
                 {children}
                 <NativeAndroidBridge />
+                <AppUpdateModal />
                 <CustomerAuthModal locale={locale as 'ar' | 'en'} />
                 <AppInstallPrompt />
                 <ToastProvider />
