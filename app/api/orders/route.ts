@@ -113,6 +113,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // STRICT MANDATORY RECEIPT VERIFICATION:
+    // Whenever advance shipping transfer or full digital transfer (InstaPay / Wallets) is required,
+    // block order creation unless a real uploaded receipt URL is attached!
+    const requiresReceipt =
+      (Boolean(body.advanceShippingRequired) && Number(body.shippingAmount || 0) > 0) ||
+      paymentMethod === 'instapay' ||
+      paymentMethod === 'wallets';
+    if (requiresReceipt && !body.paymentReceipt?.url) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'RECEIPT_REQUIRED',
+          error: 'يرجى إرفاق صورة إيصال التحويل أولاً قبل تأكيد وإرسال الطلب.',
+        },
+        { status: 400 }
+      );
+    }
+
     const effectiveEmail = body.customerEmail || body.email || body.shippingAddress?.email || '';
     const customerPhone = body.phone || body.shippingAddress?.phone || '';
     const customerWhatsapp =

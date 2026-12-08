@@ -240,6 +240,8 @@ export function CheckoutClient({
     fileName: string;
     size: number;
   } | null>(null);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
+  const receiptSectionRef = useRef<HTMLDivElement | null>(null);
 
   // Customer custom uploads & text per item during checkout
   const [itemCustomizations, setItemCustomizations] = useState<
@@ -804,6 +806,8 @@ export function CheckoutClient({
 
   // Determine advance payment requirement
   const isCodWithAdvance = selectedPaymentMethod === 'cash_on_delivery' && paymentSettings.cod.requireAdvanceShipping && shippingFee > 0;
+  const requiresTransferReceipt =
+    isCodWithAdvance || selectedPaymentMethod === 'instapay' || selectedPaymentMethod === 'wallets';
   const advanceAmountRequired = isCodWithAdvance
     ? shippingFee
     : (selectedPaymentMethod === 'instapay' || selectedPaymentMethod === 'wallets' ? total : 0);
@@ -915,8 +919,22 @@ export function CheckoutClient({
     }
   };
 
-  // Step 2 -> Step 3 handler
+  // Step 2 -> Step 3 handler (Strictly enforces mandatory transfer receipt when shipping/payment transfer is required!)
   const handleProceedToReview = () => {
+    if (requiresTransferReceipt && !receipt?.url) {
+      setReceiptError(
+        isAr
+          ? isCodWithAdvance
+            ? `إرفاق صورة إيصال تحويل مصاريف الشحن (${formatPrice(shippingFee, 'EGP', locale)}) إجباري قبل متابعة الطلب.`
+            : 'إرفاق صورة إيصال التحويل إجباري قبل متابعة وتأكيد الطلب.'
+          : 'Please upload your transfer screenshot before continuing.'
+      );
+      setTimeout(() => {
+        receiptSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 60);
+      return;
+    }
+    setReceiptError(null);
     setCurrentStep(3);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -932,6 +950,23 @@ export function CheckoutClient({
   };
 
   const onSubmit = async (data: CheckoutFormData) => {
+    // STRICT CLIENT-SIDE MANDATORY RECEIPT CHECK before submitting!
+    if (requiresTransferReceipt && !receipt?.url) {
+      setPaymentMethodChosen(true);
+      setCurrentStep(2);
+      setReceiptError(
+        isAr
+          ? isCodWithAdvance
+            ? `لا يمكن إرسال الطلب بدون إرفاق صورة إيصال تحويل مصاريف الشحن (${formatPrice(shippingFee, 'EGP', locale)}).`
+            : 'لا يمكن إرسال الطلب بدون إرفاق صورة إيصال التحويل أولاً.'
+          : 'Transfer receipt screenshot is required before placing this order.'
+      );
+      setTimeout(() => {
+        receiptSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 100);
+      return;
+    }
+
     // 1. Calculate and capture all snapshot values while cartItems is still populated!
     const currentSubtotal = subtotal;
     const currentShippingFee = shippingFee;
@@ -1122,6 +1157,17 @@ export function CheckoutClient({
 
       const resData = await res.json().catch(() => ({}));
       let num = resData?.orderNumber;
+
+      // STRICT RECEIPT REJECTION FROM SERVER: never bypass via client fallback!
+      if (res.status === 400 && resData?.code === 'RECEIPT_REQUIRED') {
+        setPaymentMethodChosen(true);
+        setCurrentStep(2);
+        setReceiptError(
+          resData?.error ||
+            (isAr ? 'يرجى إرفاق صورة إيصال التحويل أولاً قبل تأكيد الطلب.' : 'Please upload transfer receipt first.')
+        );
+        return;
+      }
 
       // STRICT ANTI-ABUSE REJECTION: If server detected repeat 1st-order free shipping attempt,
       // DO NOT bypass via Firestore fallback — immediately refresh real shipping fee & notify customer!
@@ -2318,7 +2364,18 @@ I would like to follow up on order status and delivery.`
           <button
             type="button"
             onClick={() => {
-              if (fullNameValue && streetValue) setCurrentStep(3);
+              if (!fullNameValue || !streetValue) return;
+              if (requiresTransferReceipt && !receipt?.url) {
+                setPaymentMethodChosen(true);
+                setCurrentStep(2);
+                setReceiptError(
+                  isAr
+                    ? 'يرجى إرفاق صورة إيصال التحويل أولاً قبل الانتقال لمراجعة الطلب.'
+                    : 'Please upload your transfer screenshot first.'
+                );
+                return;
+              }
+              setCurrentStep(3);
             }}
             className={`flex items-center justify-center gap-2 p-2 rounded-sm text-xs sm:text-sm transition-all cursor-pointer ${
               currentStep === 3
@@ -2830,6 +2887,7 @@ I would like to follow up on order status and delivery.`
 
               const selectMethodAndContinue = (method: 'cash_on_delivery' | 'instapay' | 'wallets') => {
                 setValue('paymentMethod', method, { shouldValidate: true });
+                setReceiptError(null);
                 setPaymentMethodChosen(true);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               };
@@ -3167,21 +3225,44 @@ I would like to follow up on order status and delivery.`
                             )}
                           </div>
 
-                          {/* Sub-Step 2: Upload Receipt */}
-                          <div className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] p-4 sm:p-5 space-y-3 shadow-xs">
-                            <div className="flex items-center gap-2.5">
-                              <span className="w-6 h-6 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-black flex items-center justify-center shrink-0">
-                                2
+                          {/* Sub-Step 2: Upload Receipt (MANDATORY for COD advance shipping) */}
+                          <div
+                            ref={receiptSectionRef}
+                            className={`rounded-xl border-2 bg-[var(--card-bg)] p-4 sm:p-5 space-y-3 shadow-xs transition-colors ${
+                              receiptError
+                                ? 'border-red-500 bg-red-50/30 dark:bg-red-950/15'
+                                : 'border-[var(--border-color)]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2.5">
+                                <span className="w-6 h-6 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-black flex items-center justify-center shrink-0">
+                                  2
+                                </span>
+                                <h3 className="text-sm font-extrabold text-[var(--text-main)]">
+                                  {isAr ? 'ارفع صورة إيصال تحويل الشحن' : 'Upload shipping transfer screenshot'}
+                                </h3>
+                              </div>
+                              <span className="px-2 py-0.5 rounded-full bg-red-500/12 text-red-600 dark:text-red-400 text-[10px] font-extrabold shrink-0">
+                                {isAr ? 'إجباري' : 'Required'}
                               </span>
-                              <h3 className="text-sm font-extrabold text-[var(--text-main)]">
-                                {isAr ? 'ارفع صورة إيصال التحويل' : 'Upload transfer screenshot'}
-                              </h3>
                             </div>
+
+                            {receiptError && (
+                              <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs font-bold flex items-center gap-2">
+                                <AlertCircle className="h-4 w-4 shrink-0" />
+                                <span>{receiptError}</span>
+                              </div>
+                            )}
+
                             <ReceiptUploader
                               locale={locale}
-                              onUploadSuccess={(r) => setReceipt(r)}
+                              onUploadSuccess={(r) => {
+                                setReceipt(r);
+                                setReceiptError(null);
+                              }}
                               onRemove={() => setReceipt(null)}
-                              required={false}
+                              required={true}
                             />
                           </div>
                         </div>
@@ -3236,18 +3317,41 @@ I would like to follow up on order status and delivery.`
                             </div>
                           </div>
 
-                          <div className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] p-4 sm:p-5 space-y-3 shadow-xs">
-                            <div className="flex items-center gap-2.5">
-                              <span className="w-6 h-6 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-black flex items-center justify-center shrink-0">
-                                2
+                          <div
+                            ref={receiptSectionRef}
+                            className={`rounded-xl border-2 bg-[var(--card-bg)] p-4 sm:p-5 space-y-3 shadow-xs transition-colors ${
+                              receiptError
+                                ? 'border-red-500 bg-red-50/30 dark:bg-red-950/15'
+                                : 'border-[var(--border-color)]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2.5">
+                                <span className="w-6 h-6 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-black flex items-center justify-center shrink-0">
+                                  2
+                                </span>
+                                <h3 className="text-sm font-extrabold text-[var(--text-main)]">
+                                  {isAr ? 'ارفع صورة إيصال التحويل' : 'Upload transfer screenshot'}
+                                </h3>
+                              </div>
+                              <span className="px-2 py-0.5 rounded-full bg-red-500/12 text-red-600 dark:text-red-400 text-[10px] font-extrabold shrink-0">
+                                {isAr ? 'إجباري' : 'Required'}
                               </span>
-                              <h3 className="text-sm font-extrabold text-[var(--text-main)]">
-                                {isAr ? 'ارفع صورة إيصال التحويل' : 'Upload transfer screenshot'}
-                              </h3>
                             </div>
+
+                            {receiptError && (
+                              <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs font-bold flex items-center gap-2">
+                                <AlertCircle className="h-4 w-4 shrink-0" />
+                                <span>{receiptError}</span>
+                              </div>
+                            )}
+
                             <ReceiptUploader
                               locale={locale}
-                              onUploadSuccess={(r) => setReceipt(r)}
+                              onUploadSuccess={(r) => {
+                                setReceipt(r);
+                                setReceiptError(null);
+                              }}
                               onRemove={() => setReceipt(null)}
                               required={true}
                             />
@@ -3323,18 +3427,41 @@ I would like to follow up on order status and delivery.`
                             </div>
                           </div>
 
-                          <div className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] p-4 sm:p-5 space-y-3 shadow-xs">
-                            <div className="flex items-center gap-2.5">
-                              <span className="w-6 h-6 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-black flex items-center justify-center shrink-0">
-                                2
+                          <div
+                            ref={receiptSectionRef}
+                            className={`rounded-xl border-2 bg-[var(--card-bg)] p-4 sm:p-5 space-y-3 shadow-xs transition-colors ${
+                              receiptError
+                                ? 'border-red-500 bg-red-50/30 dark:bg-red-950/15'
+                                : 'border-[var(--border-color)]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2.5">
+                                <span className="w-6 h-6 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-black flex items-center justify-center shrink-0">
+                                  2
+                                </span>
+                                <h3 className="text-sm font-extrabold text-[var(--text-main)]">
+                                  {isAr ? 'ارفع صورة إيصال التحويل' : 'Upload transfer screenshot'}
+                                </h3>
+                              </div>
+                              <span className="px-2 py-0.5 rounded-full bg-red-500/12 text-red-600 dark:text-red-400 text-[10px] font-extrabold shrink-0">
+                                {isAr ? 'إجباري' : 'Required'}
                               </span>
-                              <h3 className="text-sm font-extrabold text-[var(--text-main)]">
-                                {isAr ? 'ارفع صورة إيصال التحويل' : 'Upload transfer screenshot'}
-                              </h3>
                             </div>
+
+                            {receiptError && (
+                              <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs font-bold flex items-center gap-2">
+                                <AlertCircle className="h-4 w-4 shrink-0" />
+                                <span>{receiptError}</span>
+                              </div>
+                            )}
+
                             <ReceiptUploader
                               locale={locale}
-                              onUploadSuccess={(r) => setReceipt(r)}
+                              onUploadSuccess={(r) => {
+                                setReceipt(r);
+                                setReceiptError(null);
+                              }}
                               onRemove={() => setReceipt(null)}
                               required={true}
                             />
