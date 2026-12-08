@@ -165,6 +165,43 @@ export async function syncAdminDeviceToRegistry(
   }
 }
 
+export async function removeAdminDeviceFromRegistry(
+  endpointOrToken: string,
+  adminIdToken?: string
+): Promise<void> {
+  const registryId = getAdminPushRegistryDocId();
+  if (!registryId || !endpointOrToken) return;
+  const devHash = hashSubscriptionEndpoint(endpointOrToken);
+  const nowIso = new Date().toISOString();
+
+  try {
+    const admin = await tryGetAdminServices();
+    if (admin?.adminDb) {
+      const ref = admin.adminDb.collection(ADMIN_PUSH_REGISTRY_COLLECTION).doc(registryId);
+      const snap = await ref.get();
+      if (!snap.exists) return;
+      const devices = { ...(snap.data()?.devices || {}) };
+      if (devHash in devices) {
+        delete devices[devHash];
+        await ref.set({ devices, updatedAt: nowIso }, { merge: false });
+      }
+      return;
+    }
+    if (!adminIdToken) return;
+    const existing = await restGetDoc(ADMIN_PUSH_REGISTRY_COLLECTION, registryId, adminIdToken).catch(() => null);
+    if (!existing?.devices || !(devHash in existing.devices)) return;
+    const devices = { ...existing.devices };
+    delete devices[devHash];
+    await restSetDoc(
+      ADMIN_PUSH_REGISTRY_COLLECTION,
+      registryId,
+      { devices, updatedAt: nowIso },
+      adminIdToken,
+      false
+    );
+  } catch {}
+}
+
 export async function backfillAdminRegistryFromList(
   subs: Array<Record<string, any>>,
   adminIdToken?: string
@@ -348,7 +385,9 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
     const hasFcm = Boolean(data?.fcmToken);
     const hasWeb = Boolean(data?.endpoint && data?.keys?.p256dh && data?.keys?.auth);
     if (!hasFcm && !hasWeb) return false;
-    const role = data.role || 'customer';
+    const ua = String((data as any)?.userAgent || '');
+    const isStoreApk = /GivoraAndroidApp/i.test(ua) && !/GivoraAdminAndroidApp/i.test(ua);
+    const role = isStoreApk ? 'customer' : data.role || 'customer';
 
     if (target === 'admins') return role === 'admin';
     if (target === 'customers') return role !== 'admin';
@@ -427,7 +466,7 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
                 priority: 'high',
                 ttl: 24 * 60 * 60 * 1000,
                 notification: {
-                  channelId: target === 'admins' ? 'givora_admin_alerts' : 'givora_high_priority',
+                  channelId: sub.role === 'admin' ? 'givora_admin_alerts' : 'givora_high_priority',
                   sound: 'default',
                   defaultVibrateTimings: true,
                   color: '#09090B',

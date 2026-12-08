@@ -5,6 +5,8 @@ on:
   push:
     paths:
       - 'mobile/**'
+      - 'public/icon-512.png'
+      - 'public/admin-icon-512.png'
       - '.github/workflows/build-android-apks.yml'
 
 permissions:

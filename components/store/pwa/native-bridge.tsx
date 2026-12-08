@@ -17,10 +17,15 @@ export function NativeAndroidBridge() {
   const router = useRouter();
   const { customer } = useCustomerAuth();
   const initializedRef = useRef(false);
+  const customerRef = useRef(customer);
+  customerRef.current = customer;
 
+  // STRICT APP SEPARATION:
+  // Only GIVORA-Admin.apk (GivoraAdminAndroidApp UA) is the Admin App.
+  // GIVORA.apk (GivoraAndroidApp UA) is ALWAYS the Customer Store App — never registers as admin!
   const isAdminApp =
     typeof window !== 'undefined' &&
-    (pathname.includes('/admin') || /GivoraAdminAndroidApp/i.test(navigator.userAgent || ''));
+    /GivoraAdminAndroidApp/i.test(navigator.userAgent || '');
 
   // 1. Initialize native listeners once on app launch
   useEffect(() => {
@@ -43,7 +48,7 @@ export function NativeAndroidBridge() {
       StatusBarPlugin?.setStyle?.({ style: 'DARK' }).catch?.(() => {});
     } catch {}
 
-    // Native Android hardware Back button + Deep Link OAuth callback handler
+    // Native Android hardware Back button + Deep Link OAuth callback + Resume sync
     if (AppPlugin?.addListener) {
       AppPlugin.addListener('backButton', ({ canGoBack }: { canGoBack: boolean }) => {
         if (canGoBack || window.history.length > 1) {
@@ -67,6 +72,24 @@ export function NativeAndroidBridge() {
           }
         } catch {}
       });
+
+      AppPlugin.addListener('appStateChange', ({ isActive }: { isActive?: boolean }) => {
+        if (!isActive) return;
+        try {
+          const cached = localStorage.getItem('givora_native_fcm_token') || '';
+          const c = customerRef.current;
+          if (cached) {
+            registerNativeFcmToken(cached, {
+              role: isAdminApp ? 'admin' : 'customer',
+              customerId: isAdminApp ? '' : c?.uid || '',
+              email: isAdminApp ? '' : c?.email || '',
+              phone: isAdminApp ? '' : c?.phone || '',
+            });
+          } else {
+            PushPlugin?.register?.().catch?.(() => {});
+          }
+        } catch {}
+      });
     }
 
     // Native Android FCM Push Registration & Tap Deep-Link Handler
@@ -74,12 +97,22 @@ export function NativeAndroidBridge() {
       PushPlugin.addListener('registration', (tokenObj: { value?: string }) => {
         const token = tokenObj?.value?.trim();
         if (!token) return;
+        // Always persist token immediately so retries & post-login sync ALWAYS have it
+        try {
+          localStorage.setItem('givora_native_fcm_token', token);
+        } catch {}
+        window.dispatchEvent(new CustomEvent('givora:fcm-token', { detail: { token } }));
+        const c = customerRef.current;
         registerNativeFcmToken(token, {
           role: isAdminApp ? 'admin' : 'customer',
-          customerId: customer?.uid || '',
-          email: customer?.email || '',
-          phone: customer?.phone || '',
+          customerId: isAdminApp ? '' : c?.uid || '',
+          email: isAdminApp ? '' : c?.email || '',
+          phone: isAdminApp ? '' : c?.phone || '',
         });
+      });
+
+      PushPlugin.addListener('registrationError', (err: any) => {
+        console.warn('[GIVORA Android FCM] registrationError:', err);
       });
 
       PushPlugin.addListener('pushNotificationActionPerformed', (action: any) => {
@@ -113,23 +146,25 @@ export function NativeAndroidBridge() {
         } catch {}
       })();
     }
-  }, [isAdminApp, router, customer?.uid, customer?.email, customer?.phone]);
+  }, [isAdminApp, router]);
 
-  // 2. Re-sync cached FCM token whenever customer signs in or switches between store/admin
+  // 2. Re-sync cached FCM token whenever customer signs in (or updates profile)
   useEffect(() => {
     if (!isNativeCapacitorApp()) return;
+    // Admin APK only registers as admin when inside /admin (not on login page)
+    if (isAdminApp && pathname.includes('/admin/login')) return;
     try {
       const token = localStorage.getItem('givora_native_fcm_token') || '';
       if (token) {
         registerNativeFcmToken(token, {
           role: isAdminApp ? 'admin' : 'customer',
-          customerId: customer?.uid || '',
-          email: customer?.email || '',
-          phone: customer?.phone || '',
+          customerId: isAdminApp ? '' : customer?.uid || '',
+          email: isAdminApp ? '' : customer?.email || '',
+          phone: isAdminApp ? '' : customer?.phone || '',
         });
       }
     } catch {}
-  }, [isAdminApp, customer?.uid, customer?.email, customer?.phone]);
+  }, [isAdminApp, pathname, customer?.uid, customer?.email, customer?.phone]);
 
   return null;
 }

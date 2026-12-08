@@ -18,6 +18,10 @@ import {
   MousePointerClick,
   CheckCircle2,
   RefreshCw,
+  Smartphone,
+  Globe,
+  Trash2,
+  ArrowRightLeft,
 } from 'lucide-react';
 import { collection, getDocs } from 'firebase/firestore';
 import { adminClientDb as db } from '@/lib/firebase/client';
@@ -43,6 +47,16 @@ interface BroadcastRecord {
   failedCount?: number;
   clickedCount?: number;
   lastClickedAt?: string;
+}
+
+interface DeviceRecord {
+  id: string;
+  role: 'customer' | 'admin';
+  platform: string;
+  email: string;
+  phone: string;
+  isStandalone: boolean;
+  updatedAt: string;
 }
 
 const CAMPAIGN_TEMPLATES = [
@@ -89,8 +103,14 @@ export default function AdminNotificationsPage() {
   const [stats, setStats] = useState({
     customerSubscribers: 0,
     adminSubscribers: 0,
+    customerAndroidCount: 0,
+    customerWebCount: 0,
+    reclassifiedCount: 0,
+    adminEmail: '',
     isConfigured: true,
   });
+  const [devices, setDevices] = useState<DeviceRecord[]>([]);
+  const [deviceBusyId, setDeviceBusyId] = useState<string | null>(null);
   const [history, setHistory] = useState<BroadcastRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [enablingAdminPush, setEnablingAdminPush] = useState(false);
@@ -122,8 +142,15 @@ export default function AdminNotificationsPage() {
       setStats({
         customerSubscribers,
         adminSubscribers,
+        customerAndroidCount: Number(statsRes?.customerAndroidCount) || 0,
+        customerWebCount: Number(statsRes?.customerWebCount) || 0,
+        reclassifiedCount: Number(statsRes?.reclassifiedCount) || 0,
+        adminEmail: String(statsRes?.adminEmail || ''),
         isConfigured: statsRes ? Boolean(statsRes.isConfigured) : true,
       });
+      if (Array.isArray(statsRes?.devices)) {
+        setDevices(statsRes.devices);
+      }
 
       if (historyApiRes && Array.isArray(historyApiRes.history) && historyApiRes.history.length > 0) {
         setHistory(historyApiRes.history);
@@ -162,6 +189,23 @@ export default function AdminNotificationsPage() {
     const ctr = totalDelivered > 0 ? Math.round((totalClicks / totalDelivered) * 100) : 0;
     return { totalDelivered, totalClicks, ctr };
   }, [history]);
+
+  const handleDeviceAction = async (id: string, action: 'move_to_customer' | 'delete_device') => {
+    setDeviceBusyId(id);
+    try {
+      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/push/subscribe', {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ action, id }),
+      });
+      if (res.ok) {
+        await loadStatsAndHistory();
+      }
+    } finally {
+      setDeviceBusyId(null);
+    }
+  };
 
   const handleEnableAdminPush = async () => {
     setEnablingAdminPush(true);
@@ -330,6 +374,11 @@ export default function AdminNotificationsPage() {
           <div>
             <p className="text-[11px] font-semibold text-[var(--text-secondary)]">أجهزة العملاء المفعّلة</p>
             <p className="text-xl font-black text-[var(--text-main)]">{stats.customerSubscribers}</p>
+            {(stats.customerAndroidCount > 0 || stats.customerWebCount > 0) && (
+              <p className="text-[10px] text-[var(--text-secondary)] font-semibold mt-0.5">
+                {stats.customerAndroidCount} تطبيق أندرويد • {stats.customerWebCount} ويب/آيفون
+              </p>
+            )}
           </div>
         </div>
 
@@ -373,7 +422,7 @@ export default function AdminNotificationsPage() {
               <span>إنشاء وإرسال إشعار بريميم للعملاء</span>
             </h2>
             <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
-              Web Push Live
+              FCM + Web Push Live
             </span>
           </div>
 
@@ -589,6 +638,99 @@ export default function AdminNotificationsPage() {
           )}
         </div>
       </div>
+
+      {/* Registered Devices Manager — Strict Admin vs Customer Separation */}
+      {devices.length > 0 && (
+        <div className="bg-[var(--card-bg)] p-6 rounded-sm border border-[var(--border-color)] space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-color)] pb-3">
+            <div>
+              <h2 className="text-sm font-bold text-[var(--text-main)] flex items-center gap-2">
+                <Smartphone className="h-4 w-4" />
+                <span>الأجهزة المفعّلة للإشعارات (فصل الإدارة عن العملاء)</span>
+              </h2>
+              <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                حساب الإدارة المعتمد فقط: <span className="font-mono font-bold text-[var(--text-main)]">{stats.adminEmail || 'Admin'}</span> — أي جهاز من تطبيق العملاء يتحوّل تلقائياً لـ «عميل».
+              </p>
+            </div>
+            {stats.reclassifiedCount > 0 && (
+              <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                تم تصحيح {stats.reclassifiedCount} جهاز ونقلهم للعملاء تلقائياً ✓
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[340px] overflow-y-auto pe-1">
+            {devices.map((dev) => {
+              const isAdminDev = dev.role === 'admin';
+              const isBusy = deviceBusyId === dev.id;
+              return (
+                <div
+                  key={dev.id}
+                  className="p-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                          isAdminDev
+                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30'
+                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                        }`}
+                      >
+                        {isAdminDev ? 'إدارة' : 'عميل'}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--text-secondary)]">
+                        {dev.platform === 'android' ? (
+                          <>
+                            <Smartphone className="h-3 w-3 text-emerald-600" />
+                            <span>تطبيق أندرويد</span>
+                          </>
+                        ) : (
+                          <>
+                            <Globe className="h-3 w-3" />
+                            <span>{dev.platform === 'ios' ? 'آيفون' : 'متصفح'}</span>
+                          </>
+                        )}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-semibold text-[var(--text-main)] truncate" dir="ltr">
+                      {dev.email || dev.phone || (isAdminDev ? stats.adminEmail || 'جهاز إدارة' : 'عميل التطبيق')}
+                    </p>
+                    {dev.updatedAt && (
+                      <p className="text-[10px] text-[var(--text-secondary)] font-mono">
+                        {new Date(dev.updatedAt).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' })}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    {isAdminDev && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleDeviceAction(dev.id, 'move_to_customer')}
+                        title="تحويل هذا الجهاز إلى عميل"
+                        className="p-1.5 rounded-xs border border-[var(--border-color)] text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-800 cursor-pointer disabled:opacity-50"
+                      >
+                        <ArrowRightLeft className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleDeviceAction(dev.id, 'delete_device')}
+                      title="حذف الجهاز"
+                      className="p-1.5 rounded-xs border border-[var(--border-color)] text-neutral-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

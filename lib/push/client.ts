@@ -103,32 +103,75 @@ export async function registerNativeFcmToken(
   }
 ): Promise<boolean> {
   if (!fcmToken || fcmToken.length < 20) return false;
-  const role = meta.role || 'customer';
+  try {
+    localStorage.setItem('givora_native_fcm_token', fcmToken);
+  } catch {}
+
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const isStoreApk = /GivoraAndroidApp/i.test(ua) && !/GivoraAdminAndroidApp/i.test(ua);
+  const role: 'customer' | 'admin' = isStoreApk ? 'customer' : meta.role || 'customer';
   const headers = await getFastHeaders(role);
 
+  // 1. Primary: Save via /api/push/subscribe
   try {
-    const res = await fetch('/api/push/subscribe', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        platform: 'android',
-        fcmToken,
-        role,
-        customerId: meta.customerId || '',
-        email: meta.email || '',
-        phone: meta.phone || '',
-        isStandalone: true,
+    const res = await withTimeout(
+      fetch('/api/push/subscribe', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          platform: 'android',
+          fcmToken,
+          role,
+          customerId: role === 'admin' ? '' : meta.customerId || '',
+          email: role === 'admin' ? '' : meta.email || '',
+          phone: role === 'admin' ? '' : meta.phone || '',
+          isStandalone: true,
+        }),
       }),
-    });
+      8000,
+      'fcm-api-subscribe'
+    );
     if (res.ok) {
       try {
-        localStorage.setItem('givora_native_fcm_token', fcmToken);
         localStorage.setItem('givora_native_fcm_registered', '1');
       } catch {}
       return true;
     }
   } catch {}
-  return false;
+
+  // 2. Fallback: Save FCM token directly to Firestore client SDK (guaranteed delivery!)
+  try {
+    const docId = `${role}_fcm_${await sha256Hex40(fcmToken)}`;
+    const nowIso = new Date().toISOString();
+    const targetDb = role === 'admin' ? adminClientDb : db;
+    await withTimeout(
+      setDoc(
+        doc(targetDb, COLLECTIONS.PUSH_SUBSCRIPTIONS, docId),
+        {
+          fcmToken,
+          platform: 'android',
+          role,
+          customerId: role === 'admin' ? null : auth.currentUser?.uid || null,
+          customerEmail: role === 'admin' ? '' : (meta.email || '').trim().toLowerCase(),
+          phoneDigits: role === 'admin' ? '' : normalizePhoneDigits(meta.phone),
+          isStandalone: true,
+          userAgent: ua.slice(0, 180),
+          updatedAt: nowIso,
+          createdAt: nowIso,
+        },
+        { merge: true }
+      ),
+      6000,
+      'fcm-firestore-fallback'
+    );
+    try {
+      localStorage.setItem('givora_native_fcm_registered', '1');
+    } catch {}
+    return true;
+  } catch (err) {
+    console.warn('Direct Firestore FCM fallback failed:', err);
+    return false;
+  }
 }
 
 async function persistSubscription(
@@ -222,10 +265,51 @@ export async function subscribeToPush(meta: {
       if (PushPlugin) {
         const permStatus = await PushPlugin.requestPermissions();
         if (permStatus?.receive === 'granted') {
-          await PushPlugin.register();
-          const cachedToken = localStorage.getItem('givora_native_fcm_token') || '';
-          if (cachedToken) {
-            await registerNativeFcmToken(cachedToken, meta);
+          let token = '';
+          try {
+            token = localStorage.getItem('givora_native_fcm_token') || '';
+          } catch {}
+
+          if (!token) {
+            const tokenPromise = new Promise<string>((resolve) => {
+              const onToken = (e: Event) => {
+                const t = (e as CustomEvent)?.detail?.token || '';
+                if (t) {
+                  window.removeEventListener('givora:fcm-token', onToken);
+                  resolve(t);
+                }
+              };
+              window.addEventListener('givora:fcm-token', onToken);
+              setTimeout(() => {
+                window.removeEventListener('givora:fcm-token', onToken);
+                try {
+                  resolve(localStorage.getItem('givora_native_fcm_token') || '');
+                } catch {
+                  resolve('');
+                }
+              }, 6000);
+            });
+            await PushPlugin.register();
+            token = await tokenPromise;
+          } else {
+            PushPlugin.register().catch(() => {});
+          }
+
+          if (!token) {
+            return {
+              success: false,
+              permission: 'granted',
+              error: 'جاري تهيئة خدمة إشعارات الأندرويد — انتظر ثواني واضغط مرة أخرى.',
+            };
+          }
+
+          const saved = await registerNativeFcmToken(token, meta);
+          if (!saved) {
+            return {
+              success: false,
+              permission: 'granted',
+              error: 'تعذر حفظ جهازك على السيرفر، تأكد من الاتصال بالإنترنت وحاول مرة أخرى.',
+            };
           }
           return { success: true, permission: 'granted' };
         }
