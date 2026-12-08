@@ -18,7 +18,7 @@ import {
 import '../globals.css';
 
 export const viewport: Viewport = {
-  themeColor: '#09090B',
+  themeColor: '#FFFFFF',
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
@@ -119,7 +119,7 @@ export default async function LocaleLayout({ children, params }: Props) {
   const fontClass = locale === 'ar' ? 'font-arabic' : 'font-sans';
 
   return (
-    <html lang={locale} dir={dir} data-scroll-behavior="smooth" suppressHydrationWarning>
+    <html lang={locale} dir={dir} data-theme="light" data-scroll-behavior="smooth" suppressHydrationWarning>
       <body
         suppressHydrationWarning
         className={`${fontClass} bg-[var(--bg-main)] text-[var(--text-main)] antialiased transition-colors duration-150`}

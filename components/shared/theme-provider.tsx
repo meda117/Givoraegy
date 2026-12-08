@@ -9,20 +9,30 @@ interface ThemeContextType {
   setTheme: (theme: Theme) => void;
 }
 
+const THEME_STORAGE_KEY = 'givora-theme-v2';
+
 const ThemeContext = createContext<ThemeContextType>({
-  theme: 'system',
+  theme: 'light',
   resolvedTheme: 'light',
   setTheme: () => {},
 });
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>('system');
+  const [theme, setThemeState] = useState<Theme>('light');
   const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('light');
 
   useEffect(() => {
-    // Read saved preference or default to system
-    const saved = (localStorage.getItem('givora-theme') as Theme) || 'system';
-    setThemeState(saved);
+    // Always default to Light Mode unless user explicitly chose Dark Mode
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY) as Theme | null;
+      if (saved === 'light' || saved === 'dark') {
+        setThemeState(saved);
+      } else {
+        setThemeState('light');
+      }
+    } catch {
+      setThemeState('light');
+    }
   }, []);
 
   useEffect(() => {
@@ -46,6 +56,19 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         root.classList.remove('dark');
         root.setAttribute('data-theme', 'light');
       }
+
+      // Sync native Android StatusBar color cleanly with Light/Dark theme
+      try {
+        const StatusBarPlugin = (window as any).Capacitor?.Plugins?.StatusBar;
+        if (StatusBarPlugin) {
+          StatusBarPlugin.setBackgroundColor?.({
+            color: effectiveTheme === 'dark' ? '#09090B' : '#FFFFFF',
+          }).catch?.(() => {});
+          StatusBarPlugin.setStyle?.({
+            style: effectiveTheme === 'dark' ? 'DARK' : 'LIGHT',
+          }).catch?.(() => {});
+        }
+      } catch {}
     };
 
     applyTheme(theme);
@@ -62,7 +85,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setTheme = (newTheme: Theme) => {
     setThemeState(newTheme);
-    localStorage.setItem('givora-theme', newTheme);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, newTheme);
+    } catch {}
   };
 
   return (

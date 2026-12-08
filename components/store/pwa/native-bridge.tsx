@@ -56,10 +56,11 @@ export function NativeAndroidBridge() {
     // Hide native splash immediately once web app mounts
     SplashPlugin?.hide?.().catch?.(() => {});
 
-    // Luxury dark status bar matching #09090B
+    // Sync status bar with active Light/Dark theme (default Light)
     try {
-      StatusBarPlugin?.setBackgroundColor?.({ color: '#09090B' }).catch?.(() => {});
-      StatusBarPlugin?.setStyle?.({ style: 'DARK' }).catch?.(() => {});
+      const isDark = document.documentElement.classList.contains('dark');
+      StatusBarPlugin?.setBackgroundColor?.({ color: isDark ? '#09090B' : '#FFFFFF' }).catch?.(() => {});
+      StatusBarPlugin?.setStyle?.({ style: isDark ? 'DARK' : 'LIGHT' }).catch?.(() => {});
     } catch {}
 
     // Native Android hardware Back button + Deep Link OAuth callback + Resume sync
