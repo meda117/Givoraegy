@@ -108,6 +108,7 @@ export default function AdminNotificationsPage() {
     reclassifiedCount: 0,
     adminEmail: '',
     fcmReady: true,
+    fcmDiagnostic: '',
     isConfigured: true,
   });
   const [devices, setDevices] = useState<DeviceRecord[]>([]);
@@ -148,6 +149,7 @@ export default function AdminNotificationsPage() {
         reclassifiedCount: Number(statsRes?.reclassifiedCount) || 0,
         adminEmail: String(statsRes?.adminEmail || ''),
         fcmReady: statsRes && typeof statsRes.fcmReady === 'boolean' ? statsRes.fcmReady : true,
+        fcmDiagnostic: String(statsRes?.fcmDiagnostic || ''),
         isConfigured: statsRes ? Boolean(statsRes.isConfigured) : true,
       });
       if (Array.isArray(statsRes?.devices)) {
@@ -436,7 +438,9 @@ export default function AdminNotificationsPage() {
                   : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
               }`}
             >
-              {stats.fcmReady ? 'متصل (أندرويد + ويب)' : 'ويب فقط — خدمة أندرويد غير مفعّلة'}
+              {stats.fcmReady
+                ? 'متصل (أندرويد + ويب)'
+                : `ويب فقط (${stats.fcmDiagnostic || 'fcm_off'})`}
             </span>
           </div>
 

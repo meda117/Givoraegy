@@ -47,28 +47,26 @@ function isMisclassifiedCustomerAsAdmin(
 }
 
 async function tryGetAdminServices() {
-  if (
-    (!process.env.FIREBASE_ADMIN_PROJECT_ID ||
-      !process.env.FIREBASE_ADMIN_CLIENT_EMAIL ||
-      !process.env.FIREBASE_ADMIN_PRIVATE_KEY) &&
-    !process.env.FIREBASE_SERVICE_ACCOUNT_KEY &&
-    !process.env.FIREBASE_SERVICE_ACCOUNT &&
-    !process.env.GOOGLE_SERVICE_ACCOUNT_KEY
-  ) {
-    return null;
-  }
   try {
-    const mod = await import('@/lib/firebase/admin');
-    return { adminDb: mod.adminDb, adminMessaging: mod.adminMessaging };
+    const { getFirebaseAdminSafe } = await import('@/lib/firebase/admin');
+    const res = getFirebaseAdminSafe();
+    return {
+      adminDb: res.adminDb,
+      adminMessaging: res.adminMessaging,
+      diagnostic: res.diagnostic,
+    };
   } catch (err: any) {
-    console.error('[Push Subscribe] Firebase Admin init failed:', err?.message || err);
-    return null;
+    return {
+      adminDb: null,
+      adminMessaging: null,
+      diagnostic: `import_failed:${String(err?.message || err).slice(0, 80)}`,
+    };
   }
 }
 
 async function tryGetAdminDb() {
   const s = await tryGetAdminServices();
-  return s?.adminDb || null;
+  return s.adminDb;
 }
 
 // GET /api/push/subscribe -> returns public VAPID key (and deduplicated, self-healed subscriber stats if admin)
@@ -98,10 +96,12 @@ export async function GET(req: NextRequest) {
   }> = [];
 
   let fcmReady = false;
+  let fcmDiagnostic = '';
   try {
     const adminServices = await tryGetAdminServices();
-    const adminDb = adminServices?.adminDb || null;
-    fcmReady = Boolean(adminServices?.adminMessaging);
+    const adminDb = adminServices.adminDb;
+    fcmReady = Boolean(adminServices.adminMessaging);
+    fcmDiagnostic = fcmReady ? 'ok' : adminServices.diagnostic;
     const idToken = extractBearerToken(req);
     let rawDocs: Array<{ id: string; [key: string]: any }> = [];
 
@@ -199,6 +199,7 @@ export async function GET(req: NextRequest) {
       publicKey,
       isConfigured: isConfigured || fcmReady,
       fcmReady,
+      fcmDiagnostic,
       customerSubscribers,
       adminSubscribers,
       androidNativeSubscribers,

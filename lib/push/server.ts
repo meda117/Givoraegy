@@ -98,19 +98,11 @@ function ensureVapidConfigured(): boolean {
 }
 
 async function tryGetAdminServices() {
-  if (
-    (!process.env.FIREBASE_ADMIN_PROJECT_ID ||
-      !process.env.FIREBASE_ADMIN_CLIENT_EMAIL ||
-      !process.env.FIREBASE_ADMIN_PRIVATE_KEY) &&
-    !process.env.FIREBASE_SERVICE_ACCOUNT_KEY &&
-    !process.env.FIREBASE_SERVICE_ACCOUNT &&
-    !process.env.GOOGLE_SERVICE_ACCOUNT_KEY
-  ) {
-    return null;
-  }
   try {
-    const mod = await import('@/lib/firebase/admin');
-    return { adminDb: mod.adminDb, adminMessaging: mod.adminMessaging };
+    const { getFirebaseAdminSafe } = await import('@/lib/firebase/admin');
+    const res = getFirebaseAdminSafe();
+    if (!res.adminDb && !res.adminMessaging) return null;
+    return { adminDb: res.adminDb, adminMessaging: res.adminMessaging };
   } catch (err: any) {
     console.error('[Push] Firebase Admin init failed:', err?.message || err);
     return null;
