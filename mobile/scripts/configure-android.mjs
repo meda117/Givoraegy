@@ -144,8 +144,22 @@ public class MainActivity extends BridgeActivity {
 const gsSource = path.join(process.cwd(), 'google-services.json');
 const gsDest = path.join(appDir, 'google-services.json');
 if (fs.existsSync(gsSource)) {
-  fs.copyFileSync(gsSource, gsDest);
-  console.log('[GIVORA Android] Copied google-services.json into android/app/ for Native FCM!');
+  let packages = [];
+  try {
+    const json = JSON.parse(fs.readFileSync(gsSource, 'utf8'));
+    packages = (json.client || []).map((c) => c?.client_info?.android_client_info?.package_name).filter(Boolean);
+  } catch {
+    console.warn('[GIVORA Android] WARNING: google-services.json is not valid JSON — skipping FCM config.');
+  }
+  if (packages.includes(packageName)) {
+    fs.copyFileSync(gsSource, gsDest);
+    console.log(`[GIVORA Android] Copied google-services.json (${packageName}) into android/app/ for Native FCM!`);
+  } else if (packages.length) {
+    console.warn(
+      `[GIVORA Android] WARNING: google-services.json has no client for ${packageName} (found: ${packages.join(', ')}). ` +
+        'Building without FCM config — register this package in Firebase and re-download google-services.json.'
+    );
+  }
 } else {
   console.log('[GIVORA Android] Note: mobile/google-services.json not found — building APK without FCM file.');
 }
