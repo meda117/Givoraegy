@@ -14,6 +14,9 @@ import {
   ToggleRight,
   RefreshCw,
   BellRing,
+  Link2,
+  Check,
+  Wand2,
 } from 'lucide-react';
 import { collection, getDocs, deleteDoc, doc, updateDoc, query, orderBy, getDoc } from 'firebase/firestore';
 import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
@@ -23,6 +26,8 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { QuickPushModal, type QuickPushDraft } from '@/components/admin/notifications/quick-push-modal';
 import { formatPrice, calculateDiscount } from '@/lib/utils';
+import { getPreferredProductSlug, getShortShareUrl, isCleanAsciiSlug } from '@/lib/utils/short-slug';
+import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
 import type { Locale, ProductType } from '@/types';
 
@@ -30,6 +35,7 @@ interface RealProductItem {
   id: string;
   name: { ar: string; en: string };
   slug?: { ar?: string; en?: string };
+  shortCode?: string;
   productType?: ProductType;
   type?: string;
   status: 'published' | 'draft' | 'hidden' | 'out_of_stock';
@@ -83,6 +89,47 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [pushDraft, setPushDraft] = useState<QuickPushDraft | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [isShorteningSlugs, setIsShorteningSlugs] = useState(false);
+  const [shortenFeedback, setShortenFeedback] = useState<string | null>(null);
+
+  const handleCopyShortLink = async (product: RealProductItem) => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.givoraegy.com';
+    const url = getShortShareUrl(product, origin);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(product.id);
+      setTimeout(() => setCopiedId((prev) => (prev === product.id ? null : prev)), 2000);
+    } catch {}
+  };
+
+  const handleShortenAllSlugs = async () => {
+    setIsShorteningSlugs(true);
+    setShortenFeedback(null);
+    try {
+      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/admin/products/shorten-slugs', {
+        method: 'POST',
+        headers,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'تعذر تحديث الروابط');
+      }
+      invalidateCache(CACHE_KEY);
+      await fetchProducts(false);
+      setShortenFeedback(
+        json.updatedCount > 0
+          ? `تم تقصير وتحديث روابط ${json.updatedCount} منتج بنجاح! كل الروابط القديمة ما زالت تعمل تلقائياً.`
+          : 'كل روابط المنتجات مختصرة واحترافية بالفعل.'
+      );
+      setTimeout(() => setShortenFeedback(null), 6000);
+    } catch (err: any) {
+      alert(err?.message || 'حدث خطأ أثناء تقصير الروابط');
+    } finally {
+      setIsShorteningSlugs(false);
+    }
+  };
 
   const openProductPush = (product: RealProductItem) => {
     const pName = product.name?.ar || product.name?.en || 'منتج مميز من جيفورا';
@@ -92,7 +139,7 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
     const pct = hasSale ? Math.round(((base - disc) / base) * 100) : 0;
     const firstImg = product.images?.find((m) => typeof m !== 'string' && m.isCover) || product.images?.[0];
     const coverImg = typeof firstImg === 'string' ? firstImg : firstImg?.url || '';
-    const slug = product.slug?.ar || product.slug?.en || product.id;
+    const slug = getPreferredProductSlug(product);
 
     setPushDraft({
       type: hasSale ? 'discount' : 'new_product',
@@ -120,6 +167,7 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
           id: d.id,
           name: typeof data.name === 'object' ? data.name : { ar: data.name || '', en: data.name || '' },
           slug: typeof data.slug === 'object' ? data.slug : { ar: data.slug || '', en: data.slug || '' },
+          shortCode: data.shortCode || '',
           productType: data.productType || (data.type === 'gift-box' ? 'gift_box' : 'standard'),
           type: data.type || 'standard',
           status: data.status || 'draft',
@@ -320,7 +368,18 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
               : `Live database records • Total ${products.length} products registered`}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {products.some((p) => !isCleanAsciiSlug(p.slug?.ar) || !p.shortCode) && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleShortenAllSlugs}
+              isLoading={isShorteningSlugs}
+              leftIcon={<Wand2 className="h-3.5 w-3.5 text-[#D4AF37]" />}
+            >
+              {isAr ? 'تقصير كل الروابط' : 'Shorten All Links'}
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -337,6 +396,13 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
           </Link>
         </div>
       </div>
+
+      {shortenFeedback && (
+        <div className="p-3.5 rounded-md bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center gap-2">
+          <Check className="h-4 w-4 shrink-0" />
+          <span>{shortenFeedback}</span>
+        </div>
+      )}
 
       {/* KPI Stats Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -542,8 +608,21 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
                         <Pencil className="h-3.5 w-3.5" />
                         <span>{isAr ? 'تعديل' : 'Edit'}</span>
                       </Link>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyShortLink(product)}
+                        className="p-1.5 rounded-xs border border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300 cursor-pointer"
+                        title="نسخ الرابط المختصر"
+                        aria-label="نسخ الرابط المختصر"
+                      >
+                        {copiedId === product.id ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        ) : (
+                          <Link2 className="h-3.5 w-3.5" />
+                        )}
+                      </button>
                       <Link
-                        href={`/${locale}/products/${product.id}`}
+                        href={`/${locale}/products/${encodeURIComponent(getPreferredProductSlug(product))}`}
                         target="_blank"
                         className="p-1.5 rounded-xs border border-neutral-200 dark:border-neutral-700 text-neutral-500"
                         aria-label="معاينة"
@@ -735,7 +814,20 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
                             </button>
                           </Link>
 
-                          <Link href={`/${locale}/products/${product.id}`} target="_blank">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyShortLink(product)}
+                            className="p-1.5 text-neutral-500 hover:text-black dark:hover:text-white rounded-xs transition-colors cursor-pointer"
+                            title={copiedId === product.id ? 'تم نسخ الرابط المختصر!' : 'نسخ الرابط المختصر (/p/...)'}
+                          >
+                            {copiedId === product.id ? (
+                              <Check className="h-3.5 w-3.5 text-emerald-500" />
+                            ) : (
+                              <Link2 className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+
+                          <Link href={`/${locale}/products/${encodeURIComponent(getPreferredProductSlug(product))}`} target="_blank">
                             <button
                               className="p-1.5 text-neutral-400 hover:text-black dark:hover:text-white rounded-xs transition-colors"
                               title={isAr ? 'معاينة في المتجر' : 'View in Store'}

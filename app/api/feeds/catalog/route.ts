@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAllProductsRest, getWebsiteSettingRest } from '@/lib/firebase/rest';
+import { getPreferredProductSlug } from '@/lib/utils/short-slug';
 import {
   mergePixelsConfig,
   type MarketingPixelsConfig,
@@ -141,11 +142,7 @@ export async function GET(req: NextRequest) {
       const effectiveBase = basePrice > 0 ? basePrice : discPrice;
       const hasDiscount = discPrice > 0 && discPrice < effectiveBase;
 
-      const slugObj = typeof p.slug === 'object' && p.slug ? p.slug : null;
-      const slug =
-        (locale === 'en' ? slugObj?.en || slugObj?.ar : slugObj?.ar || slugObj?.en) ||
-        (typeof p.slug === 'string' ? p.slug : '') ||
-        p.id;
+      const slug = getPreferredProductSlug(p);
       const link = `${SITE_ORIGIN}/${locale}/products/${encodeURIComponent(slug)}`;
 
       const rawImages: string[] = [];

@@ -35,6 +35,7 @@ import { cn, formatPrice, calculateDiscount, t } from '@/lib/utils';
 import { trackPixelViewContent } from '@/lib/marketing/pixels';
 import { ProductReviews } from './product-reviews';
 import { RelatedProducts } from './related-products';
+import { getShortShareUrl } from '@/lib/utils/short-slug';
 import type { Locale, Product, OrderCustomizationSnapshot, ProductVariationItem, MainCategoryConfig } from '@/types';
 
 interface ProductDetailProps {
@@ -495,7 +496,8 @@ function ProductDetailView({
   };
 
   const handleShare = async () => {
-    const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.givoraegy.com';
+    const shareUrl = product ? getShortShareUrl(product, origin) : typeof window !== 'undefined' ? window.location.href : '';
     try {
       if (navigator.share) {
         await navigator.share({

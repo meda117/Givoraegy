@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getProductBySlugRest, getRelatedProductsRest } from '@/lib/firebase/rest';
 import { ProductDetailClient } from '@/components/store/product/product-detail-client';
+import { getPreferredProductSlug } from '@/lib/utils/short-slug';
 import { t } from '@/lib/utils';
 import type { Locale, Product } from '@/types';
 
@@ -43,7 +44,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     ? product.seo.keywords
     : [productName, loc === 'ar' ? 'جيفورا' : 'Givora', loc === 'ar' ? 'منتجات تريندي مصر' : 'Trendy Products Egypt', loc === 'ar' ? 'تسوق أونلاين مصر' : 'Egypt Online Store'];
 
-  const canonicalUrl = `${getBaseUrl()}/${loc}/products/${encodeURIComponent(slug)}`;
+  const canonicalSlug = getPreferredProductSlug(product);
+  const canonicalUrl = `${getBaseUrl()}/${loc}/products/${encodeURIComponent(canonicalSlug)}`;
 
   return {
     title: seoTitle,
@@ -94,7 +96,8 @@ function buildProductJsonLd(product: Product, locale: Locale, slug: string) {
     .filter(Boolean);
   const hasDiscount = !!product.discountedPrice && product.discountedPrice < product.basePrice;
   const finalPrice = hasDiscount ? product.discountedPrice! : product.basePrice;
-  const url = `${getBaseUrl()}/${locale}/products/${encodeURIComponent(slug)}`;
+  const canonicalSlug = getPreferredProductSlug(product);
+  const url = `${getBaseUrl()}/${locale}/products/${encodeURIComponent(canonicalSlug)}`;
 
   const schema: Record<string, any> = {
     '@context': 'https://schema.org',

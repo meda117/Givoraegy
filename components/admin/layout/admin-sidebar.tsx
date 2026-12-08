@@ -23,6 +23,7 @@ import {
   CreditCard,
   Bell,
   Radio,
+  BarChart3,
 } from 'lucide-react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -53,6 +54,12 @@ const NAV_GROUPS: NavGroup[] = [
         icon: LayoutDashboard,
         label: { ar: 'نظرة عامة', en: 'Overview' },
         href: '/admin',
+      },
+      {
+        id: 'analytics',
+        icon: BarChart3,
+        label: { ar: 'الزيارات ومصادر العملاء', en: 'Traffic & Sources' },
+        href: '/admin/analytics',
       },
       {
         id: 'orders',

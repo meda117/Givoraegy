@@ -3,6 +3,7 @@ import { usePathname } from 'next/navigation';
 import { AdminSidebar } from './admin-sidebar';
 import { AdminHeader } from './admin-header';
 import { AdminPushSync } from './admin-push-sync';
+import { AdminMobileNav } from './admin-mobile-nav';
 import type { Locale } from '@/types';
 
 interface AdminShellProps {
@@ -23,10 +24,11 @@ export function AdminShell({ children, locale }: AdminShellProps) {
       <AdminSidebar locale={locale} />
       <div className="flex-1 flex flex-col min-w-0">
         <AdminHeader locale={locale} />
-        <main className="flex-1 p-3 sm:p-5 lg:p-6 overflow-x-hidden">
+        <main className="flex-1 p-3 sm:p-5 lg:p-6 pb-24 lg:pb-6 overflow-x-hidden">
           <AdminPushSync />
           {children}
         </main>
+        <AdminMobileNav locale={locale} />
       </div>
     </div>
   );

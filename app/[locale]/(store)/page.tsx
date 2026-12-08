@@ -46,8 +46,12 @@ export default async function HomePage({ params }: Props) {
         />
       </section>
 
-      {/* 3. Category Showcases */}
-      <CategoryShowcases locale={locale as 'ar' | 'en'} initialProducts={initialProducts} />
+      {/* 3. Dynamic Per-Category Editorial Showcases & Promotional Campaigns */}
+      <CategoryShowcases
+        locale={locale as 'ar' | 'en'}
+        initialProducts={initialProducts}
+        initialCategories={initialCategories}
+      />
 
       {/* 4. Customer Reviews & Testimonials */}
       <TestimonialsSection locale={locale as 'ar' | 'en'} initialProducts={initialProducts} />

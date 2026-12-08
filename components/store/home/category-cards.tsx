@@ -2,7 +2,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Gift, Package, ShoppingBag, ArrowUpLeft } from 'lucide-react';
+import { Gift, Package, ShoppingBag, ArrowUpLeft, Sparkles } from 'lucide-react';
 import { listenMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
 import type { MainCategoryConfig, Locale, Product } from '@/types';
 
@@ -30,9 +30,10 @@ export function CategoryCards({
     return () => unsub();
   }, []);
 
-  // Derive fallback cover images synchronously from SSR initialProducts (zero extra Firestore listeners!)
-  const fallbackImages = useMemo(() => {
+  // Derive fallback cover images & live product counts synchronously from SSR initialProducts
+  const { fallbackImages, countsByCat } = useMemo(() => {
     const map: Record<string, string> = {};
+    const counts: Record<string, number> = {};
     for (const data of (initialProducts || []) as any[]) {
       if (data.status && data.status !== 'published') continue;
       const img =
@@ -40,17 +41,17 @@ export function CategoryCards({
         data.images?.[0]?.url ||
         data.imageUrl ||
         '';
-      if (!img) continue;
       const mainKey = (data.mainCategory || '').toString().toLowerCase();
-      if (mainKey && !map[mainKey]) {
-        map[mainKey] = img;
-      } else if (!mainKey) {
-        const pType = (data.productType || data.type || '').toString().toLowerCase();
-        const inferred = pType === 'gift_box' || pType === 'gift-box' ? 'gift-boxes' : 'trending-gifts';
-        if (!map[inferred]) map[inferred] = img;
+      const pType = (data.productType || data.type || '').toString().toLowerCase();
+      const effectiveKey =
+        mainKey || (pType === 'gift_box' || pType === 'gift-box' ? 'gift-boxes' : 'trending-gifts');
+
+      counts[effectiveKey] = (counts[effectiveKey] || 0) + 1;
+      if (img && !map[effectiveKey]) {
+        map[effectiveKey] = img;
       }
     }
-    return map;
+    return { fallbackImages: map, countsByCat: counts };
   }, [initialProducts]);
 
   const gridClass =
@@ -64,14 +65,18 @@ export function CategoryCards({
 
   return (
     <div>
-      <div className="text-center max-w-xl mx-auto mb-7 sm:mb-10">
-        <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-neutral-950 dark:text-white mb-1.5">
+      <div className="text-center max-w-2xl mx-auto mb-7 sm:mb-10">
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#D4AF37]/12 border border-[#D4AF37]/30 text-[#A8851F] dark:text-[#E8C868] text-[10px] sm:text-[11px] font-extrabold tracking-wider uppercase mb-2.5">
+          <Sparkles className="h-3 w-3" />
+          <span>{isAr ? 'أقسام جيفورا المختارة' : 'Curated Departments'}</span>
+        </div>
+        <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-neutral-950 dark:text-white mb-2">
           {isAr ? 'تسوق حسب القسم' : 'Shop by Category'}
         </h2>
         <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-400">
           {isAr
-            ? 'اختر القسم اللي يناسب ذوقك وتصفح أحدث المنتجات مباشرة'
-            : 'Choose a category and explore our latest curated products'}
+            ? 'اختر القسم اللي يناسب ذوقك واستكشف أجدد التشكيلات والعروض الحصرية'
+            : 'Explore our curated collections designed for every style and occasion'}
         </p>
       </div>
 
@@ -86,6 +91,7 @@ export function CategoryCards({
             fallbackImages[slug] ||
             fallbackImages[cat.id.toLowerCase()] ||
             '';
+          const itemCount = countsByCat[slug] || countsByCat[cat.id.toLowerCase()] || 0;
 
           const Icon =
             slug === 'gift-boxes'
@@ -98,10 +104,9 @@ export function CategoryCards({
             <Link
               key={cat.id}
               href={targetHref}
-              className="group flex flex-col items-center text-center focus:outline-none"
+              className="group relative block rounded-xl overflow-hidden border border-neutral-200/80 dark:border-white/10 bg-neutral-100 dark:bg-[#141416] shadow-xs hover:shadow-2xl hover:border-[#D4AF37]/60 transition-all duration-300 focus:outline-none"
             >
-              {/* Chic Visual Card */}
-              <div className="relative w-full aspect-square rounded-md overflow-hidden border border-neutral-200 dark:border-neutral-800 bg-neutral-100 dark:bg-[#171717] shadow-xs group-hover:border-neutral-900 dark:group-hover:border-white group-hover:shadow-lg transition-all duration-300">
+              <div className="relative w-full aspect-[4/5] sm:aspect-square overflow-hidden">
                 {coverImage ? (
                   <>
                     <Image
@@ -109,33 +114,42 @@ export function CategoryCards({
                       alt={title}
                       fill
                       sizes="(max-width: 640px) 48vw, (max-width: 1024px) 30vw, 24vw"
-                      className="object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+                      className="object-cover transition-transform duration-700 ease-out group-hover:scale-108"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent opacity-80 group-hover:opacity-60 transition-opacity" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/10 group-hover:from-black/80 transition-colors" />
                   </>
                 ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-neutral-100 via-neutral-50 to-neutral-200/70 dark:from-[#1d1d1d] dark:via-[#161616] dark:to-[#111111]">
-                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white dark:bg-neutral-800/90 border border-neutral-200 dark:border-neutral-700 flex items-center justify-center text-neutral-900 dark:text-white shadow-sm group-hover:scale-110 transition-transform duration-300">
+                  <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#19191D] via-[#111114] to-[#09090B]">
+                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/35 flex items-center justify-center text-[#E8C868] shadow-md group-hover:scale-110 transition-transform duration-300">
                       <Icon className="h-6 w-6 sm:h-7 sm:w-7 stroke-[1.6]" />
                     </div>
                   </div>
                 )}
 
                 {badge && (
-                  <span className="absolute top-2.5 start-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-black/70 text-white backdrop-blur-md border border-white/15">
+                  <span className="absolute top-2.5 start-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-black/65 text-[#E8C868] backdrop-blur-md border border-[#D4AF37]/35">
                     {badge}
                   </span>
                 )}
 
-                <span className="absolute bottom-2.5 end-2.5 w-8 h-8 rounded-full bg-white/90 dark:bg-black/80 text-neutral-950 dark:text-white flex items-center justify-center opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 shadow-sm">
-                  <ArrowUpLeft className="h-4 w-4 ltr:rotate-90" />
-                </span>
-              </div>
+                {/* Bottom Overlay Title + Count + Arrow */}
+                <div className="absolute inset-x-0 bottom-0 p-3 sm:p-4 flex items-end justify-between gap-2 text-start">
+                  <div className="min-w-0">
+                    <h3 className="text-sm sm:text-base font-extrabold text-white line-clamp-1 drop-shadow-sm">
+                      {title}
+                    </h3>
+                    {itemCount > 0 && (
+                      <p className="text-[10px] sm:text-[11px] font-semibold text-white/75 mt-0.5">
+                        {isAr ? `${itemCount} منتج متاح` : `${itemCount} items`}
+                      </p>
+                    )}
+                  </div>
 
-              {/* Category Name Directly Underneath */}
-              <h3 className="mt-2.5 sm:mt-3 text-sm sm:text-base font-extrabold text-neutral-950 dark:text-white group-hover:opacity-75 transition-opacity line-clamp-1 px-1">
-                {title}
-              </h3>
+                  <span className="w-8 h-8 rounded-full bg-white/95 text-neutral-950 flex items-center justify-center shrink-0 shadow-md group-hover:bg-[#D4AF37] group-hover:text-neutral-950 transition-all duration-200 group-hover:scale-105">
+                    <ArrowUpLeft className="h-4 w-4 ltr:rotate-90" />
+                  </span>
+                </div>
+              </div>
             </Link>
           );
         })}

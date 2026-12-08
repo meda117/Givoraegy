@@ -1,25 +1,61 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { ShoppingCart, Package, Users, TrendingUp, ArrowRight, Plus, RefreshCw, Loader2 } from 'lucide-react';
+import {
+  ShoppingCart,
+  Package,
+  Users,
+  TrendingUp,
+  ArrowRight,
+  Plus,
+  RefreshCw,
+  Loader2,
+  Eye,
+  BarChart3,
+  Bell,
+  Calendar,
+  Sparkles,
+  Truck,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { formatPrice } from '@/lib/utils';
 import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
 import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
-import { collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
+import { collection, getDocs } from 'firebase/firestore';
 import { getCachedData, setCachedData } from '@/lib/cache/admin-cache';
+import {
+  TRAFFIC_SOURCE_KEYS,
+  TRAFFIC_SOURCE_META,
+  getCairoDateString,
+  type TrafficSourceKey,
+} from '@/lib/analytics/sources';
+import { SourceBrandIcon } from '@/components/admin/analytics/admin-analytics-client';
 import type { Locale, Order } from '@/types';
 
 interface OverviewMetrics {
   totalRevenue: number;
+  todayRevenue: number;
+  todayOrdersCount: number;
   ordersCount: number;
   productsCount: number;
   customersCount: number;
   pendingCount: number;
 }
 
+interface TrafficSnapshot {
+  todayDate: string;
+  selectedDate: string;
+  selectedViews: number;
+  selectedUniques: number;
+  todayViews: number;
+  totalViews: number;
+  totalUniques: number;
+  sources: Record<TrafficSourceKey, number>;
+}
+
 const STATUS_CONFIG: Record<string, { label: { ar: string; en: string }; variant: 'default' | 'success' | 'warning' | 'info' | 'danger' }> = {
+  new: { label: { ar: 'جديد', en: 'New' }, variant: 'warning' },
   pending: { label: { ar: 'جديد', en: 'Pending' }, variant: 'warning' },
   confirmed: { label: { ar: 'مؤكد', en: 'Confirmed' }, variant: 'info' },
   preparing: { label: { ar: 'جاري التحضير', en: 'Preparing' }, variant: 'info' },
@@ -30,12 +66,14 @@ const STATUS_CONFIG: Record<string, { label: { ar: string; en: string }; variant
 
 export function AdminOverview({ locale }: { locale: Locale }) {
   const isAr = locale === 'ar';
-  const CACHE_KEY = 'admin_overview_metrics';
+  const CACHE_KEY = 'admin_overview_metrics_v2';
   const cached = getCachedData<{ metrics: OverviewMetrics; recentOrders: Order[] }>(CACHE_KEY);
 
   const [metrics, setMetrics] = useState<OverviewMetrics>(
     cached?.metrics || {
       totalRevenue: 0,
+      todayRevenue: 0,
+      todayOrdersCount: 0,
       ordersCount: 0,
       productsCount: 0,
       customersCount: 0,
@@ -45,10 +83,42 @@ export function AdminOverview({ locale }: { locale: Locale }) {
   const [recentOrders, setRecentOrders] = useState<Order[]>(cached?.recentOrders || []);
   const [isLoading, setIsLoading] = useState(!cached);
 
+  const todayStr = useMemo(() => getCairoDateString(), []);
+  const [trafficDate, setTrafficDate] = useState(todayStr);
+  const [traffic, setTraffic] = useState<TrafficSnapshot | null>(null);
+  const [trafficLoading, setTrafficLoading] = useState(true);
+
+  const fetchTraffic = async (dateStr: string) => {
+    setTrafficLoading(true);
+    try {
+      const headers = await getAdminAuthHeaders();
+      const res = await fetch(`/api/admin/analytics?date=${encodeURIComponent(dateStr)}&days=7`, {
+        cache: 'no-store',
+        headers,
+      });
+      if (res.ok) {
+        const j = await res.json();
+        if (j?.success) {
+          setTraffic({
+            todayDate: j.todayDate,
+            selectedDate: j.selectedDate,
+            selectedViews: Number(j.selectedDay?.totalViews) || 0,
+            selectedUniques: Number(j.selectedDay?.uniqueVisitors) || 0,
+            todayViews: Number(j.today?.totalViews) || 0,
+            totalViews: Number(j.totals?.totalViews) || 0,
+            totalUniques: Number(j.totals?.totalUniqueVisitors) || 0,
+            sources: j.selectedDay?.sources || ({} as Record<TrafficSourceKey, number>),
+          });
+        }
+      }
+    } catch {} finally {
+      setTrafficLoading(false);
+    }
+  };
+
   const fetchLiveMetrics = async (isBackground = false) => {
     if (!isBackground) setIsLoading(true);
     try {
-      // 1. Fetch real orders via authenticated /api/orders first (fallback to adminClientDb)
       let allOrders: any[] = [];
       try {
         const headers = await getAdminAuthHeaders();
@@ -70,11 +140,19 @@ export function AdminOverview({ locale }: { locale: Locale }) {
       }
 
       let revenue = 0;
+      let todayRev = 0;
+      let todayCount = 0;
       let pending = 0;
       const uniqueCustomers = new Set<string>();
 
       allOrders.forEach((data) => {
-        if (data.total) revenue += Number(data.total);
+        const isCancelled = data.status === 'cancelled';
+        const ordTotal = Number(data.total) || 0;
+        if (!isCancelled) revenue += ordTotal;
+        if (data.createdAt && getCairoDateString(new Date(data.createdAt)) === todayStr && !isCancelled) {
+          todayRev += ordTotal;
+          todayCount += 1;
+        }
         if (data.status === 'new' || data.status === 'confirmed' || data.status === 'preparing') {
           pending += 1;
         }
@@ -83,16 +161,16 @@ export function AdminOverview({ locale }: { locale: Locale }) {
         else if (data.customerId) uniqueCustomers.add(data.customerId);
       });
 
-      // 2. Fetch real products count from Firestore
       const productsSnap = await getDocs(collection(db, 'products'));
 
-      // 3. Recent 5 orders sorted newest first
       const ordersList: Order[] = [...allOrders]
         .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
-        .slice(0, 5) as Order[];
+        .slice(0, 6) as Order[];
 
-      const nextMetrics = {
+      const nextMetrics: OverviewMetrics = {
         totalRevenue: revenue,
+        todayRevenue: todayRev,
+        todayOrdersCount: todayCount,
         ordersCount: allOrders.length,
         productsCount: productsSnap.size,
         customersCount: uniqueCustomers.size,
@@ -110,197 +188,311 @@ export function AdminOverview({ locale }: { locale: Locale }) {
 
   useEffect(() => {
     fetchLiveMetrics(!!cached);
+    fetchTraffic(trafficDate);
   }, []);
 
-  const statCards = [
-    {
-      label: isAr ? 'إجمالي المبيعات' : 'Total Revenue',
-      value: formatPrice(metrics.totalRevenue, 'EGP', locale),
-      icon: TrendingUp,
-      subtitle: isAr ? 'من واقع الطلبات الفعلية' : 'From verified orders',
-    },
-    {
-      label: isAr ? 'إجمالي الطلبات' : 'Total Orders',
-      value: metrics.ordersCount.toLocaleString(),
-      icon: ShoppingCart,
-      subtitle: isAr ? `${metrics.pendingCount} طلب بانتظار الشحن` : `${metrics.pendingCount} pending fulfillment`,
-    },
-    {
-      label: isAr ? 'المنتجات والبوكسات' : 'Catalog Items',
-      value: metrics.productsCount.toLocaleString(),
-      icon: Package,
-      subtitle: isAr ? 'منتج مسجل في الكتالوج' : 'Active catalog items',
-    },
-    {
-      label: isAr ? 'قاعدة العملاء' : 'Customer Reach',
-      value: metrics.customersCount.toLocaleString(),
-      icon: Users,
-      subtitle: isAr ? 'عميل أجرى طلبات' : 'Unique purchasing clients',
-    },
-  ];
+  const topSourcesList = useMemo(() => {
+    const src = traffic?.sources || ({} as Record<TrafficSourceKey, number>);
+    const total = Object.values(src).reduce((a, b) => a + (Number(b) || 0), 0);
+    const featured: TrafficSourceKey[] = ['tiktok', 'facebook', 'instagram', 'google', 'whatsapp', 'app', 'direct'];
+    return featured.map((k) => {
+      const count = Number(src[k]) || 0;
+      return {
+        key: k,
+        meta: TRAFFIC_SOURCE_META[k],
+        count,
+        pct: total > 0 ? Math.round((count / total) * 100) : 0,
+      };
+    });
+  }, [traffic]);
 
   return (
-    <div className="space-y-8 select-none">
-      {/* Header bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border-color)]">
-        <div>
-          <h1
-            className="text-2xl sm:text-3xl font-light text-[var(--text-main)]"
-            style={{ fontFamily: "'Cormorant Garamond', serif" }}
-          >
-            {isAr ? 'نظرة عامة على المتجر' : 'Store Executive Overview'}
-          </h1>
-          <p className="text-xs text-[var(--text-muted)] mt-1">
-            {isAr
-              ? 'ملخص الأداء والطلبات اليومية'
-              : 'Live performance & order summary'}
-          </p>
-        </div>
+    <div className="space-y-6 select-none">
+      {/* Executive Luxury Hero Command Header */}
+      <div className="relative overflow-hidden rounded-xl bg-[#09090B] text-white border border-white/10 p-5 sm:p-6 shadow-xl">
+        <div className="absolute -top-16 -end-16 w-56 h-56 rounded-full bg-[#D4AF37]/15 blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-16 -start-16 w-48 h-48 rounded-full bg-white/5 blur-3xl pointer-events-none" />
 
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => fetchLiveMetrics(false)}
-            disabled={isLoading}
-            leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
-          >
-            {isAr ? 'تحديث البيانات' : 'Sync Live Data'}
-          </Button>
-
-          <Link href={`/${locale}/admin/products/new`}>
-            <Button size="sm" leftIcon={<Plus className="h-4 w-4" />}>
-              {isAr ? 'إضافة منتج جديد' : 'New Product'}
-            </Button>
-          </Link>
-        </div>
-      </div>
-
-      {/* Real Metric Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {statCards.map((card, i) => {
-          const Icon = card.icon;
-          return (
-            <div
-              key={i}
-              className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-sm p-5 shadow-sm transition-all hover:border-[var(--text-main)]"
-            >
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-sm font-bold text-[var(--text-muted)]">{card.label}</span>
-                <div className="w-9 h-9 rounded-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] flex items-center justify-center text-[var(--text-main)]">
-                  <Icon className="h-4 w-4" />
-                </div>
-              </div>
-              <div className="space-y-1">
-                <p className="text-3xl font-extrabold tracking-tight text-[var(--text-main)] font-mono">
-                  {isLoading ? '...' : card.value}
-                </p>
-                <p className="text-xs font-medium text-[var(--text-muted)]">{card.subtitle}</p>
-              </div>
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/35 text-[#E8C868] text-[10px] font-extrabold uppercase tracking-wider mb-2">
+              <Sparkles className="h-3 w-3" />
+              <span>GIVORA EXECUTIVE PANEL</span>
             </div>
-          );
-        })}
-      </div>
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+              {isAr ? 'ملخص أداء متجر جيفورا اليوم' : 'Givora Executive Dashboard'}
+            </h1>
+            <p className="text-xs text-neutral-400 mt-0.5">
+              {isAr
+                ? 'متابعة حية للزيارات، مصادر العملاء، والطلبات الواردة لحظة بلحظة'
+                : 'Live visitors, traffic attribution, and real-time orders'}
+            </p>
+          </div>
 
-      {/* Quick Operations Matrix */}
-      <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-sm p-6 shadow-sm">
-        <h2 className="text-base font-bold text-[var(--text-main)] mb-4">
-          {isAr ? 'إجراءات تشغيل سريعة' : 'Quick Operations'}
-        </h2>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-          <Link
-            href={`/${locale}/admin/products/gift-boxes`}
-            className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-main)] font-bold hover:border-[var(--text-main)] transition-colors text-center block"
-          >
-            {isAr ? 'منشئ بوكسات الهدايا' : 'Gift Box Builder'}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                fetchLiveMetrics(false);
+                fetchTraffic(trafficDate);
+              }}
+              disabled={isLoading}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white cursor-pointer transition-colors"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isLoading || trafficLoading ? 'animate-spin' : ''}`} />
+              <span>{isAr ? 'تحديث' : 'Sync'}</span>
+            </button>
+            <Link
+              href={`/${locale}/admin/products/new`}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-white text-neutral-950 hover:bg-neutral-100 text-xs font-extrabold transition-colors shadow-sm"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? 'إضافة منتج' : 'New Product'}</span>
+            </Link>
+          </div>
+        </div>
+
+        {/* Live Hero Metrics Strip */}
+        <div className="relative z-10 grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5 pt-5 border-t border-white/10">
+          <Link href={`/${locale}/admin/analytics`} className="p-3.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">
+            <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400">
+              <span>زيارات اليوم</span>
+              <Eye className="h-3.5 w-3.5 text-[#E8C868]" />
+            </div>
+            <p className="text-2xl font-black font-mono text-white mt-1.5">
+              {trafficLoading && !traffic ? '...' : (traffic?.todayViews || 0).toLocaleString('ar-EG')}
+            </p>
+            <p className="text-[10px] text-[#E8C868] font-bold mt-0.5">
+              الإجمالي: {(traffic?.totalViews || 0).toLocaleString('ar-EG')} زيارة
+            </p>
           </Link>
-          <Link
-            href={`/${locale}/admin/orders`}
-            className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-main)] font-bold hover:border-[var(--text-main)] transition-colors text-center block"
-          >
-            {isAr ? 'متابعة وفحص الطلبات' : 'Order Pipeline'}
+
+          <Link href={`/${locale}/admin/orders?tab=today`} className="p-3.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">
+            <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400">
+              <span>طلبات اليوم</span>
+              <ShoppingCart className="h-3.5 w-3.5 text-emerald-400" />
+            </div>
+            <p className="text-2xl font-black font-mono text-white mt-1.5">
+              {isLoading ? '...' : metrics.todayOrdersCount.toLocaleString('ar-EG')}
+            </p>
+            <p className="text-[10px] text-emerald-400 font-bold mt-0.5">
+              {formatPrice(metrics.todayRevenue, 'EGP', locale)} مبيعات اليوم
+            </p>
           </Link>
-          <Link
-            href={`/${locale}/admin/shipping`}
-            className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-main)] font-bold hover:border-[var(--text-main)] transition-colors text-center block"
-          >
-            {isAr ? 'تسعير شحن المحافظات' : 'Egyptian Shipping'}
+
+          <Link href={`/${locale}/admin/orders`} className="p-3.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">
+            <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400">
+              <span>إجمالي المبيعات</span>
+              <TrendingUp className="h-3.5 w-3.5 text-sky-400" />
+            </div>
+            <p className="text-xl sm:text-2xl font-black font-mono text-white mt-1.5 truncate">
+              {isLoading ? '...' : formatPrice(metrics.totalRevenue, 'EGP', locale)}
+            </p>
+            <p className="text-[10px] text-neutral-400 font-semibold mt-0.5">
+              {metrics.ordersCount} طلب • {metrics.pendingCount} قيد التجهيز
+            </p>
           </Link>
-          <Link
-            href={`/${locale}/admin/media`}
-            className="p-3.5 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-main)] font-medium hover:border-[var(--text-main)] transition-colors text-center block"
-          >
-            {isAr ? 'مكتبة وسائط ImageKit' : 'ImageKit Media CDN'}
+
+          <Link href={`/${locale}/admin/products`} className="p-3.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">
+            <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400">
+              <span>المنتجات والعملاء</span>
+              <Package className="h-3.5 w-3.5 text-amber-400" />
+            </div>
+            <p className="text-2xl font-black font-mono text-white mt-1.5">
+              {isLoading ? '...' : metrics.productsCount.toLocaleString('ar-EG')}
+            </p>
+            <p className="text-[10px] text-neutral-400 font-semibold mt-0.5">
+              {metrics.customersCount} عميل مسجّل بالطلبات
+            </p>
           </Link>
         </div>
+      </div>
+
+      {/* Live Traffic Sources Breakdown Widget (with Quick Date Picker!) */}
+      <div className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] p-5 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border-color)]">
+          <div>
+            <h2 className="text-sm sm:text-base font-extrabold text-[var(--text-main)] flex items-center gap-2">
+              <BarChart3 className="h-4 w-4 text-[#D4AF37]" />
+              <span>مصادر الزيارات (تيك توك • فيسبوك • إنستجرام • جوجل)</span>
+            </h2>
+            <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+              {traffic?.selectedViews.toLocaleString('ar-EG') || 0} مشاهدة • {traffic?.selectedUniques.toLocaleString('ar-EG') || 0} زائر فريد في يوم {trafficDate}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] text-xs font-bold text-[var(--text-main)] cursor-pointer">
+              <Calendar className="h-3.5 w-3.5 text-[#D4AF37]" />
+              <input
+                type="date"
+                value={trafficDate}
+                max={todayStr}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    setTrafficDate(e.target.value);
+                    fetchTraffic(e.target.value);
+                  }
+                }}
+                className="bg-transparent font-mono text-xs font-bold focus:outline-none cursor-pointer"
+              />
+            </label>
+            <Link
+              href={`/${locale}/admin/analytics`}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-extrabold hover:opacity-90"
+            >
+              <span>تحليلات مفصّلة</span>
+              <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
+            </Link>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+          {topSourcesList.map((s) => (
+            <Link
+              key={s.key}
+              href={`/${locale}/admin/analytics`}
+              className="p-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)]/60 hover:border-[#D4AF37]/60 transition-all flex flex-col justify-between gap-2"
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span
+                  className={`w-7 h-7 rounded-md border flex items-center justify-center shrink-0 ${s.meta.bgClass} ${s.meta.textClass} ${s.meta.borderClass}`}
+                >
+                  <SourceBrandIcon source={s.key} className="h-3.5 w-3.5" />
+                </span>
+                <span className="text-[10px] font-mono font-bold text-[var(--text-secondary)]">
+                  {s.pct}%
+                </span>
+              </div>
+              <div>
+                <p className="text-lg font-black font-mono text-[var(--text-main)] leading-none">
+                  {s.count.toLocaleString('ar-EG')}
+                </p>
+                <p className="text-[11px] font-bold text-[var(--text-secondary)] mt-1 truncate">
+                  {s.meta.labelAr}
+                </p>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </div>
+
+      {/* Quick Actions Grid */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <Link
+          href={`/${locale}/admin/orders?tab=today`}
+          className="p-4 rounded-lg border border-[var(--border-color)] bg-[var(--card-bg)] hover:border-neutral-900 dark:hover:border-white transition-all flex items-center gap-3 shadow-xs"
+        >
+          <div className="w-9 h-9 rounded-md bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <ShoppingCart className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-[var(--text-main)] truncate">طلبات اليوم</p>
+            <p className="text-[10px] text-[var(--text-secondary)] truncate">متابعة وتأكيد</p>
+          </div>
+        </Link>
+
+        <Link
+          href={`/${locale}/admin/notifications`}
+          className="p-4 rounded-lg border border-[var(--border-color)] bg-[var(--card-bg)] hover:border-neutral-900 dark:hover:border-white transition-all flex items-center gap-3 shadow-xs"
+        >
+          <div className="w-9 h-9 rounded-md bg-[#D4AF37]/15 text-[#B59224] dark:text-[#E8C868] flex items-center justify-center shrink-0">
+            <Bell className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-[var(--text-main)] truncate">إرسال إشعار</p>
+            <p className="text-[10px] text-[var(--text-secondary)] truncate">عروض للعملاء</p>
+          </div>
+        </Link>
+
+        <Link
+          href={`/${locale}/admin/products`}
+          className="p-4 rounded-lg border border-[var(--border-color)] bg-[var(--card-bg)] hover:border-neutral-900 dark:hover:border-white transition-all flex items-center gap-3 shadow-xs"
+        >
+          <div className="w-9 h-9 rounded-md bg-blue-500/12 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+            <Package className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-[var(--text-main)] truncate">المنتجات والروابط</p>
+            <p className="text-[10px] text-[var(--text-secondary)] truncate">إدارة الكتالوج</p>
+          </div>
+        </Link>
+
+        <Link
+          href={`/${locale}/admin/shipping`}
+          className="p-4 rounded-lg border border-[var(--border-color)] bg-[var(--card-bg)] hover:border-neutral-900 dark:hover:border-white transition-all flex items-center gap-3 shadow-xs"
+        >
+          <div className="w-9 h-9 rounded-md bg-violet-500/12 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+            <Truck className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-[var(--text-main)] truncate">شحن المحافظات</p>
+            <p className="text-[10px] text-[var(--text-secondary)] truncate">أسعار التوصيل</p>
+          </div>
+        </Link>
       </div>
 
       {/* Recent Live Orders Table */}
-      <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-sm shadow-sm overflow-hidden">
-        <div className="p-5 border-b border-[var(--border-color)] flex items-center justify-between">
+      <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-xl shadow-xs overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-[var(--border-color)] flex items-center justify-between">
           <div>
-            <h2 className="text-base font-semibold text-[var(--text-main)]">
-              {isAr ? 'أحدث الطلبات المسجلة' : 'Recent Live Orders'}
+            <h2 className="text-sm sm:text-base font-extrabold text-[var(--text-main)]">
+              {isAr ? 'أحدث الطلبات الواردة' : 'Recent Live Orders'}
             </h2>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              {isAr ? 'تحديث مباشر' : 'Live updates'}
+            <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+              {isAr ? 'تحديث مباشر من المتجر والتطبيق' : 'Real-time updates'}
             </p>
           </div>
           <Link
             href={`/${locale}/admin/orders`}
-            className="text-xs font-medium text-[var(--text-main)] hover:underline flex items-center gap-1"
+            className="text-xs font-bold text-[var(--text-main)] hover:underline flex items-center gap-1"
           >
-            <span>{isAr ? 'عرض كافة الطلبات' : 'View All'}</span>
+            <span>{isAr ? 'عرض الكل' : 'View All'}</span>
             <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
           </Link>
         </div>
 
         {isLoading ? (
-          <div className="flex items-center justify-center py-12 text-[var(--text-muted)] text-xs">
+          <div className="flex items-center justify-center py-12 text-[var(--text-secondary)] text-xs">
             <Loader2 className="h-5 w-5 animate-spin me-2" />
-            <span>{isAr ? 'جارِ فحص قاعدة البيانات...' : 'Querying database...'}</span>
+            <span>{isAr ? 'جاري تحميل أحدث الطلبات...' : 'Loading orders...'}</span>
           </div>
         ) : recentOrders.length === 0 ? (
-          <div className="py-16 px-4 text-center text-[var(--text-muted)]">
-            <ShoppingCart className="h-10 w-10 mx-auto mb-3 opacity-30 stroke-1" />
-            <p className="text-sm font-medium text-[var(--text-main)]">
+          <div className="py-14 px-4 text-center text-[var(--text-secondary)]">
+            <ShoppingCart className="h-9 w-9 mx-auto mb-2.5 opacity-30 stroke-1" />
+            <p className="text-sm font-bold text-[var(--text-main)]">
               {isAr ? 'لا توجد طلبات واردة حتى الآن' : 'No customer orders recorded yet'}
-            </p>
-            <p className="text-xs text-[var(--text-muted)] mt-1 max-w-sm mx-auto">
-              {isAr
-                ? 'عند إتمام أي عميل لطلبية عبر المتجر، ستظهر هنا فورياً بكامل تفاصيل التخصيص ومعلومات الشحن.'
-                : 'When a customer places an order on the storefront, it will appear here in real time with all customization details.'}
             </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-start">
-              <thead className="bg-[var(--bg-secondary)] text-[var(--text-muted)] border-b border-[var(--border-color)]">
+              <thead className="bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-b border-[var(--border-color)]">
                 <tr>
-                  <th className="py-3 px-4 text-start font-medium">{isAr ? 'رقم الطلب' : 'Order ID'}</th>
-                  <th className="py-3 px-4 text-start font-medium">{isAr ? 'العميل' : 'Customer'}</th>
-                  <th className="py-3 px-4 text-start font-medium">{isAr ? 'المحافظة' : 'Governorate'}</th>
-                  <th className="py-3 px-4 text-start font-medium">{isAr ? 'الإجمالي' : 'Total'}</th>
-                  <th className="py-3 px-4 text-start font-medium">{isAr ? 'الحالة' : 'Status'}</th>
-                  <th className="py-3 px-4 text-start font-medium">{isAr ? 'التاريخ' : 'Date'}</th>
-                  <th className="py-3 px-4 text-end font-medium">{isAr ? 'الإجراء' : 'Action'}</th>
+                  <th className="py-3 px-4 text-start font-bold">{isAr ? 'رقم الطلب' : 'Order ID'}</th>
+                  <th className="py-3 px-4 text-start font-bold">{isAr ? 'العميل' : 'Customer'}</th>
+                  <th className="py-3 px-4 text-start font-bold hidden sm:table-cell">{isAr ? 'المحافظة' : 'Governorate'}</th>
+                  <th className="py-3 px-4 text-start font-bold">{isAr ? 'الإجمالي' : 'Total'}</th>
+                  <th className="py-3 px-4 text-start font-bold">{isAr ? 'الحالة' : 'Status'}</th>
+                  <th className="py-3 px-4 text-end font-bold">{isAr ? 'الإجراء' : 'Action'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-color)]">
                 {recentOrders.map((ord) => {
                   const statusConf = STATUS_CONFIG[ord.status] || STATUS_CONFIG.pending;
+                  const ordCode = ord.orderNumber || ord.id.substring(0, 8);
                   return (
-                    <tr key={ord.id} className="hover:bg-[var(--bg-secondary)] transition-colors">
-                      <td className="py-3 px-4 font-mono font-medium text-[var(--text-main)]">
-                        {ord.orderNumber || ord.id.substring(0, 8)}
+                    <tr key={ord.id} className="hover:bg-[var(--bg-secondary)]/60 transition-colors">
+                      <td className="py-3 px-4 font-mono font-bold text-[var(--text-main)]">
+                        #{ordCode}
                       </td>
-                      <td className="py-3 px-4 text-[var(--text-main)]">
+                      <td className="py-3 px-4 font-semibold text-[var(--text-main)]">
                         {(ord as any).customerName || ord.shippingAddress?.fullName || (isAr ? 'عميل متجر' : 'Client')}
                       </td>
-                      <td className="py-3 px-4 text-[var(--text-muted)]">
+                      <td className="py-3 px-4 text-[var(--text-secondary)] hidden sm:table-cell">
                         {(ord as any).governorateName || ord.shippingAddress?.governorate || ord.shippingAddress?.city || '—'}
                       </td>
-                      <td className="py-3 px-4 font-mono font-semibold text-[var(--text-main)]">
+                      <td className="py-3 px-4 font-mono font-extrabold text-[var(--text-main)]">
                         {formatPrice(ord.total || 0, 'EGP', locale)}
                       </td>
                       <td className="py-3 px-4">
@@ -308,15 +500,12 @@ export function AdminOverview({ locale }: { locale: Locale }) {
                           {statusConf.label[locale]}
                         </Badge>
                       </td>
-                      <td className="py-3 px-4 text-[var(--text-muted)]">
-                        {ord.createdAt ? new Date(ord.createdAt).toLocaleDateString('ar-EG') : '—'}
-                      </td>
                       <td className="py-3 px-4 text-end">
                         <Link
-                          href={`/${locale}/admin/orders`}
-                          className="text-[var(--text-main)] font-medium hover:underline"
+                          href={`/${locale}/admin/orders?order=${encodeURIComponent(ordCode)}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-[var(--bg-secondary)] hover:bg-neutral-950 hover:text-white dark:hover:bg-white dark:hover:text-neutral-950 font-bold text-[var(--text-main)] transition-colors"
                         >
-                          {isAr ? 'فحص الطلب' : 'Inspect'}
+                          {isAr ? 'فتح' : 'Open'}
                         </Link>
                       </td>
                     </tr>

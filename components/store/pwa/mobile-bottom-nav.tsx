@@ -127,20 +127,21 @@ export function MobileBottomNav() {
       {/* Fixed Premium Mobile App Bottom Navigation Bar */}
       <nav
         aria-label={isAr ? 'التنقل السريع للتطبيق' : 'App Navigation'}
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-[#111111]/95 backdrop-blur-xl border-t border-neutral-200 dark:border-neutral-800 shadow-[0_-8px_24px_rgba(0,0,0,0.06)] print:hidden"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-[#0D0D10]/95 backdrop-blur-xl border-t border-neutral-200/80 dark:border-white/10 shadow-[0_-10px_28px_rgba(0,0,0,0.09)] print:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       >
-        <div className="grid grid-cols-5 h-16 items-center px-1">
+        <div className="grid grid-cols-5 h-16 items-center px-1.5">
           {/* 1. Home */}
           <Link
             href={`/${locale}`}
-            className={`flex flex-col items-center justify-center gap-1 py-1.5 transition-colors ${
+            className={`relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl transition-all ${
               isHome
                 ? 'text-neutral-950 dark:text-white font-extrabold'
                 : 'text-neutral-500 dark:text-neutral-400'
             }`}
           >
-            <Home className={`h-5 w-5 ${isHome ? 'stroke-[2.4]' : 'stroke-[1.8]'}`} />
+            {isHome && <span className="absolute top-0.5 w-7 h-1 rounded-full bg-[#D4AF37]" />}
+            <Home className={`h-5 w-5 ${isHome ? 'stroke-[2.3] text-neutral-950 dark:text-[#E8C868]' : 'stroke-[1.8]'}`} />
             <span className="text-[10px] leading-none">{isAr ? 'الرئيسية' : 'Home'}</span>
           </Link>
 
@@ -148,29 +149,31 @@ export function MobileBottomNav() {
           <button
             type="button"
             onClick={() => setCategoriesOpen((prev) => !prev)}
-            className={`flex flex-col items-center justify-center gap-1 py-1.5 transition-colors cursor-pointer ${
+            className={`relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl transition-all cursor-pointer ${
               categoriesOpen
                 ? 'text-neutral-950 dark:text-white font-extrabold'
                 : 'text-neutral-500 dark:text-neutral-400'
             }`}
           >
-            <LayoutGrid className={`h-5 w-5 ${categoriesOpen ? 'stroke-[2.4]' : 'stroke-[1.8]'}`} />
+            {categoriesOpen && <span className="absolute top-0.5 w-7 h-1 rounded-full bg-[#D4AF37]" />}
+            <LayoutGrid className={`h-5 w-5 ${categoriesOpen ? 'stroke-[2.3] text-neutral-950 dark:text-[#E8C868]' : 'stroke-[1.8]'}`} />
             <span className="text-[10px] leading-none">{isAr ? 'الأقسام' : 'Shop'}</span>
           </button>
 
           {/* 3. Cart */}
           <Link
             href={`/${locale}/cart`}
-            className={`relative flex flex-col items-center justify-center gap-1 py-1.5 transition-colors ${
+            className={`relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl transition-all ${
               isCart
                 ? 'text-neutral-950 dark:text-white font-extrabold'
                 : 'text-neutral-500 dark:text-neutral-400'
             }`}
           >
+            {isCart && <span className="absolute top-0.5 w-7 h-1 rounded-full bg-[#D4AF37]" />}
             <div className="relative">
-              <ShoppingBag className={`h-5 w-5 ${isCart ? 'stroke-[2.4]' : 'stroke-[1.8]'}`} />
+              <ShoppingBag className={`h-5 w-5 ${isCart ? 'stroke-[2.3] text-neutral-950 dark:text-[#E8C868]' : 'stroke-[1.8]'}`} />
               {mounted && itemCount > 0 && (
-                <span className="absolute -top-1.5 -end-2 min-w-[16px] h-4 px-1 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-[10px] font-black flex items-center justify-center leading-none">
+                <span className="absolute -top-1.5 -end-2 min-w-[16px] h-4 px-1 rounded-full bg-[#D4AF37] text-neutral-950 text-[10px] font-black flex items-center justify-center leading-none shadow-xs">
                   {itemCount > 99 ? '99+' : itemCount}
                 </span>
               )}
@@ -181,26 +184,28 @@ export function MobileBottomNav() {
           {/* 4. Track Order */}
           <Link
             href={`/${locale}/track-order`}
-            className={`flex flex-col items-center justify-center gap-1 py-1.5 transition-colors ${
+            className={`relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl transition-all ${
               isTrack
                 ? 'text-neutral-950 dark:text-white font-extrabold'
                 : 'text-neutral-500 dark:text-neutral-400'
             }`}
           >
-            <Truck className={`h-5 w-5 ${isTrack ? 'stroke-[2.4]' : 'stroke-[1.8]'}`} />
+            {isTrack && <span className="absolute top-0.5 w-7 h-1 rounded-full bg-[#D4AF37]" />}
+            <Truck className={`h-5 w-5 ${isTrack ? 'stroke-[2.3] text-neutral-950 dark:text-[#E8C868]' : 'stroke-[1.8]'}`} />
             <span className="text-[10px] leading-none">{isAr ? 'تتبع طلبك' : 'Track'}</span>
           </Link>
 
           {/* 5. Account */}
           <Link
             href={`/${locale}/account`}
-            className={`flex flex-col items-center justify-center gap-1 py-1.5 transition-colors ${
+            className={`relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl transition-all ${
               isAccount
                 ? 'text-neutral-950 dark:text-white font-extrabold'
                 : 'text-neutral-500 dark:text-neutral-400'
             }`}
           >
-            <User className={`h-5 w-5 ${isAccount ? 'stroke-[2.4]' : 'stroke-[1.8]'}`} />
+            {isAccount && <span className="absolute top-0.5 w-7 h-1 rounded-full bg-[#D4AF37]" />}
+            <User className={`h-5 w-5 ${isAccount ? 'stroke-[2.3] text-neutral-950 dark:text-[#E8C868]' : 'stroke-[1.8]'}`} />
             <span className="text-[10px] leading-none">{isAr ? 'حسابي' : 'Account'}</span>
           </Link>
         </div>

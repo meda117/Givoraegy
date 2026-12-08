@@ -21,9 +21,10 @@ export function middleware(request: NextRequest) {
     }
   }
 
-  // Skip middleware for API routes, icons, service worker, manifests, and static files
+  // Skip middleware for API routes, short product links (/p/*), icons, service worker, manifests, and static files
   if (
     pathname.startsWith('/api/') ||
+    pathname.startsWith('/p/') ||
     pathname.startsWith('/_next/') ||
     pathname.startsWith('/favicon') ||
     pathname.startsWith('/icon') ||

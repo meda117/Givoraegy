@@ -39,6 +39,7 @@ import { COLLECTIONS } from '@/lib/firebase/collections';
 import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import { getMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
 import { invalidateCache } from '@/lib/cache/admin-cache';
+import { generateCleanProductSlug } from '@/lib/utils/short-slug';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -842,17 +843,14 @@ function ProductFormInner() {
           ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
           : Math.random().toString(36).slice(2, 10);
       const docId = editId || `prod_${Date.now()}_${uniqueRand}`;
-      const baseSlugAr =
-        nameAr
-          .trim()
-          .replace(/\s+/g, '-')
-          .replace(/[^a-zA-Z0-9\u0621-\u064A-]/g, '') || docId;
-      const slugAr = editId ? baseSlugAr : `${baseSlugAr}-${uniqueRand.slice(0, 4)}`;
-      const slugEn =
-        initialNameEn
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/(^-|-$)/g, '') || `item-${uniqueRand}`;
+      const { slug: cleanSlug, shortCode } = generateCleanProductSlug({
+        nameAr: nameAr.trim(),
+        nameEn: initialNameEn,
+        productId: docId,
+        seed: uniqueRand.slice(0, 4),
+      });
+      const slugAr = cleanSlug;
+      const slugEn = cleanSlug;
 
       const badges: string[] = [];
       if (isBestSeller) badges.push('best_seller');
@@ -871,6 +869,7 @@ function ProductFormInner() {
         id: docId,
         name: { ar: nameAr.trim(), en: initialNameEn },
         slug: { ar: slugAr, en: slugEn },
+        shortCode,
         shortDescription: { ar: shortDescAr.trim(), en: initialShortDescEn },
         description: { ar: (fullDescAr || shortDescAr).trim(), en: initialFullDescEn },
         basePrice: numBase,

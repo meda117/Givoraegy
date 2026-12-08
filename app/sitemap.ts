@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { getAllProductsRest, getWebsiteSettingRest } from '@/lib/firebase/rest';
+import { getPreferredProductSlug } from '@/lib/utils/short-slug';
 import { DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
 import type { MainCategoryConfig } from '@/types';
 
@@ -155,10 +156,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   try {
     const products = await getAllProductsRest();
     for (const product of products) {
-      const rawSlugAr = typeof product.slug === 'object' ? product.slug?.ar : product.slug;
-      const rawSlugEn = typeof product.slug === 'object' ? product.slug?.en : product.slug;
-      const slugAr = encodeURIComponent((rawSlugAr || rawSlugEn || product.id || '').trim());
-      const slugEn = encodeURIComponent((rawSlugEn || rawSlugAr || product.id || '').trim());
+      const preferred = getPreferredProductSlug(product);
+      const slugAr = encodeURIComponent(preferred);
+      const slugEn = encodeURIComponent(preferred);
       if (!slugAr) continue;
 
       const lastModified = toSafeDate(product.updatedAt || product.createdAt, now);

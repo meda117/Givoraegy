@@ -4,6 +4,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { Heart, ShoppingBag, Eye, Gift, Package, ArrowRight } from 'lucide-react';
 import { cn, formatPrice, calculateDiscount, t } from '@/lib/utils';
+import { getPreferredProductSlug } from '@/lib/utils/short-slug';
 import { imagekitPresets } from '@/lib/imagekit/service';
 import type { Locale, Product } from '@/types';
 
@@ -18,10 +19,7 @@ export function ProductCard({ product, locale }: ProductCardProps) {
 
   const name = t(product.name, locale);
   const shortDesc = t(product.shortDescription, locale);
-  const rawSlug = typeof product.slug === 'object'
-    ? (product.slug?.[locale] || product.slug?.ar || product.slug?.en)
-    : product.slug;
-  const slug = rawSlug || product.id;
+  const slug = getPreferredProductSlug(product);
   const coverImage = product.images?.find((img) => img.isCover) || product.images?.[0];
   const hoverImage = product.images?.[1];
 
@@ -32,13 +30,13 @@ export function ProductCard({ product, locale }: ProductCardProps) {
 
   return (
     <article
-      className="group relative flex flex-col justify-between bg-[var(--card-bg)] rounded-md border border-[var(--border-color)] p-3 sm:p-4.5 shadow-xs hover:shadow-xl hover:border-black/30 dark:hover:border-white/30 transition-all duration-300"
+      className="group relative flex flex-col justify-between bg-[var(--card-bg)] rounded-xl border border-[var(--border-color)] p-2.5 sm:p-3.5 shadow-xs hover:shadow-xl hover:border-[#D4AF37]/50 transition-all duration-300"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
       <div>
         {/* Image Container */}
-        <div className="relative block aspect-square overflow-hidden rounded-sm bg-neutral-100 dark:bg-neutral-900 border border-[var(--border-color)] mb-3.5">
+        <div className="relative block aspect-square overflow-hidden rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-[var(--border-color)]/70 mb-3">
           {/* Main Image Link */}
           <Link
             href={`/${locale}/products/${slug}`}
@@ -183,7 +181,8 @@ export function ProductCard({ product, locale }: ProductCardProps) {
         {/* Quick View / Order Link */}
         <Link
           href={`/${locale}/products/${slug}`}
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm bg-[var(--text-main)] text-[var(--bg-main)] text-xs font-bold hover:opacity-90 transition-opacity flex-shrink-0"
+          prefetch={false}
+          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-extrabold hover:opacity-90 active:scale-[0.97] transition-all flex-shrink-0"
         >
           <span>{locale === 'ar' ? 'طلب' : 'Order'}</span>
           <ArrowRight className="h-3 w-3 rtl:rotate-180" />

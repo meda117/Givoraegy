@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { StoreHeader } from '@/components/store/layout/header';
 import { StoreFooter } from '@/components/store/layout/footer';
 import { AnnouncementBar, type AnnouncementBarConfig } from '@/components/store/layout/announcement-bar';
@@ -7,6 +8,7 @@ import { AppAuthGate } from '@/components/store/pwa/app-auth-gate';
 import { PushOptInBanner } from '@/components/store/pwa/push-opt-in-banner';
 import { MobileBottomNav } from '@/components/store/pwa/mobile-bottom-nav';
 import { MarketingPixelScripts } from '@/components/store/marketing/pixel-scripts';
+import { TrafficTracker } from '@/components/store/analytics/traffic-tracker';
 import { getWebsiteSettingRest } from '@/lib/firebase/rest';
 import type { MarketingPixelsConfig } from '@/lib/marketing/pixels';
 
@@ -58,6 +60,9 @@ export default async function StoreLayout({ children }: { children: React.ReactN
   return (
     <>
       <MarketingPixelScripts initialPixels={initialPixels} />
+      <Suspense fallback={null}>
+        <TrafficTracker />
+      </Suspense>
       <AppSplashScreen />
       <AppAuthGate />
       <PushOptInBanner />

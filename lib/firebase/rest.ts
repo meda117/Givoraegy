@@ -5,6 +5,7 @@
 // ============================================================
 
 import { cache } from 'react';
+import { extractShortCode } from '@/lib/utils/short-slug';
 import type { Product } from '@/types';
 
 const PROJECT_ID = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'givora-11820';
@@ -135,20 +136,29 @@ export const getProductBySlugRest = cache(async (rawSlug: string): Promise<Produ
   const lower = decoded.toLowerCase();
 
   // 1. Search cached catalog first (fastest, 0 network requests)
+  // Supports clean ASCII slugs, legacy Arabic slugs, ultra-short codes (/p/da83), and document IDs!
   const allProducts = await getAllProductsRest();
   for (const p of allProducts) {
     const slugAr = typeof p.slug === 'object' ? p.slug?.ar : p.slug;
     const slugEn = typeof p.slug === 'object' ? p.slug?.en : p.slug;
     const nameAr = typeof p.name === 'object' ? p.name?.ar : p.name;
     const nameEn = typeof p.name === 'object' ? p.name?.en : p.name;
+    const shortCode = String((p as any).shortCode || '').trim().toLowerCase();
+    const derivedCode = extractShortCode(slugAr || slugEn || '', p.id).toLowerCase();
+    const legacySlugs: string[] = Array.isArray((p as any).legacySlugs)
+      ? (p as any).legacySlugs.map((x: any) => String(x || '').trim())
+      : [];
 
     if (
       p.id === decoded ||
       p.id.toLowerCase() === lower ||
+      (shortCode && shortCode === lower) ||
+      (derivedCode && derivedCode === lower) ||
       slugAr === decoded ||
       slugEn === decoded ||
       (slugAr && slugAr.toLowerCase() === lower) ||
       (slugEn && slugEn.toLowerCase() === lower) ||
+      legacySlugs.some((ls) => ls === decoded || ls.toLowerCase() === lower) ||
       (nameAr && nameAr.trim() === decoded) ||
       (nameEn && nameEn.toLowerCase() === lower)
     ) {
