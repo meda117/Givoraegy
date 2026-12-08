@@ -140,6 +140,18 @@ public class MainActivity extends BridgeActivity {
   console.log(`[GIVORA Android] Wrote MainActivity.java with IMPORTANCE_HIGH channel.`);
 }
 
+// 3b. Auto-increment versionCode per CI build so Android always accepts the new APK as an upgrade
+const versionCode = parseInt(process.env.APP_VERSION_CODE || '', 10);
+const appGradlePath = path.join(appDir, 'build.gradle');
+if (Number.isFinite(versionCode) && versionCode > 0 && fs.existsSync(appGradlePath)) {
+  let gradle = fs.readFileSync(appGradlePath, 'utf8');
+  gradle = gradle
+    .replace(/versionCode\s+\d+/, `versionCode ${versionCode}`)
+    .replace(/versionName\s+"[^"]*"/, `versionName "1.0.${versionCode}"`);
+  fs.writeFileSync(appGradlePath, gradle, 'utf8');
+  console.log(`[GIVORA Android] Set versionCode=${versionCode}, versionName=1.0.${versionCode}.`);
+}
+
 // 4. Copy google-services.json if present in mobile/google-services.json
 const gsSource = path.join(process.cwd(), 'google-services.json');
 const gsDest = path.join(appDir, 'google-services.json');

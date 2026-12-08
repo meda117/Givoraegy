@@ -68,8 +68,10 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > givora-release.keystore
+            echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > givora-release.keystore
+            echo "Using PERMANENT release keystore from GitHub Secrets."
           else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret not set — using a TEMPORARY key. Installed apps will NOT accept future updates!"
             keytool -genkey -v -keystore givora-release.keystore \
               -alias givora -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass "${ANDROID_KEYSTORE_PASSWORD:-givora2026secure}" \
@@ -81,6 +83,7 @@ jobs:
         working-directory: mobile
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          APP_VERSION_CODE: ${{ github.run_number }}
         run: |
           cp store-app/capacitor.config.json capacitor.config.json
           rm -rf android
@@ -101,12 +104,15 @@ jobs:
             --key-pass "pass:${ANDROID_KEYSTORE_PASSWORD:-givora2026secure}" \
             --out ../GIVORA.apk \
             ../GIVORA-aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs ../GIVORA.apk
+          "$BUILD_TOOLS/aapt2" dump badging ../GIVORA.apk | grep -E "^(package|sdkVersion|targetSdkVersion|native-code)" || true
           echo "Built signed GIVORA.apk successfully!"
 
       - name: Build GIVORA Private Admin App (GIVORA-Admin.apk)
         working-directory: mobile
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          APP_VERSION_CODE: ${{ github.run_number }}
         run: |
           cp admin-app/capacitor.config.json capacitor.config.json
           rm -rf android
@@ -127,6 +133,8 @@ jobs:
             --key-pass "pass:${ANDROID_KEYSTORE_PASSWORD:-givora2026secure}" \
             --out ../GIVORA-Admin.apk \
             ../GIVORA-Admin-aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs ../GIVORA-Admin.apk
+          "$BUILD_TOOLS/aapt2" dump badging ../GIVORA-Admin.apk | grep -E "^(package|sdkVersion|targetSdkVersion|native-code)" || true
           echo "Built signed GIVORA-Admin.apk successfully!"
 
       - name: Upload APKs as Workflow Artifacts
