@@ -4,26 +4,27 @@ import Image from 'next/image';
 import { usePwa } from '@/lib/store/pwa-context';
 
 export function AppSplashScreen() {
-  const { isStandalone } = usePwa();
+  const { isStandalone, isNativeAndroidApp } = usePwa();
   const [visible, setVisible] = useState(false);
   const [fading, setFading] = useState(false);
 
   useEffect(() => {
-    if (!isStandalone) return;
+    // Native Android APK already renders its own hardware splash screen — skip duplicate web splash for instant launch!
+    if (!isStandalone || isNativeAndroidApp) return;
     try {
       if (sessionStorage.getItem('givora_app_splash_shown') === '1') return;
       sessionStorage.setItem('givora_app_splash_shown', '1');
     } catch {}
 
     setVisible(true);
-    const fadeTimer = setTimeout(() => setFading(true), 680);
-    const hideTimer = setTimeout(() => setVisible(false), 1050);
+    const fadeTimer = setTimeout(() => setFading(true), 450);
+    const hideTimer = setTimeout(() => setVisible(false), 750);
 
     return () => {
       clearTimeout(fadeTimer);
       clearTimeout(hideTimer);
     };
-  }, [isStandalone]);
+  }, [isStandalone, isNativeAndroidApp]);
 
   if (!visible) return null;
 

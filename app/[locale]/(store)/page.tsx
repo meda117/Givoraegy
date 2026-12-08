@@ -2,11 +2,10 @@ import { HeroBanner, type HeroSlide } from '@/components/store/home/hero-banner'
 import { CategoryCards } from '@/components/store/home/category-cards';
 import { CategoryShowcases } from '@/components/store/home/category-showcases';
 import { TestimonialsSection } from '@/components/store/home/testimonials';
-import { getWebsiteSettingRest } from '@/lib/firebase/rest';
+import { getWebsiteSettingRest, getAllProductsRest } from '@/lib/firebase/rest';
 import type { MainCategoryConfig } from '@/types';
 
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
+export const revalidate = 30;
 
 type Props = {
   params: Promise<{ locale: string }>;
@@ -15,9 +14,10 @@ type Props = {
 export default async function HomePage({ params }: Props) {
   const { locale } = await params;
 
-  const [heroDoc, mainCatsDoc] = await Promise.all([
+  const [heroDoc, mainCatsDoc, initialProducts] = await Promise.all([
     getWebsiteSettingRest<{ slides?: HeroSlide[] }>('hero_carousel'),
     getWebsiteSettingRest<{ items?: MainCategoryConfig[] }>('main_categories'),
+    getAllProductsRest(),
   ]);
 
   const initialSlides =
@@ -39,14 +39,18 @@ export default async function HomePage({ params }: Props) {
         id="main-categories"
         className="scroll-mt-20 max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-6 sm:py-12"
       >
-        <CategoryCards locale={locale as 'ar' | 'en'} initialCategories={initialCategories} />
+        <CategoryCards
+          locale={locale as 'ar' | 'en'}
+          initialCategories={initialCategories}
+          initialProducts={initialProducts}
+        />
       </section>
 
       {/* 3. Category Showcases */}
-      <CategoryShowcases locale={locale as 'ar' | 'en'} />
+      <CategoryShowcases locale={locale as 'ar' | 'en'} initialProducts={initialProducts} />
 
       {/* 4. Customer Reviews & Testimonials */}
-      <TestimonialsSection locale={locale as 'ar' | 'en'} />
+      <TestimonialsSection locale={locale as 'ar' | 'en'} initialProducts={initialProducts} />
     </div>
   );
 }

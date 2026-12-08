@@ -16,12 +16,12 @@ export function clearProductsRestCache(): void {
 }
 
 /**
- * Fetch any document from `website_settings` with cache: 'no-store' for zero-flash SSR hydration.
+ * Fetch any document from `website_settings` with short 30s revalidation + React request deduplication.
  */
-export async function getWebsiteSettingRest<T = any>(docId: string): Promise<T | null> {
+export const getWebsiteSettingRest = cache(async <T = any>(docId: string): Promise<T | null> => {
   try {
     const res = await fetch(`${FIRESTORE_BASE}/website_settings/${encodeURIComponent(docId)}`, {
-      cache: 'no-store',
+      next: { revalidate: 30 },
     });
     if (!res.ok) return null;
     const json = await res.json();
@@ -30,7 +30,7 @@ export async function getWebsiteSettingRest<T = any>(docId: string): Promise<T |
     console.warn(`[Firestore REST] Error fetching website_settings/${docId}:`, err);
     return null;
   }
-}
+});
 
 /**
  * Convert Firestore REST typed value object into standard JS primitive/object/array.
@@ -82,10 +82,10 @@ export function parseFirestoreDocument(doc: any): Product | null {
 /**
  * Fetch a single product by direct document ID via Firestore REST API.
  */
-export async function getProductByIdRest(id: string): Promise<Product | null> {
+export const getProductByIdRest = cache(async (id: string): Promise<Product | null> => {
   try {
     const res = await fetch(`${FIRESTORE_BASE}/products/${encodeURIComponent(id)}`, {
-      cache: 'no-store',
+      next: { revalidate: 30 },
     });
     if (!res.ok) return null;
     const json = await res.json();
@@ -97,16 +97,17 @@ export async function getProductByIdRest(id: string): Promise<Product | null> {
     console.error(`[Firestore REST] Error fetching product by ID (${id}):`, err);
     return null;
   }
-}
+});
 
 /**
- * Fetch all published products from Firestore REST API (always fresh, no stale cache).
+ * Fetch all published products from Firestore REST API (30s revalidate + request deduplication for fast navigation).
  */
-export async function getAllProductsRest(_forceFresh = false): Promise<Product[]> {
+export const getAllProductsRest = cache(async (forceFresh = false): Promise<Product[]> => {
   try {
-    const res = await fetch(`${FIRESTORE_BASE}/products?pageSize=200`, {
-      cache: 'no-store',
-    });
+    const res = await fetch(
+      `${FIRESTORE_BASE}/products?pageSize=200`,
+      forceFresh ? { cache: 'no-store' } : { next: { revalidate: 30 } }
+    );
     if (!res.ok) return [];
     const json = await res.json();
     const docs = json.documents || [];
@@ -122,7 +123,7 @@ export async function getAllProductsRest(_forceFresh = false): Promise<Product[]
     console.error('[Firestore REST] Error fetching all products:', err);
     return [];
   }
-}
+});
 
 /**
  * Fetch a product by slug (Arabic or English) or by direct ID.

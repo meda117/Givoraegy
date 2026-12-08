@@ -30,10 +30,11 @@ export function NativeAndroidBridge() {
     const cap = (window as any).Capacitor;
     const PushPlugin = cap?.Plugins?.PushNotifications;
     const AppPlugin = cap?.Plugins?.App;
+    const BrowserPlugin = cap?.Plugins?.Browser;
     const StatusBarPlugin = cap?.Plugins?.StatusBar;
     const SplashPlugin = cap?.Plugins?.SplashScreen;
 
-    // Hide native splash smoothly once web app mounts
+    // Hide native splash immediately once web app mounts
     SplashPlugin?.hide?.().catch?.(() => {});
 
     // Luxury dark status bar matching #09090B
@@ -42,7 +43,7 @@ export function NativeAndroidBridge() {
       StatusBarPlugin?.setStyle?.({ style: 'DARK' }).catch?.(() => {});
     } catch {}
 
-    // Native Android hardware Back button
+    // Native Android hardware Back button + Deep Link OAuth callback handler
     if (AppPlugin?.addListener) {
       AppPlugin.addListener('backButton', ({ canGoBack }: { canGoBack: boolean }) => {
         if (canGoBack || window.history.length > 1) {
@@ -50,6 +51,21 @@ export function NativeAndroidBridge() {
         } else {
           AppPlugin.exitApp?.();
         }
+      });
+
+      AppPlugin.addListener('appUrlOpen', ({ url }: { url?: string }) => {
+        if (!url) return;
+        try {
+          if (url.startsWith('givora://auth-callback') || url.startsWith('givora-admin://auth-callback')) {
+            BrowserPlugin?.close?.().catch?.(() => {});
+            const parsed = new URL(url);
+            const code = parsed.searchParams.get('code') || '';
+            if (code) {
+              (window as any).__givoraPendingAuthCode = code;
+              window.dispatchEvent(new CustomEvent('givora:native-auth-callback', { detail: { code } }));
+            }
+          }
+        } catch {}
       });
     }
 

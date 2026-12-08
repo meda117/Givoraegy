@@ -24,6 +24,7 @@ const resDir = path.join(appDir, 'src', 'main', 'res');
 const manifestPath = path.join(appDir, 'src', 'main', 'AndroidManifest.xml');
 
 const packageName = isAdmin ? 'com.givoraegy.admin' : 'com.givoraegy.store';
+const customScheme = isAdmin ? 'givora-admin' : 'givora';
 const channelId = isAdmin ? 'givora_admin_alerts' : 'givora_high_priority';
 const channelName = isAdmin ? 'تنبيهات الطلبات والتقييمات — GIVORA' : 'إشعارات وعروض جيفورا — GIVORA';
 const iconSource = path.join(rootDir, 'public', isAdmin ? 'admin-icon-512.png' : 'icon-512.png');
@@ -79,6 +80,13 @@ if (fs.existsSync(manifestPath)) {
     );
   }
 
+  if (!manifest.includes(`android:scheme="${customScheme}"`)) {
+    manifest = manifest.replace(
+      '</activity>',
+      `            <intent-filter>\n                <action android:name="android.intent.action.VIEW" />\n                <category android:name="android.intent.category.DEFAULT" />\n                <category android:name="android.intent.category.BROWSABLE" />\n                <data android:scheme="${customScheme}" android:host="auth-callback" />\n            </intent-filter>\n        </activity>`
+    );
+  }
+
   if (!manifest.includes('default_notification_channel_id')) {
     manifest = manifest.replace(
       '</application>',
@@ -87,7 +95,7 @@ if (fs.existsSync(manifestPath)) {
   }
 
   fs.writeFileSync(manifestPath, manifest, 'utf8');
-  console.log(`[GIVORA Android] Patched AndroidManifest.xml for channel=${channelId}.`);
+  console.log(`[GIVORA Android] Patched AndroidManifest.xml for channel=${channelId}, scheme=${customScheme}://auth-callback.`);
 }
 
 // 3. Patch MainActivity.java to create High-Importance Android Notification Channel on startup
@@ -102,6 +110,9 @@ import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -109,6 +120,24 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         createHighPriorityNotificationChannels();
+        optimizeWebViewPerformance();
+    }
+
+    private void optimizeWebViewPerformance() {
+        try {
+            if (getBridge() == null) return;
+            WebView webView = getBridge().getWebView();
+            if (webView == null) return;
+            webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            WebSettings settings = webView.getSettings();
+            settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+            settings.setDomStorageEnabled(true);
+            settings.setDatabaseEnabled(true);
+            settings.setLoadsImagesAutomatically(true);
+        } catch (Exception ignored) {
+            // Keep default WebView behavior if device restricts any setting
+        }
     }
 
     private void createHighPriorityNotificationChannels() {

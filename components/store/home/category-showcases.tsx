@@ -11,7 +11,7 @@ import {
   CheckCircle,
   Package,
 } from 'lucide-react';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { ProductCard } from '@/components/store/product/product-card';
 import { Button } from '@/components/ui/button';
@@ -19,22 +19,58 @@ import type { Locale, Product } from '@/types';
 
 interface CategoryShowcasesProps {
   locale: Locale;
+  initialProducts?: Product[];
 }
 
-export function CategoryShowcases({ locale }: CategoryShowcasesProps) {
+function partitionProducts(allInput: Product[]) {
+  const all = [...allInput].sort((a: any, b: any) => {
+    const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    return tb - ta;
+  });
+
+  const trending = all.filter((p) => p.isBestSeller || p.isFeatured || p.isNewArrival);
+  const nonBoxes = all.filter(
+    (p) =>
+      p.type !== 'gift_box' &&
+      p.type !== 'gift-box' &&
+      p.mainCategory !== 'gift-boxes'
+  );
+  const boxes = all.filter(
+    (p) =>
+      p.type === 'gift_box' ||
+      p.type === 'gift-box' ||
+      p.mainCategory === 'gift-boxes' ||
+      (p.categoryIds && p.categoryIds.includes('gift-boxes'))
+  );
+
+  return {
+    trending: (trending.length > 0 ? trending : all).slice(0, 8),
+    latest: (nonBoxes.length > 0 ? nonBoxes : all).slice(0, 8),
+    boxes: boxes.slice(0, 3),
+  };
+}
+
+export function CategoryShowcases({ locale, initialProducts }: CategoryShowcasesProps) {
   const isAr = locale === 'ar';
-  const [giftBoxProducts, setGiftBoxProducts] = useState<Product[]>([]);
-  const [latestProducts, setLatestProducts] = useState<Product[]>([]);
-  const [trendingProducts, setTrendingProducts] = useState<Product[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const hasInitial = Array.isArray(initialProducts) && initialProducts.length > 0;
+  const initialPartition = hasInitial ? partitionProducts(initialProducts) : null;
+
+  const [giftBoxProducts, setGiftBoxProducts] = useState<Product[]>(initialPartition?.boxes || []);
+  const [latestProducts, setLatestProducts] = useState<Product[]>(initialPartition?.latest || []);
+  const [trendingProducts, setTrendingProducts] = useState<Product[]>(initialPartition?.trending || []);
+  const [isLoading, setIsLoading] = useState(!hasInitial);
 
   // Horizontal scroll ref for trending rail
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  // Only fetch client-side if SSR didn't supply initialProducts (eliminates duplicate Firestore download on homepage!)
   useEffect(() => {
-    const unsubscribe = onSnapshot(
-      collection(db, 'products'),
-      (snap) => {
+    if (hasInitial) return;
+    let cancelled = false;
+    getDocs(collection(db, 'products'))
+      .then((snap) => {
+        if (cancelled) return;
         const all: Product[] = [];
         snap.forEach((d) => {
           const data = d.data() as Product;
@@ -42,47 +78,21 @@ export function CategoryShowcases({ locale }: CategoryShowcasesProps) {
             all.push({ ...(data as object), id: d.id } as Product);
           }
         });
-
-        // Sort newest first by createdAt
-        all.sort((a: any, b: any) => {
-          const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-          const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-          return tb - ta;
-        });
-
-        // 1. Trending / Best Sellers across the whole store
-        const trending = all.filter((p) => p.isBestSeller || p.isFeatured || p.isNewArrival);
-        setTrendingProducts(trending.length > 0 ? trending.slice(0, 8) : all.slice(0, 8));
-
-        // 2. Latest general / trendy lifestyle products (non-gift-boxes prioritized)
-        const nonBoxes = all.filter(
-          (p) =>
-            p.type !== 'gift_box' &&
-            p.type !== 'gift-box' &&
-            p.mainCategory !== 'gift-boxes'
-        );
-        setLatestProducts((nonBoxes.length > 0 ? nonBoxes : all).slice(0, 8));
-
-        // 3. Dedicated Gift Boxes corner
-        const boxes = all.filter(
-          (p) =>
-            p.type === 'gift_box' ||
-            p.type === 'gift-box' ||
-            p.mainCategory === 'gift-boxes' ||
-            (p.categoryIds && p.categoryIds.includes('gift-boxes'))
-        );
-        setGiftBoxProducts(boxes.slice(0, 3));
-
+        const part = partitionProducts(all);
+        setTrendingProducts(part.trending);
+        setLatestProducts(part.latest);
+        setGiftBoxProducts(part.boxes);
         setIsLoading(false);
-      },
-      (err) => {
-        console.warn('Failed to listen showcase products from Firestore:', err);
-        setIsLoading(false);
-      }
-    );
+      })
+      .catch((err) => {
+        console.warn('Failed to fetch showcase products:', err);
+        if (!cancelled) setIsLoading(false);
+      });
 
-    return () => unsubscribe();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [hasInitial]);
 
   const handleScroll = (direction: 'left' | 'right') => {
     if (!scrollRef.current) return;

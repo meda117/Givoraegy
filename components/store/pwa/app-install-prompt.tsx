@@ -5,8 +5,9 @@ import { usePathname } from 'next/navigation';
 import { Download, X, Share, PlusSquare, Truck, CheckCircle2, MoreVertical, Smartphone } from 'lucide-react';
 import { usePwa } from '@/lib/store/pwa-context';
 
-const DISMISS_KEY = 'givora_install_prompt_dismissed_at';
-const DISMISS_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+// Versioned key (v2) so returning visitors who dismissed the old PWA banner immediately see the new Native Android App!
+const DISMISS_KEY = 'givora_apk_install_prompt_v2_dismissed_at';
+const DISMISS_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
 export function AppInstallPrompt() {
   const pathname = usePathname();
@@ -36,6 +37,12 @@ export function AppInstallPrompt() {
       return;
     }
 
+    // Clear any stale legacy dismiss flag from the old PWA version
+    try {
+      localStorage.removeItem('givora_install_prompt_dismissed_at');
+      localStorage.removeItem('givora_has_installed_app');
+    } catch {}
+
     try {
       const dismissedAt = Number(localStorage.getItem(DISMISS_KEY) || '0');
       if (dismissedAt && Date.now() - dismissedAt < DISMISS_TTL_MS) {
@@ -45,7 +52,7 @@ export function AppInstallPrompt() {
 
     const timer = setTimeout(() => {
       setShowCard(true);
-    }, 3000);
+    }, 1200);
 
     return () => clearTimeout(timer);
   }, [isAdminPath, isStandalone, isAppInstalled]);

@@ -1,25 +1,24 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Gift, Package, ShoppingBag, ArrowUpLeft } from 'lucide-react';
-import { collection, onSnapshot } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
 import { listenMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
-import type { MainCategoryConfig, Locale } from '@/types';
+import type { MainCategoryConfig, Locale, Product } from '@/types';
 
 export function CategoryCards({
   locale,
   initialCategories,
+  initialProducts,
 }: {
   locale: Locale;
   initialCategories?: MainCategoryConfig[];
+  initialProducts?: Product[];
 }) {
   const isAr = locale === 'ar';
   const [categories, setCategories] = useState<MainCategoryConfig[]>(
     initialCategories && initialCategories.length > 0 ? initialCategories : DEFAULT_MAIN_CATEGORIES
   );
-  const [fallbackImages, setFallbackImages] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const unsub = listenMainCategories((cats) => {
@@ -31,36 +30,28 @@ export function CategoryCards({
     return () => unsub();
   }, []);
 
-  // Automatically pick a cover photo from the first published product of any category without a custom imageUrl
-  useEffect(() => {
-    const unsub = onSnapshot(
-      collection(db, 'products'),
-      (snap) => {
-        const map: Record<string, string> = {};
-        snap.forEach((docSnap) => {
-          const data = docSnap.data() as any;
-          if (data.status && data.status !== 'published') return;
-          const img =
-            data.images?.find((i: any) => i.isCover)?.url ||
-            data.images?.[0]?.url ||
-            data.imageUrl ||
-            '';
-          if (!img) return;
-          const mainKey = (data.mainCategory || '').toString().toLowerCase();
-          if (mainKey && !map[mainKey]) {
-            map[mainKey] = img;
-          } else if (!mainKey) {
-            const pType = (data.productType || data.type || '').toString().toLowerCase();
-            const inferred = pType === 'gift_box' || pType === 'gift-box' ? 'gift-boxes' : 'trending-gifts';
-            if (!map[inferred]) map[inferred] = img;
-          }
-        });
-        setFallbackImages(map);
-      },
-      () => {}
-    );
-    return () => unsub();
-  }, []);
+  // Derive fallback cover images synchronously from SSR initialProducts (zero extra Firestore listeners!)
+  const fallbackImages = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const data of (initialProducts || []) as any[]) {
+      if (data.status && data.status !== 'published') continue;
+      const img =
+        data.images?.find((i: any) => i.isCover)?.url ||
+        data.images?.[0]?.url ||
+        data.imageUrl ||
+        '';
+      if (!img) continue;
+      const mainKey = (data.mainCategory || '').toString().toLowerCase();
+      if (mainKey && !map[mainKey]) {
+        map[mainKey] = img;
+      } else if (!mainKey) {
+        const pType = (data.productType || data.type || '').toString().toLowerCase();
+        const inferred = pType === 'gift_box' || pType === 'gift-box' ? 'gift-boxes' : 'trending-gifts';
+        if (!map[inferred]) map[inferred] = img;
+      }
+    }
+    return map;
+  }, [initialProducts]);
 
   const gridClass =
     categories.length === 1

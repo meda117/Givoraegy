@@ -105,8 +105,9 @@ export function HeroBanner({ locale, initialSlides }: HeroBannerProps) {
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const touchStartX = useRef<number | null>(null);
 
-  // Sync slides in real-time from Firestore website_settings/hero_carousel
+  // Sync slides from Firestore ONLY if SSR didn't already provide initialSlides
   useEffect(() => {
+    if (initialSlides && initialSlides.length > 0) return;
     const unsubscribe = onSnapshot(
       doc(db, 'website_settings', 'hero_carousel'),
       (snap) => {
@@ -124,7 +125,7 @@ export function HeroBanner({ locale, initialSlides }: HeroBannerProps) {
     );
 
     return () => unsubscribe();
-  }, []);
+  }, [initialSlides]);
 
   // Auto-advance every 5 seconds
   useEffect(() => {

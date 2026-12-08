@@ -1,12 +1,12 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Star, CheckCircle, MapPin, Package, ArrowUpRight } from 'lucide-react';
-import { collection, onSnapshot, getDocs, query, where } from 'firebase/firestore';
+import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { formatAbbreviatedName, formatAbbreviatedLocation } from '@/lib/utils';
-import type { Locale } from '@/types';
+import type { Locale, Product } from '@/types';
 
 interface HomepageReviewItem {
   id: string;
@@ -21,49 +21,42 @@ interface HomepageReviewItem {
   productImage?: string;
 }
 
-export function TestimonialsSection({ locale }: { locale: Locale }) {
+export function TestimonialsSection({
+  locale,
+  initialProducts,
+}: {
+  locale: Locale;
+  initialProducts?: Product[];
+}) {
   const isAr = locale === 'ar';
   const [reviews, setReviews] = useState<HomepageReviewItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [productSlugMap, setProductSlugMap] = useState<Record<string, string>>({});
 
-  // 1. Fetch available products once to build a lookup map (by id and name)
-  useEffect(() => {
-    async function loadProductsLookup() {
-      try {
-        const snap = await getDocs(collection(db, 'products'));
-        const map: Record<string, string> = {};
-        snap.forEach((d) => {
-          const data = d.data();
-          const slugCandidate =
-            typeof data.slug === 'object'
-              ? data.slug?.[locale] || data.slug?.ar || data.slug?.en || d.id
-              : data.slug || d.id;
-
-          const finalSlug = String(slugCandidate).trim();
-          // Map by product document ID
-          map[d.id] = finalSlug;
-          // Map by Arabic name
-          const nameAr = typeof data.name === 'object' ? data.name?.ar : data.name;
-          if (nameAr) map[String(nameAr).trim().toLowerCase()] = finalSlug;
-          // Map by English name
-          const nameEn = typeof data.name === 'object' ? data.name?.en : data.name;
-          if (nameEn) map[String(nameEn).trim().toLowerCase()] = finalSlug;
-        });
-        setProductSlugMap(map);
-      } catch (err) {
-        console.warn('Failed to load products lookup for reviews:', err);
-      }
+  // Build product slug lookup synchronously from SSR initialProducts (zero extra Firestore download!)
+  const productSlugMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const data of (initialProducts || []) as any[]) {
+      const slugCandidate =
+        typeof data.slug === 'object'
+          ? data.slug?.[locale] || data.slug?.ar || data.slug?.en || data.id
+          : data.slug || data.id;
+      const finalSlug = String(slugCandidate).trim();
+      if (data.id) map[data.id] = finalSlug;
+      const nameAr = typeof data.name === 'object' ? data.name?.ar : data.name;
+      if (nameAr) map[String(nameAr).trim().toLowerCase()] = finalSlug;
+      const nameEn = typeof data.name === 'object' ? data.name?.en : data.name;
+      if (nameEn) map[String(nameEn).trim().toLowerCase()] = finalSlug;
     }
-    loadProductsLookup();
-  }, [locale]);
+    return map;
+  }, [initialProducts, locale]);
 
-  // 2. Real-time listener: ONLY approved reviews permitted to show on the Homepage
+  // One-time lightweight fetch of approved homepage reviews (no persistent socket overhead)
   useEffect(() => {
+    let cancelled = false;
     const approvedQuery = query(collection(db, 'reviews'), where('status', '==', 'approved'));
-    const unsubscribe = onSnapshot(
-      approvedQuery,
-      (snap) => {
+    getDocs(approvedQuery)
+      .then((snap) => {
+        if (cancelled) return;
         const homepageApprovedList: HomepageReviewItem[] = [];
         snap.forEach((d) => {
           const data = d.data();
@@ -72,7 +65,6 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
             (data.status === 'approved' && data.isFeatured === true);
 
           if (isAllowedOnHomepage && data.status !== 'rejected') {
-            // Resolve slug cleanly whether it was stored as string or object
             let cleanSlug = '';
             const rawSlug = data.productSlug;
             if (typeof rawSlug === 'string' && rawSlug.trim()) {
@@ -96,18 +88,18 @@ export function TestimonialsSection({ locale }: { locale: Locale }) {
           }
         });
 
-        // Sort latest first and cap at 6 reviews on homepage
         homepageApprovedList.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
         setReviews(homepageApprovedList.slice(0, 6));
         setIsLoading(false);
-      },
-      (err) => {
-        console.warn('Homepage reviews listener error:', err);
-        setIsLoading(false);
-      }
-    );
+      })
+      .catch((err) => {
+        console.warn('Homepage reviews fetch error:', err);
+        if (!cancelled) setIsLoading(false);
+      });
 
-    return () => unsubscribe();
+    return () => {
+      cancelled = true;
+    };
   }, [isAr, locale]);
 
   // If loading or no approved reviews for homepage exist, don't show an empty section

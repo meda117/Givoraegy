@@ -131,15 +131,32 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     if (typeof window === 'undefined') return;
     setDeviceId(getOrCreatePersistentDeviceId());
 
-    // Register lightweight pass-through SW for PWA installability
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((err) => {
-        console.warn('SW registration skipped:', err);
-      });
-    }
-
     // Detect Native Android APK + iOS/Android OS + standalone mode
     const ua = window.navigator.userAgent || '';
+    const cap = (window as any).Capacitor;
+    const isNativeApk = Boolean(
+      cap?.isNativePlatform?.() || /GivoraAndroidApp|GivoraAdminAndroidApp/i.test(ua)
+    );
+
+    // Register lightweight pass-through SW ONLY in web browsers (not inside Native Android APK where SW adds navigation latency)
+    if ('serviceWorker' in navigator) {
+      if (isNativeApk) {
+        // Unregister any stale SW inside the native Android WebView for maximum speed
+        navigator.serviceWorker.getRegistrations().then((regs) => {
+          regs.forEach((r) => r.unregister().catch(() => {}));
+        }).catch(() => {});
+      } else {
+        navigator.serviceWorker
+          .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+          .then((reg) => {
+            reg.update().catch(() => {});
+          })
+          .catch((err) => {
+            console.warn('SW registration skipped:', err);
+          });
+      }
+    }
+
     const iosDevice =
       /iPad|iPhone|iPod/.test(ua) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -148,9 +165,9 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     setIsAndroid(androidDevice);
 
     const checkStandalone = () => {
-      const cap = (window as any).Capacitor;
+      const capNow = (window as any).Capacitor;
       const nativeApk = Boolean(
-        cap?.isNativePlatform?.() || /GivoraAndroidApp|GivoraAdminAndroidApp/i.test(ua)
+        capNow?.isNativePlatform?.() || /GivoraAndroidApp|GivoraAdminAndroidApp/i.test(ua)
       );
       setIsNativeAndroidApp(nativeApk);
 
@@ -162,7 +179,6 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
         if (src === 'pwa' || src === 'android-apk' || src === 'admin-apk') {
           fromAppQuery = true;
           sessionStorage.setItem('givora_opened_as_pwa', '1');
-          localStorage.setItem('givora_has_installed_app', '1');
         } else if (sessionStorage.getItem('givora_opened_as_pwa') === '1') {
           fromAppQuery = true;
         }
@@ -172,18 +188,9 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
         nativeApk || mql?.matches || (window.navigator as any).standalone === true || fromAppQuery
       );
       setIsStandalone(standalone);
-      if (standalone) {
-        setIsAppInstalled(true);
-        try {
-          localStorage.setItem('givora_has_installed_app', '1');
-        } catch {}
-      } else {
-        try {
-          if (localStorage.getItem('givora_has_installed_app') === '1') {
-            setIsAppInstalled(true);
-          }
-        } catch {}
-      }
+      // Only mark installed when ACTUALLY running inside the installed app.
+      // Never hide the APK download prompt in regular mobile browsers due to old cached PWA flags!
+      setIsAppInstalled(standalone);
     };
     checkStandalone();
 
@@ -269,6 +276,24 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
 
       const extraObj: EligibilityExtraSignals =
         typeof extra === 'string' ? { phone: extra } : extra || {};
+      const hasExtraSignals = Boolean(
+        extraObj.phone || extraObj.whatsapp || extraObj.street || extraObj.governorateId
+      );
+
+      // Avoid redundant eligibility API calls on every page navigation when already checked recently in this session
+      if (!hasExtraSignals) {
+        try {
+          const cachedRaw = sessionStorage.getItem(`givora_elig_cache_${customer.uid}`);
+          if (cachedRaw) {
+            const parsed = JSON.parse(cachedRaw);
+            if (parsed && Date.now() - parsed.ts < 180_000) {
+              setHasZeroPriorOrders(Boolean(parsed.eligible));
+              setEligibilityDenialReason(parsed.reason || null);
+              return;
+            }
+          }
+        } catch {}
+      }
 
       setCheckingEligibility(true);
       try {
@@ -326,9 +351,15 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
           const isEligible = Boolean(json?.eligible);
           setHasZeroPriorOrders(isEligible);
           if (!isEligible) {
-            setEligibilityDenialReason(
-              json?.messageAr || 'تم استخدام عرض الشحن المجاني لأول طلب مسبقاً لهذه البيانات.'
-            );
+            const reason =
+              json?.messageAr || 'تم استخدام عرض الشحن المجاني لأول طلب مسبقاً لهذه البيانات.';
+            setEligibilityDenialReason(reason);
+            try {
+              sessionStorage.setItem(
+                `givora_elig_cache_${customer.uid}`,
+                JSON.stringify({ eligible: false, reason, ts: Date.now() })
+              );
+            } catch {}
             if (json?.matchedBy === 'uid' || json?.matchedBy === 'device') {
               try {
                 if (json?.matchedBy === 'uid') {
@@ -341,6 +372,12 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
             }
           } else {
             setEligibilityDenialReason(null);
+            try {
+              sessionStorage.setItem(
+                `givora_elig_cache_${customer.uid}`,
+                JSON.stringify({ eligible: true, reason: null, ts: Date.now() })
+              );
+            } catch {}
           }
         } else {
           setHasZeroPriorOrders(false);

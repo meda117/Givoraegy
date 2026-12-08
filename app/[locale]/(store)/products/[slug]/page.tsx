@@ -4,7 +4,7 @@ import { ProductDetailClient } from '@/components/store/product/product-detail-c
 import { t } from '@/lib/utils';
 import type { Locale, Product } from '@/types';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 30;
 
 type Props = { params: Promise<{ locale: string; slug: string }> };
 

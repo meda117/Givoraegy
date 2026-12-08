@@ -3,6 +3,7 @@ import { createContext, useContext, useState, useEffect, ReactNode } from 'react
 import {
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithCustomToken,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile as firebaseUpdateProfile,
@@ -220,6 +221,62 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // 2b. Handle Native Android Chrome Custom Tab Google Auth deep-link handoff (givora://auth-callback?code=...)
+  useEffect(() => {
+    const consumeNativeAuthCode = async (code: string) => {
+      if (!code) return;
+      try {
+        delete (window as any).__givoraPendingAuthCode;
+        const res = await fetch('/api/auth/native-handoff', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'exchange', code }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.ok || !data?.customToken) return;
+
+        const cred = await signInWithCustomToken(auth, data.customToken);
+        const user = cred.user;
+        const nameParts = (user.displayName || '').trim().split(/\s+/);
+        const synced = await syncCustomerProfileServer(user, {
+          firstName: nameParts[0] || '',
+          lastName: nameParts.slice(1).join(' ') || '',
+          displayName: user.displayName || 'عميل جيفورا',
+          email: user.email || '',
+          photoURL: user.photoURL || '',
+          phone: user.phoneNumber || '',
+          whatsappNumber: user.phoneNumber || '',
+          authProvider: 'google',
+          registeredFromApp: true,
+        });
+        if (synced) {
+          setCustomer(synced);
+          localStorage.setItem('givora_customer_session', JSON.stringify(synced));
+        }
+        setIsAuthModalOpen(false);
+        window.dispatchEvent(new CustomEvent('givora:native-auth-complete', { detail: { ok: true } }));
+      } catch (err) {
+        console.error('Native Google handoff exchange error:', err);
+        window.dispatchEvent(new CustomEvent('givora:native-auth-complete', { detail: { ok: false } }));
+      }
+    };
+
+    const onCallback = (e: Event) => {
+      const code = (e as CustomEvent)?.detail?.code;
+      if (code) consumeNativeAuthCode(code);
+    };
+    window.addEventListener('givora:native-auth-callback', onCallback);
+
+    const pending = (window as any).__givoraPendingAuthCode;
+    if (pending) {
+      consumeNativeAuthCode(pending);
+    }
+
+    return () => {
+      window.removeEventListener('givora:native-auth-callback', onCallback);
+    };
+  }, []);
+
   // 3. Sync with Firebase Auth state listener (both Google & Email/Password storefront customers)
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -295,6 +352,99 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
 
   const loginWithGoogle = async (fromApp = false): Promise<{ success: boolean; error?: string }> => {
     try {
+      // Native Android Capacitor APK: Google strictly blocks embedded WebView OAuth (403 disallowed_useragent).
+      // Use official Chrome Custom Tabs (@capacitor/browser) + deep-link handoff (givora://auth-callback) instead!
+      const cap = typeof window !== 'undefined' ? (window as any).Capacitor : null;
+      const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+      const isNativeAndroid = Boolean(
+        cap?.isNativePlatform?.() || /GivoraAndroidApp|GivoraAdminAndroidApp/i.test(ua)
+      );
+
+      if (isNativeAndroid) {
+        const BrowserPlugin = cap?.Plugins?.Browser;
+        if (!BrowserPlugin?.open) {
+          return {
+            success: false,
+            error:
+              'يرجى تحديث تطبيق جيفورا لأحدث إصدار لتفعيل الدخول السريع بـ Google، أو سجّل الدخول بالبريد وكلمة المرور الآن.',
+          };
+        }
+
+        const locale = window.location.pathname.startsWith('/en') ? 'en' : 'ar';
+        const isAdminApp = /GivoraAdminAndroidApp/i.test(ua) || window.location.pathname.includes('/admin');
+        const scheme = isAdminApp ? 'givora-admin' : 'givora';
+        const handoffUrl = `${window.location.origin}/${locale}/auth/native-google?scheme=${scheme}`;
+
+        return await new Promise<{ success: boolean; error?: string }>((resolve) => {
+          let settled = false;
+          let browserHandle: any = null;
+
+          const finish = (result: { success: boolean; error?: string }) => {
+            if (settled) return;
+            settled = true;
+            window.removeEventListener('givora:native-auth-complete', onComplete);
+            try {
+              browserHandle?.remove?.();
+            } catch {}
+            clearTimeout(timeoutId);
+            resolve(result);
+          };
+
+          const onComplete = (e: Event) => {
+            const ok = Boolean((e as CustomEvent)?.detail?.ok);
+            if (ok) {
+              closeAuthModal();
+              finish({ success: true });
+            } else {
+              finish({
+                success: false,
+                error: 'تعذر إكمال تسجيل الدخول عبر Google. حاول مرة أخرى.',
+              });
+            }
+          };
+
+          const timeoutId = setTimeout(() => {
+            finish({
+              success: false,
+              error: 'انتهى وقت انتظار تسجيل الدخول بحساب Google. حاول مرة أخرى.',
+            });
+          }, 120_000);
+
+          window.addEventListener('givora:native-auth-complete', onComplete);
+
+          if (BrowserPlugin.addListener) {
+            Promise.resolve(
+              BrowserPlugin.addListener('browserFinished', () => {
+                // Give deep-link event 1.5s to arrive after Chrome Custom Tab closes
+                setTimeout(() => {
+                  if (!settled && !(window as any).__givoraPendingAuthCode) {
+                    finish({
+                      success: false,
+                      error: 'تم إغلاق نافذة تسجيل الدخول قبل إتمام العملية.',
+                    });
+                  }
+                }, 1500);
+              })
+            )
+              .then((h) => {
+                browserHandle = h;
+              })
+              .catch(() => {});
+          }
+
+          BrowserPlugin.open({
+            url: handoffUrl,
+            toolbarColor: '#09090B',
+            presentationStyle: 'popover',
+          }).catch(() => {
+            finish({
+              success: false,
+              error: 'تعذر فتح متصفح Google لتسجيل الدخول. حاول مرة أخرى.',
+            });
+          });
+        });
+      }
+
       const provider = new GoogleAuthProvider();
       provider.addScope('email');
       provider.addScope('profile');

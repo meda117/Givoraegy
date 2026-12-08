@@ -10,8 +10,7 @@ import { MarketingPixelScripts } from '@/components/store/marketing/pixel-script
 import { getWebsiteSettingRest } from '@/lib/firebase/rest';
 import type { MarketingPixelsConfig } from '@/lib/marketing/pixels';
 
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
+export const revalidate = 30;
 
 export interface StoreGlobalSettings {
   siteNameAr?: string;

@@ -1,5 +1,6 @@
 // ============================================================
 // GIVORA — ZERO-STALE-CACHE PWA SERVICE WORKER + WEB PUSH
+// SW_VERSION: 2026-12-08-v4 (forces immediate cache purge for returning visitors)
 // 1. Always fetches live pages/APIs from network (zero stale cache!)
 // 2. Receives & displays rich luxury GIVORA push notifications even when closed!
 // ============================================================

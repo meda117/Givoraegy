@@ -42,7 +42,7 @@ export function ProductCard({ product, locale }: ProductCardProps) {
           {/* Main Image Link */}
           <Link
             href={`/${locale}/products/${slug}`}
-            prefetch={true}
+            prefetch={false}
             className="absolute inset-0 z-0 block"
             aria-label={name}
           >
@@ -133,7 +133,7 @@ export function ProductCard({ product, locale }: ProductCardProps) {
           {/* Desktop Hover Action Banner */}
           <Link
             href={`/${locale}/products/${slug}`}
-            prefetch={true}
+            prefetch={false}
             className={cn(
               'hidden sm:flex absolute bottom-0 inset-x-0 py-3 text-sm font-extrabold text-center',
               'bg-black text-white dark:bg-white dark:text-black',
@@ -148,7 +148,7 @@ export function ProductCard({ product, locale }: ProductCardProps) {
 
         {/* Product Details - Prominent & Eye-Catching */}
         <div className="flex flex-col gap-1.5">
-          <Link href={`/${locale}/products/${slug}`} prefetch={true}>
+          <Link href={`/${locale}/products/${slug}`} prefetch={false}>
             <h3 className="text-base sm:text-lg font-extrabold text-[var(--text-main)] hover:opacity-75 transition-opacity line-clamp-2 leading-snug tracking-tight">
               {name}
             </h3>
