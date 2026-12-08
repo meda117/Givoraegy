@@ -250,6 +250,9 @@ export default function AdminNotificationsPage() {
         delivered: Number(data.deliveredCount) || 0,
         total: Number(data.totalTargets) || 0,
       });
+      if ((Number(data.deliveredCount) || 0) === 0 && (Number(data.totalTargets) || 0) > 0 && data.error) {
+        setSendError(String(data.error));
+      }
       await loadStatsAndHistory();
     } catch (err: any) {
       setSendError(err?.message || 'تعذر إرسال الإشعار التجريبي');
@@ -297,6 +300,9 @@ export default function AdminNotificationsPage() {
         delivered: Number(data.deliveredCount) || 0,
         total: Number(data.totalTargets) || 0,
       });
+      if ((Number(data.deliveredCount) || 0) === 0 && (Number(data.totalTargets) || 0) > 0 && data.error) {
+        setSendError(String(data.error));
+      }
       setBroadcastTitle('');
       setBroadcastBody('');
       setBroadcastImage('');

@@ -46,7 +46,7 @@ function isMisclassifiedCustomerAsAdmin(
   return false;
 }
 
-async function tryGetAdminDb() {
+async function tryGetAdminServices() {
   if (
     (!process.env.FIREBASE_ADMIN_PROJECT_ID ||
       !process.env.FIREBASE_ADMIN_CLIENT_EMAIL ||
@@ -57,10 +57,15 @@ async function tryGetAdminDb() {
   }
   try {
     const mod = await import('@/lib/firebase/admin');
-    return mod.adminDb;
+    return { adminDb: mod.adminDb, adminMessaging: mod.adminMessaging };
   } catch {
     return null;
   }
+}
+
+async function tryGetAdminDb() {
+  const s = await tryGetAdminServices();
+  return s?.adminDb || null;
 }
 
 // GET /api/push/subscribe -> returns public VAPID key (and deduplicated, self-healed subscriber stats if admin)
@@ -89,8 +94,11 @@ export async function GET(req: NextRequest) {
     updatedAt: string;
   }> = [];
 
+  let fcmReady = false;
   try {
-    const adminDb = await tryGetAdminDb();
+    const adminServices = await tryGetAdminServices();
+    const adminDb = adminServices?.adminDb || null;
+    fcmReady = Boolean(adminServices?.adminMessaging);
     const idToken = extractBearerToken(req);
     let rawDocs: Array<{ id: string; [key: string]: any }> = [];
 
@@ -186,7 +194,8 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(
     {
       publicKey,
-      isConfigured,
+      isConfigured: isConfigured || fcmReady,
+      fcmReady,
       customerSubscribers,
       adminSubscribers,
       androidNativeSubscribers,

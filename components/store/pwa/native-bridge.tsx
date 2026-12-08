@@ -1,8 +1,18 @@
 'use client';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
+import { X } from 'lucide-react';
 import { useCustomerAuth } from '@/lib/store/customer-auth-context';
 import { isNativeCapacitorApp, registerNativeFcmToken } from '@/lib/push/client';
+
+interface ForegroundPushBanner {
+  title: string;
+  body: string;
+  url?: string;
+  image?: string;
+  campaignId?: string;
+}
 
 /**
  * Native Capacitor Android Bridge:
@@ -19,6 +29,8 @@ export function NativeAndroidBridge() {
   const initializedRef = useRef(false);
   const customerRef = useRef(customer);
   customerRef.current = customer;
+  const [fgPush, setFgPush] = useState<ForegroundPushBanner | null>(null);
+  const fgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // STRICT APP SEPARATION:
   // Only GIVORA-Admin.apk (GivoraAdminAndroidApp UA) is the Admin App.
@@ -118,6 +130,21 @@ export function NativeAndroidBridge() {
         console.warn('[GIVORA Android FCM] registrationError:', err);
       });
 
+      // Show a sleek in-app top notification banner when a push arrives while the Android app is open in foreground
+      PushPlugin.addListener('pushNotificationReceived', (notification: any) => {
+        const data = notification?.data || {};
+        const title = String(notification?.title || data?.title || 'GIVORA').trim();
+        const body = String(notification?.body || data?.body || '').trim();
+        if (!title && !body) return;
+        const url = typeof data?.url === 'string' && data.url.startsWith('/') ? data.url : '';
+        const image = typeof data?.image === 'string' ? data.image : '';
+        const campaignId = typeof data?.campaignId === 'string' ? data.campaignId : '';
+
+        setFgPush({ title, body, url, image, campaignId });
+        if (fgTimerRef.current) clearTimeout(fgTimerRef.current);
+        fgTimerRef.current = setTimeout(() => setFgPush(null), 6500);
+      });
+
       PushPlugin.addListener('pushNotificationActionPerformed', (action: any) => {
         const data = action?.notification?.data || {};
         const campaignId = typeof data.campaignId === 'string' ? data.campaignId : '';
@@ -169,5 +196,57 @@ export function NativeAndroidBridge() {
     } catch {}
   }, [isAdminApp, pathname, customer?.uid, customer?.email, customer?.phone]);
 
-  return null;
+  if (!fgPush) return null;
+
+  const handleBannerTap = () => {
+    const target = fgPush.url;
+    const cid = fgPush.campaignId;
+    setFgPush(null);
+    if (cid) {
+      fetch('/api/push/track-click', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ campaignId: cid }),
+        keepalive: true,
+      }).catch(() => {});
+    }
+    if (target) {
+      router.push(target);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-x-3 z-[120] print:hidden animate-in fade-in slide-in-from-top-3 duration-250"
+      style={{ top: 'calc(env(safe-area-inset-top, 0px) + 10px)' }}
+    >
+      <div
+        onClick={handleBannerTap}
+        role="button"
+        tabIndex={0}
+        className="max-w-md mx-auto rounded-2xl bg-[#09090B]/95 text-white border border-white/15 shadow-[0_20px_50px_rgba(0,0,0,0.65)] backdrop-blur-xl p-3.5 flex items-start gap-3 cursor-pointer"
+      >
+        <div className="relative w-10 h-10 rounded-xl overflow-hidden border border-white/15 shrink-0">
+          <Image src={fgPush.image || '/icon-192.png'} alt="GIVORA" fill unoptimized className="object-cover" />
+        </div>
+        <div className="flex-1 min-w-0 text-start">
+          <p className="text-xs font-extrabold text-white line-clamp-1">{fgPush.title}</p>
+          {fgPush.body && (
+            <p className="text-[11px] text-neutral-300 mt-0.5 line-clamp-2 leading-snug">{fgPush.body}</p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setFgPush(null);
+          }}
+          className="p-1 rounded-full text-neutral-400 hover:text-white shrink-0"
+          aria-label="إغلاق"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  );
 }

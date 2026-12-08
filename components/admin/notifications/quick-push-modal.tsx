@@ -75,6 +75,9 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
         delivered: Number(json.deliveredCount) || 0,
         total: Number(json.totalTargets) || 0,
       });
+      if ((Number(json.deliveredCount) || 0) === 0 && (Number(json.totalTargets) || 0) > 0 && json.error) {
+        setError(String(json.error));
+      }
     } catch (err: any) {
       setError(err?.message || 'حدث خطأ أثناء الإرسال');
     } finally {
@@ -192,7 +195,7 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
               onChange={(e) => setIncludeAdmins(e.target.checked)}
               className="accent-neutral-950 dark:accent-white h-4 w-4 rounded-xs"
             />
-            <span>إرسال نسخة أيضاً لجهاز الإدارة (للمعاينة الفورية على موبايلك)</span>
+            <span>إرسال نسخة لأجهزة الإدارة أيضاً</span>
           </label>
 
           <div className="flex items-center justify-end gap-2 pt-1">
