@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { COLLECTIONS } from '@/lib/firebase/collections';
-import { getAdminSession } from '@/lib/firebase/admin-auth';
+import { getAdminSession, verifyFirebaseIdToken } from '@/lib/firebase/admin-auth';
 import {
   hashSubscriptionEndpoint,
   syncAdminDeviceToRegistry,
@@ -164,7 +164,7 @@ export async function GET(req: NextRequest) {
       }
 
       // Auto-heal any GIVORA-Admin.apk device that accidentally registered as customer on /admin/login
-      if (effectiveRole === 'customer' && isAdminAndroidUA(d.userAgent)) {
+      if (effectiveRole === 'customer' && (isAdminAndroidUA(d.userAgent) || d.appFlavor === 'admin_apk')) {
         effectiveRole = 'admin';
         const hash = hashSubscriptionEndpoint(deviceKey);
         const newDocId = hasFcm ? `admin_fcm_${hash}` : `admin_${hash}`;
@@ -266,8 +266,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const userAgent = req.headers.get('user-agent')?.slice(0, 180) || '';
-    const isFromStoreApk = isStorefrontAndroidUA(userAgent);
+    // Check FULL user-agent BEFORE slicing (Android WebView UA + GivoraAdminAndroidApp/1.0 exceeds 180 chars!)
+    const rawUserAgent = req.headers.get('user-agent') || '';
+    const userAgent = rawUserAgent.slice(0, 350);
+    const bodyFlavor = typeof body?.appFlavor === 'string' ? body.appFlavor : '';
+    const isFromAdminApk = isAdminAndroidUA(rawUserAgent) || bodyFlavor === 'admin_apk';
+    const isFromStoreApk = !isFromAdminApk && (isStorefrontAndroidUA(rawUserAgent) || bodyFlavor === 'store_apk');
     const incomingEmail = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     const incomingCustomerId =
       typeof body?.customerId === 'string' && body.customerId.trim()
@@ -277,8 +281,19 @@ export async function POST(req: NextRequest) {
     let role: 'customer' | 'admin' = 'customer';
     let verifiedAdminSession: { uid: string; email: string } | null = null;
 
-    if (body?.role === 'admin' && !isFromStoreApk) {
-      const session = await getAdminSession();
+    if ((body?.role === 'admin' || isFromAdminApk) && !isFromStoreApk) {
+      let session: { uid: string; email: string } | null = await getAdminSession();
+      // Fallback: verify Firebase Bearer ID token if session cookie wasn't attached yet
+      if (!session) {
+        const bearer = extractBearerToken(req);
+        if (bearer) {
+          const verified = await verifyFirebaseIdToken(bearer).catch(() => null);
+          const initialAdminEmail = (process.env.INITIAL_ADMIN_EMAIL || '').trim().toLowerCase();
+          if (verified && (!initialAdminEmail || verified.email.toLowerCase() === initialAdminEmail)) {
+            session = { uid: verified.uid, email: verified.email };
+          }
+        }
+      }
       if (session) {
         const sessionEmail = String(session.email || '').trim().toLowerCase();
         const emailConflict = Boolean(incomingEmail && sessionEmail && incomingEmail !== sessionEmail);
@@ -287,6 +302,12 @@ export async function POST(req: NextRequest) {
           role = 'admin';
           verifiedAdminSession = session;
         }
+      } else if (isFromAdminApk) {
+        // Never misclassify GIVORA-Admin.apk as a customer device before login
+        return NextResponse.json(
+          { success: false, error: 'Admin login required before registering Admin App notifications' },
+          { status: 401 }
+        );
       }
     }
 
@@ -297,6 +318,7 @@ export async function POST(req: NextRequest) {
 
     const baseMeta = {
       role,
+      appFlavor: isFromAdminApk ? 'admin_apk' : isFromStoreApk ? 'store_apk' : 'web',
       platform: isNativeFcm ? 'android' : body?.platform === 'ios' ? 'ios' : 'web',
       customerId:
         role === 'admin'
@@ -334,7 +356,7 @@ export async function POST(req: NextRequest) {
       await removeAdminDeviceFromRegistry(deviceKey, authInfo.token).catch(() => {});
     }
 
-    if (role === 'admin' && isAdminAndroidUA(userAgent) && authInfo.isServiceAccount && authInfo.token) {
+    if (role === 'admin' && isFromAdminApk && authInfo.isServiceAccount && authInfo.token) {
       const staleCustomerId = isNativeFcm ? `customer_fcm_${hash}` : `customer_${hash}`;
       await restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, staleCustomerId, authInfo.token).catch(() => {});
     }

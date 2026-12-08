@@ -330,8 +330,9 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
     const hasWeb = Boolean(data?.endpoint && data?.keys?.p256dh && data?.keys?.auth);
     if (!hasFcm && !hasWeb) return false;
     const ua = String((data as any)?.userAgent || '');
-    const isStoreApk = /GivoraAndroidApp/i.test(ua) && !/GivoraAdminAndroidApp/i.test(ua);
-    const isAdminApk = /GivoraAdminAndroidApp/i.test(ua);
+    const appFlavor = String((data as any)?.appFlavor || '');
+    const isAdminApk = appFlavor === 'admin_apk' || /GivoraAdminAndroidApp/i.test(ua);
+    const isStoreApk = !isAdminApk && (appFlavor === 'store_apk' || /GivoraAndroidApp/i.test(ua));
     const role = isAdminApk ? 'admin' : isStoreApk ? 'customer' : data.role || 'customer';
 
     if (target === 'admins') return role === 'admin';

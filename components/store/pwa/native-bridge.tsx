@@ -138,6 +138,9 @@ export function NativeAndroidBridge() {
 
       PushPlugin.addListener('registrationError', (err: any) => {
         console.warn('[GIVORA Android FCM] registrationError:', err);
+        try {
+          sessionStorage.setItem('givora_native_fcm_error', String(err?.error || err?.message || 'registration_error'));
+        } catch {}
       });
 
       // Show a sleek in-app top notification banner when a push arrives while the Android app is open in foreground

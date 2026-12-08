@@ -29,7 +29,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { EmptyState } from '@/components/ui/empty-state';
-import { subscribeToPush, getRealNotificationPermission, isPushSupported } from '@/lib/push/client';
+import { subscribeToPush, getRealNotificationPermission, isPushSupported, getClientAppFlavor } from '@/lib/push/client';
 import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import { usePwa } from '@/lib/store/pwa-context';
 
@@ -119,6 +119,8 @@ export default function AdminNotificationsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [enablingAdminPush, setEnablingAdminPush] = useState(false);
   const [adminPushActive, setAdminPushActive] = useState(false);
+  const [clientFlavor, setClientFlavor] = useState<'admin_apk' | 'store_apk' | 'web'>('web');
+  const [nativeFcmError, setNativeFcmError] = useState('');
 
   const loadStatsAndHistory = async () => {
     setIsLoading(true);
@@ -181,6 +183,10 @@ export default function AdminNotificationsPage() {
   };
 
   useEffect(() => {
+    setClientFlavor(getClientAppFlavor());
+    try {
+      setNativeFcmError(sessionStorage.getItem('givora_native_fcm_error') || '');
+    } catch {}
     loadStatsAndHistory();
     let cancelled = false;
     const checkPerm = async () => {
@@ -442,6 +448,45 @@ export default function AdminNotificationsPage() {
           </div>
         </div>
       </div>
+
+      {/* Admin APK connection hint when 0 native Admin APKs are registered yet */}
+      {!isLoading && stats.adminAndroidCount === 0 && (
+        <div className="p-4 rounded-sm border border-[#D4AF37]/40 bg-[#09090B] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <p className="text-xs font-extrabold text-[#E8C868]">
+              {clientFlavor === 'admin_apk'
+                ? 'أنت داخل تطبيق الإدارة — اضغط لتفعيل ربط إشعارات التطبيق الآن'
+                : 'لا يوجد جهاز مسجّل من تطبيق الإدارة (GIVORA-Admin) بعد'}
+            </p>
+            <p className="text-[11px] text-neutral-300 leading-relaxed">
+              {clientFlavor === 'admin_apk'
+                ? nativeFcmError
+                  ? 'النسخة المثبّتة قديمة ولا تحتوي على إعدادات الإشعارات الجديدة — ثبّت آخر نسخة من تطبيق الإدارة وستصلك إشعارات الطلبات من التطبيق مباشرة.'
+                  : 'بمجرد الربط ستصلك إشعارات الطلبات الجديدة من تطبيق الإدارة فقط بدلاً من متصفح Chrome.'
+                : 'حالياً أنت فاتح لوحة التحكم من المتصفح (Chrome)، لذلك تصلك الطلبات من Chrome. افتح تطبيق GIVORA-Admin الرسمي (أو ثبّت آخر نسخة منه) وسيتحوّل الاستلام للتطبيق تلقائياً.'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {clientFlavor === 'admin_apk' && !nativeFcmError ? (
+              <button
+                type="button"
+                onClick={handleEnableAdminPush}
+                disabled={enablingAdminPush}
+                className="px-3.5 py-2 rounded-sm bg-white text-neutral-950 text-xs font-extrabold hover:opacity-90 cursor-pointer disabled:opacity-60"
+              >
+                {enablingAdminPush ? 'جاري الربط...' : 'ربط تطبيق الإدارة الآن'}
+              </button>
+            ) : (
+              <a
+                href="https://github.com/meda117/Givoraegy/releases/download/android-latest/GIVORA-Admin.apk"
+                className="px-3.5 py-2 rounded-sm bg-white text-neutral-950 text-xs font-extrabold hover:opacity-90"
+              >
+                تحميل آخر نسخة من GIVORA-Admin
+              </a>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Composer + Live Preview */}

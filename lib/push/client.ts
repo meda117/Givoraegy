@@ -143,7 +143,31 @@ async function getFastHeaders(role: 'customer' | 'admin'): Promise<Record<string
   return base;
 }
 
-export async function registerNativeFcmToken(
+export function getClientAppFlavor(): 'admin_apk' | 'store_apk' | 'web' {
+  if (typeof window === 'undefined') return 'web';
+  const ua = navigator.userAgent || '';
+  if (/GivoraAdminAndroidApp/i.test(ua)) return 'admin_apk';
+  if (/GivoraAndroidApp/i.test(ua)) return 'store_apk';
+  const cap = (window as any).Capacitor;
+  if (cap?.isNativePlatform?.()) {
+    return window.location.pathname.includes('/admin') ? 'admin_apk' : 'store_apk';
+  }
+  return 'web';
+}
+
+export function registerNativeFcmToken(
+  fcmToken: string,
+  meta: {
+    role?: 'customer' | 'admin';
+    customerId?: string;
+    email?: string;
+    phone?: string;
+  }
+): Promise<boolean> {
+  return _registerNativeFcmTokenImpl(fcmToken, meta);
+}
+
+async function _registerNativeFcmTokenImpl(
   fcmToken: string,
   meta: {
     role?: 'customer' | 'admin';
@@ -158,18 +182,22 @@ export async function registerNativeFcmToken(
   } catch {}
 
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-  const isStoreApk = /GivoraAndroidApp/i.test(ua) && !/GivoraAdminAndroidApp/i.test(ua);
-  const role: 'customer' | 'admin' = isStoreApk ? 'customer' : meta.role || 'customer';
+  const appFlavor = getClientAppFlavor();
+  const isStoreApk = appFlavor === 'store_apk';
+  const role: 'customer' | 'admin' =
+    appFlavor === 'admin_apk' ? 'admin' : isStoreApk ? 'customer' : meta.role || 'customer';
   const headers = await getFastHeaders(role);
 
-  // 1. Primary: Save via /api/push/subscribe
+  // 1. Primary: Save via /api/push/subscribe (with explicit credentials & full appFlavor)
   try {
     const res = await withTimeout(
       fetch('/api/push/subscribe', {
         method: 'POST',
+        credentials: 'include',
         headers,
         body: JSON.stringify({
           platform: 'android',
+          appFlavor,
           fcmToken,
           role,
           customerId: role === 'admin' ? '' : meta.customerId || '',
@@ -198,12 +226,13 @@ export async function registerNativeFcmToken(
         {
           fcmToken,
           platform: 'android',
+          appFlavor,
           role,
           customerId: role === 'admin' ? null : auth.currentUser?.uid || null,
           customerEmail: role === 'admin' ? '' : (meta.email || '').trim().toLowerCase(),
           phoneDigits: role === 'admin' ? '' : normalizePhoneDigits(meta.phone),
           isStandalone: true,
-          userAgent: ua.slice(0, 180),
+          userAgent: ua.slice(0, 350),
           updatedAt: nowIso,
           createdAt: nowIso,
         },
