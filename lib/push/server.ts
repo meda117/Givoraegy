@@ -102,14 +102,17 @@ async function tryGetAdminServices() {
     (!process.env.FIREBASE_ADMIN_PROJECT_ID ||
       !process.env.FIREBASE_ADMIN_CLIENT_EMAIL ||
       !process.env.FIREBASE_ADMIN_PRIVATE_KEY) &&
-    !process.env.FIREBASE_SERVICE_ACCOUNT_KEY
+    !process.env.FIREBASE_SERVICE_ACCOUNT_KEY &&
+    !process.env.FIREBASE_SERVICE_ACCOUNT &&
+    !process.env.GOOGLE_SERVICE_ACCOUNT_KEY
   ) {
     return null;
   }
   try {
     const mod = await import('@/lib/firebase/admin');
     return { adminDb: mod.adminDb, adminMessaging: mod.adminMessaging };
-  } catch {
+  } catch (err: any) {
+    console.error('[Push] Firebase Admin init failed:', err?.message || err);
     return null;
   }
 }

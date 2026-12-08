@@ -81,6 +81,7 @@ export function NativeAndroidBridge() {
             const gi = parsed.searchParams.get('gi') || '';
             if (code || ga || gi) {
               const payload = { code, ga, gi };
+              (window as any).__givoraNativeAuthInProgress = true;
               (window as any).__givoraPendingAuthPayload = payload;
               window.dispatchEvent(new CustomEvent('givora:native-auth-callback', { detail: payload }));
             }

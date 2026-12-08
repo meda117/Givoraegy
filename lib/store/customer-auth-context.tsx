@@ -227,6 +227,7 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
     const consumeNativeAuthPayload = async (payload: { code?: string; ga?: string; gi?: string }) => {
       const { code, ga, gi } = payload || {};
       if (!code && !ga && !gi) return;
+      (window as any).__givoraNativeAuthInProgress = true;
       try {
         delete (window as any).__givoraPendingAuthPayload;
         let user: User | null = null;
@@ -271,6 +272,8 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
       } catch (err) {
         console.error('Native Google handoff error:', err);
         window.dispatchEvent(new CustomEvent('givora:native-auth-complete', { detail: { ok: false } }));
+      } finally {
+        (window as any).__givoraNativeAuthInProgress = false;
       }
     };
 
@@ -430,15 +433,21 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
           if (BrowserPlugin.addListener) {
             Promise.resolve(
               BrowserPlugin.addListener('browserFinished', () => {
-                // Give deep-link event 1.5s to arrive after Chrome Custom Tab closes
+                // Wait cleanly for deep-link handoff & signInWithCredential to complete; never flash a false error!
                 setTimeout(() => {
-                  if (!settled && !(window as any).__givoraPendingAuthPayload) {
-                    finish({
-                      success: false,
-                      error: 'تم إغلاق نافذة تسجيل الدخول قبل إتمام العملية.',
-                    });
+                  const inProgress = Boolean(
+                    (window as any).__givoraNativeAuthInProgress ||
+                      (window as any).__givoraPendingAuthPayload
+                  );
+                  if (settled || inProgress) return;
+                  if (auth.currentUser) {
+                    closeAuthModal();
+                    finish({ success: true });
+                    return;
                   }
-                }, 1500);
+                  // User dismissed Chrome without signing in — reset button quietly without flashing red error
+                  finish({ success: false });
+                }, 3000);
               })
             )
               .then((h) => {

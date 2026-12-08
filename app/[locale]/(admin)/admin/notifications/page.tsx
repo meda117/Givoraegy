@@ -107,6 +107,7 @@ export default function AdminNotificationsPage() {
     customerWebCount: 0,
     reclassifiedCount: 0,
     adminEmail: '',
+    fcmReady: true,
     isConfigured: true,
   });
   const [devices, setDevices] = useState<DeviceRecord[]>([]);
@@ -146,6 +147,7 @@ export default function AdminNotificationsPage() {
         customerWebCount: Number(statsRes?.customerWebCount) || 0,
         reclassifiedCount: Number(statsRes?.reclassifiedCount) || 0,
         adminEmail: String(statsRes?.adminEmail || ''),
+        fcmReady: statsRes && typeof statsRes.fcmReady === 'boolean' ? statsRes.fcmReady : true,
         isConfigured: statsRes ? Boolean(statsRes.isConfigured) : true,
       });
       if (Array.isArray(statsRes?.devices)) {
@@ -250,7 +252,7 @@ export default function AdminNotificationsPage() {
         delivered: Number(data.deliveredCount) || 0,
         total: Number(data.totalTargets) || 0,
       });
-      if ((Number(data.deliveredCount) || 0) === 0 && (Number(data.totalTargets) || 0) > 0 && data.error) {
+      if ((Number(data.failedCount) || 0) > 0 && data.error) {
         setSendError(String(data.error));
       }
       await loadStatsAndHistory();
@@ -300,7 +302,7 @@ export default function AdminNotificationsPage() {
         delivered: Number(data.deliveredCount) || 0,
         total: Number(data.totalTargets) || 0,
       });
-      if ((Number(data.deliveredCount) || 0) === 0 && (Number(data.totalTargets) || 0) > 0 && data.error) {
+      if ((Number(data.failedCount) || 0) > 0 && data.error) {
         setSendError(String(data.error));
       }
       setBroadcastTitle('');
@@ -427,8 +429,14 @@ export default function AdminNotificationsPage() {
               <Send className="h-4 w-4" />
               <span>إنشاء وإرسال إشعار بريميم للعملاء</span>
             </h2>
-            <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
-              متصل
+            <span
+              className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                stats.fcmReady
+                  ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
+                  : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
+              }`}
+            >
+              {stats.fcmReady ? 'متصل (أندرويد + ويب)' : 'ويب فقط — خدمة أندرويد غير مفعّلة'}
             </span>
           </div>
 
