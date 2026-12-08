@@ -52,13 +52,17 @@ export async function GET(req: NextRequest) {
 
   let customerSubscribers = 0;
   let adminSubscribers = 0;
+  let androidNativeSubscribers = 0;
+
   try {
     const adminDb = await tryGetAdminDb();
     if (adminDb) {
       const snap = await adminDb.collection(COLLECTIONS.PUSH_SUBSCRIPTIONS).get();
       snap.forEach((d) => {
-        if (d.data()?.role === 'admin') adminSubscribers += 1;
+        const data = d.data();
+        if (data?.role === 'admin') adminSubscribers += 1;
         else customerSubscribers += 1;
+        if (data?.fcmToken) androidNativeSubscribers += 1;
       });
     } else {
       const idToken = extractBearerToken(req);
@@ -67,8 +71,8 @@ export async function GET(req: NextRequest) {
         for (const d of docs) {
           if (d.role === 'admin') adminSubscribers += 1;
           else customerSubscribers += 1;
+          if (d.fcmToken) androidNativeSubscribers += 1;
         }
-        // Automatically mirror any existing admin devices into admin_push_registry for closed-app order alerts
         backfillAdminRegistryFromList(docs, idToken).catch(() => {});
       }
     }
@@ -82,19 +86,28 @@ export async function GET(req: NextRequest) {
       isConfigured,
       customerSubscribers,
       adminSubscribers,
+      androidNativeSubscribers,
       totalSubscribers: customerSubscribers + adminSubscribers,
     },
     { headers: { 'Cache-Control': 'no-store, max-age=0' } }
   );
 }
 
-// POST /api/push/subscribe -> saves device push subscription (Admin SDK OR Firestore REST)
+// POST /api/push/subscribe -> saves EITHER Native Android FCM token OR Web Push subscription
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
+    const fcmToken = typeof body?.fcmToken === 'string' ? body.fcmToken.trim() : '';
     const sub = body?.subscription;
-    if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) {
-      return NextResponse.json({ success: false, error: 'Invalid push subscription' }, { status: 400 });
+
+    const isNativeFcm = fcmToken.length >= 20;
+    const isWebPush = Boolean(sub?.endpoint && sub?.keys?.p256dh && sub?.keys?.auth);
+
+    if (!isNativeFcm && !isWebPush) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid push subscription or FCM token' },
+        { status: 400 }
+      );
     }
 
     let role: 'customer' | 'admin' = 'customer';
@@ -103,23 +116,39 @@ export async function POST(req: NextRequest) {
       if (session) role = 'admin';
     }
 
-    const docId = `${role}_${hashSubscriptionEndpoint(String(sub.endpoint))}`;
+    const docId = isNativeFcm
+      ? `${role}_fcm_${hashSubscriptionEndpoint(fcmToken)}`
+      : `${role}_${hashSubscriptionEndpoint(String(sub.endpoint))}`;
     const nowIso = new Date().toISOString();
-    const payload = {
-      endpoint: String(sub.endpoint),
-      keys: {
-        p256dh: String(sub.keys.p256dh),
-        auth: String(sub.keys.auth),
-      },
+
+    const baseMeta = {
       role,
-      customerId: typeof body?.customerId === 'string' && body.customerId.trim() ? body.customerId.trim() : null,
+      platform: isNativeFcm ? 'android' : body?.platform === 'ios' ? 'ios' : 'web',
+      customerId:
+        typeof body?.customerId === 'string' && body.customerId.trim()
+          ? body.customerId.trim()
+          : null,
       customerEmail: typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '',
       phoneDigits: normalizePhoneDigits(body?.phone),
-      isStandalone: Boolean(body?.isStandalone),
+      isStandalone: isNativeFcm ? true : Boolean(body?.isStandalone),
       userAgent: req.headers.get('user-agent')?.slice(0, 180) || '',
       updatedAt: nowIso,
       createdAt: nowIso,
     };
+
+    const payload = isNativeFcm
+      ? {
+          ...baseMeta,
+          fcmToken,
+        }
+      : {
+          ...baseMeta,
+          endpoint: String(sub.endpoint),
+          keys: {
+            p256dh: String(sub.keys.p256dh),
+            auth: String(sub.keys.auth),
+          },
+        };
 
     const idToken = extractBearerToken(req);
     const adminDb = await tryGetAdminDb();
@@ -129,23 +158,28 @@ export async function POST(req: NextRequest) {
         .doc(docId)
         .set(payload, { merge: true });
     } else {
-      // If unauthenticated guest/customer doesn't pass token, ensure customerId is null so Firestore rule passes
       const restPayload = idToken ? payload : { ...payload, customerId: null };
       await restSetDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, docId, restPayload, idToken, false);
     }
 
-    // Mirror admin devices into admin_push_registry so closed-app order & review alerts ALWAYS arrive
     if (role === 'admin') {
       await syncAdminDeviceToRegistry(
-        {
-          endpoint: payload.endpoint,
-          keys: payload.keys,
-        },
+        isNativeFcm
+          ? { fcmToken }
+          : {
+              endpoint: String(sub.endpoint),
+              keys: { p256dh: String(sub.keys.p256dh), auth: String(sub.keys.auth) },
+            },
         idToken
       ).catch(() => {});
     }
 
-    return NextResponse.json({ success: true, id: docId, role });
+    return NextResponse.json({
+      success: true,
+      id: docId,
+      role,
+      platform: payload.platform,
+    });
   } catch (err: any) {
     console.error('[API /push/subscribe POST] Error:', err);
     return NextResponse.json(
@@ -155,16 +189,26 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// DELETE /api/push/subscribe -> removes device push subscription
+// DELETE /api/push/subscribe -> removes device push subscription or FCM token
 export async function DELETE(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     const endpoint = typeof body?.endpoint === 'string' ? body.endpoint.trim() : '';
-    if (!endpoint) {
-      return NextResponse.json({ success: false, error: 'Missing endpoint' }, { status: 400 });
+    const fcmToken = typeof body?.fcmToken === 'string' ? body.fcmToken.trim() : '';
+    if (!endpoint && !fcmToken) {
+      return NextResponse.json({ success: false, error: 'Missing endpoint or fcmToken' }, { status: 400 });
     }
-    const hash = hashSubscriptionEndpoint(endpoint);
-    const candidateIds = [hash, `customer_${hash}`, `admin_${hash}`];
+
+    const candidateIds: string[] = [];
+    if (endpoint) {
+      const hash = hashSubscriptionEndpoint(endpoint);
+      candidateIds.push(hash, `customer_${hash}`, `admin_${hash}`);
+    }
+    if (fcmToken) {
+      const hash = hashSubscriptionEndpoint(fcmToken);
+      candidateIds.push(`customer_fcm_${hash}`, `admin_fcm_${hash}`);
+    }
+
     const adminDb = await tryGetAdminDb();
     if (adminDb) {
       await Promise.all(

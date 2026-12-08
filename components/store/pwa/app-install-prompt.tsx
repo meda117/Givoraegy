@@ -16,8 +16,11 @@ export function AppInstallPrompt() {
 
   const {
     isStandalone,
+    isAndroid,
     isIOS,
     isAppInstalled,
+    storeApkDownloadUrl,
+    adminApkDownloadUrl,
     appFirstOrderPromoEnabled,
     triggerInstall,
     installGuideMode,
@@ -233,6 +236,65 @@ export function AppInstallPrompt() {
                       </p>
                     </div>
                   </div>
+                </div>
+              ) : (isAndroid || isAdminGuide) ? (
+                <div className="space-y-3">
+                  <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                    {isAdminGuide
+                      ? 'بدأ تحميل ملف تطبيق الإدارة الأصلي للأندرويد (GIVORA-Admin.apk) تلقائياً!'
+                      : isAr
+                      ? 'بدأ تحميل تطبيق GIVORA الأصلي للأندرويد (GIVORA.apk) تلقائياً!'
+                      : 'Downloading the official GIVORA Android App (GIVORA.apk)!'}
+                  </div>
+
+                  <div className="flex items-start gap-3 p-3 rounded-lg bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
+                    <div className="w-8 h-8 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 flex items-center justify-center shrink-0 font-bold text-xs">
+                      1
+                    </div>
+                    <div className="text-xs space-y-1">
+                      <p className="font-bold text-neutral-900 dark:text-white">
+                        {isAr ? 'اضغط «فتح (Open)» بعد اكتمال التحميل' : 'Tap "Open" once downloaded'}
+                      </p>
+                      <p className="text-neutral-500 dark:text-neutral-400">
+                        {isAr
+                          ? 'لو ظهرت رسالة «السماح بالتثبيت من هذا المصدر»، فعّلها مرة واحدة فقط.'
+                          : 'If prompted, allow installation from your browser once.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-3 p-3 rounded-lg bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
+                    <div className="w-8 h-8 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 flex items-center justify-center shrink-0 font-bold text-xs">
+                      2
+                    </div>
+                    <div className="text-xs space-y-1">
+                      <p className="font-bold text-neutral-900 dark:text-white">
+                        {isAr ? 'اضغط «تثبيت (Install)» واستمتع بالتطبيق الحقيقي' : 'Tap "Install" & enjoy the native app'}
+                      </p>
+                      <p className="text-neutral-500 dark:text-neutral-400">
+                        {isAdminGuide
+                          ? 'هينزل تطبيق مستقل بأيقونة ذهبية وإشعارات فورية للطلبات حتى لو مقفول!'
+                          : isAr
+                          ? 'إشعارات فورية بصورة المنتج حتى لو التطبيق مقفول + شحن مجاني لأول أوردر!'
+                          : 'Instant native push notifications + Free shipping on your 1st order!'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <a
+                    href={isAdminGuide ? adminApkDownloadUrl : storeApkDownloadUrl}
+                    download={isAdminGuide ? 'GIVORA-Admin.apk' : 'GIVORA.apk'}
+                    className="w-full py-2.5 px-4 rounded-lg border border-neutral-300 dark:border-neutral-700 text-neutral-900 dark:text-white text-xs font-extrabold flex items-center justify-center gap-2 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+                  >
+                    <Download className="h-4 w-4" />
+                    <span>
+                      {isAdminGuide
+                        ? 'إعادة تحميل GIVORA-Admin.apk'
+                        : isAr
+                        ? 'لم يبدأ التحميل؟ اضغط لتحميل GIVORA.apk'
+                        : 'Download GIVORA.apk again'}
+                    </span>
+                  </a>
                 </div>
               ) : (
                 <div className="space-y-3">

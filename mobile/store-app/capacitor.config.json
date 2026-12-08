@@ -1,0 +1,39 @@
+{
+  "appId": "com.givoraegy.store",
+  "appName": "GIVORA",
+  "webDir": "../web-shell",
+  "server": {
+    "url": "https://www.givoraegy.com/ar?source=android-apk",
+    "cleartext": false,
+    "allowNavigation": [
+      "www.givoraegy.com",
+      "givoraegy.com",
+      "*.firebaseapp.com",
+      "*.googleapis.com",
+      "accounts.google.com",
+      "*.google.com",
+      "ik.imagekit.io"
+    ]
+  },
+  "android": {
+    "backgroundColor": "#09090B",
+    "appendUserAgent": "GivoraAndroidApp/1.0",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "launchAutoHide": true,
+      "backgroundColor": "#09090B",
+      "showSpinner": false,
+      "androidScaleType": "CENTER_INSIDE"
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#09090B"
+    },
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

@@ -234,12 +234,18 @@ service cloud.firestore {
     // ===============================================================
     // Assumed Data Model: push_subscriptions/{subId}
     // ===============================================================
-    // Document ID: hashed Web Push endpoint (e.g. 40-char SHA-256 hex)
+    // Document ID: hashed Web Push endpoint or FCM token (e.g. customer_<hash> / admin_<hash>)
     // Required fields:
-    //   - endpoint: string (11..2048 chars, must start with https://, immutable on non-admin update)
-    //   - keys: map (only 'p256dh' and 'auth', both non-empty strings <= 512)
     //   - role: string ('customer' | 'admin'; 'admin' requires isAdmin())
-    // Optional fields:
+    //   - Plus EITHER Web Push shape OR Native FCM shape:
+    //     1) Web Push shape:
+    //        - endpoint: string (11..2048 chars, must start with https://, immutable on non-admin update)
+    //        - keys: map (only 'p256dh' and 'auth', both non-empty strings <= 512)
+    //     2) Native FCM shape:
+    //        - fcmToken: string (20..512 chars, immutable on non-admin update)
+    //        - platform: optional null or 'android' | 'ios' | 'web'
+    // Optional fields (all type- and size-bounded):
+    //   - platform: null or 'android' | 'ios' | 'web'
     //   - customerId: null or string <= 128 (non-empty requires auth uid match unless admin)
     //   - customerEmail: null or string <= 254
     //   - phoneDigits: null or digit string <= 20
@@ -247,26 +253,58 @@ service cloud.firestore {
     //   - userAgent: null or string <= 300
     //   - createdAt, updatedAt: timestamp or ISO string <= 64
     // ===============================================================
-    function isValidPushSubscription(data) {
-      return data.keys().hasAll(['endpoint', 'keys', 'role']) &&
-        data.keys().hasOnly([
-          'endpoint', 'keys', 'role', 'customerId', 'customerEmail',
-          'phoneDigits', 'isStandalone', 'userAgent', 'createdAt', 'updatedAt'
-        ]) &&
+    function isValidWebPushKeys(keysMap) {
+      return keysMap is map &&
+        keysMap.keys().hasAll(['p256dh', 'auth']) &&
+        keysMap.keys().hasOnly(['p256dh', 'auth']) &&
+        keysMap.p256dh is string &&
+        keysMap.p256dh.size() > 0 &&
+        keysMap.p256dh.size() <= 512 &&
+        keysMap.auth is string &&
+        keysMap.auth.size() > 0 &&
+        keysMap.auth.size() <= 512;
+    }
+
+    function isValidWebPushShape(data) {
+      return 'endpoint' in data &&
         data.endpoint is string &&
         data.endpoint.size() > 10 &&
         data.endpoint.size() <= 2048 &&
         data.endpoint.matches("^https://.*") &&
-        data['keys'] is map &&
-        data['keys'].keys().hasAll(['p256dh', 'auth']) &&
-        data['keys'].keys().hasOnly(['p256dh', 'auth']) &&
-        data['keys'].p256dh is string &&
-        data['keys'].p256dh.size() > 0 &&
-        data['keys'].p256dh.size() <= 512 &&
-        data['keys'].auth is string &&
-        data['keys'].auth.size() > 0 &&
-        data['keys'].auth.size() <= 512 &&
+        'keys' in data &&
+        isValidWebPushKeys(data['keys']);
+    }
+
+    function isValidFcmPushShape(data) {
+      return 'fcmToken' in data &&
+        data.fcmToken is string &&
+        data.fcmToken.size() >= 20 &&
+        data.fcmToken.size() <= 512 &&
+        (!('platform' in data) || data.platform == null || data.platform in ['android', 'ios', 'web']);
+    }
+
+    function isValidPushSubscription(data) {
+      return 'role' in data &&
         data.role in ['customer', 'admin'] &&
+        data.keys().hasOnly([
+          'endpoint', 'keys', 'fcmToken', 'platform', 'role',
+          'customerId', 'customerEmail', 'phoneDigits',
+          'isStandalone', 'userAgent', 'createdAt', 'updatedAt'
+        ]) &&
+        (isValidWebPushShape(data) || isValidFcmPushShape(data)) &&
+        (!('endpoint' in data) || data.endpoint == null || (
+          data.endpoint is string &&
+          data.endpoint.size() > 10 &&
+          data.endpoint.size() <= 2048 &&
+          data.endpoint.matches("^https://.*")
+        )) &&
+        (!('keys' in data) || data['keys'] == null || isValidWebPushKeys(data['keys'])) &&
+        (!('fcmToken' in data) || data.fcmToken == null || (
+          data.fcmToken is string &&
+          data.fcmToken.size() >= 20 &&
+          data.fcmToken.size() <= 512
+        )) &&
+        (!('platform' in data) || data.platform == null || data.platform in ['android', 'ios', 'web']) &&
         isValidOptionalString(data, 'customerId', 128) &&
         isValidOptionalString(data, 'customerEmail', 254) &&
         isValidOptionalDigits(data, 'phoneDigits', 20) &&
@@ -274,6 +312,16 @@ service cloud.firestore {
         isValidOptionalString(data, 'userAgent', 300) &&
         isValidOptionalDate(data, 'createdAt') &&
         isValidOptionalDate(data, 'updatedAt');
+    }
+
+    function isPushSubscriptionIdentityPreserved() {
+      let hasExistingEndpoint = 'endpoint' in resource.data && resource.data.endpoint is string && resource.data.endpoint.size() > 0;
+      let hasExistingFcmToken = 'fcmToken' in resource.data && resource.data.fcmToken is string && resource.data.fcmToken.size() > 0;
+      return (hasExistingEndpoint || hasExistingFcmToken) &&
+        (!hasExistingEndpoint || ('endpoint' in request.resource.data && request.resource.data.endpoint == resource.data.endpoint)) &&
+        (!hasExistingFcmToken || ('fcmToken' in request.resource.data && request.resource.data.fcmToken == resource.data.fcmToken)) &&
+        (hasExistingEndpoint || !('endpoint' in request.resource.data) || request.resource.data.endpoint == null) &&
+        (hasExistingFcmToken || !('fcmToken' in request.resource.data) || request.resource.data.fcmToken == null);
     }
 
     function isValidPushCustomerId(data) {
@@ -614,7 +662,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Push Subscriptions: Validated registration for guests/customers; Admin role strictly restricted to isAdmin()
+    // Push Subscriptions: Validated Web Push & Native FCM registration for guests/customers; Admin role strictly restricted to isAdmin()
     match /push_subscriptions/{subId} {
       allow get: if isAdmin() || (isAuthenticated() && resource != null && resource.data.customerId == request.auth.uid);
       allow list: if isAdmin();
@@ -630,7 +678,7 @@ service cloud.firestore {
         isAdmin() || (
           resource.data.role == 'customer' &&
           request.resource.data.role == 'customer' &&
-          request.resource.data.endpoint == resource.data.endpoint &&
+          isPushSubscriptionIdentityPreserved() &&
           isValidPushCustomerId(request.resource.data) &&
           (
             !('customerId' in resource.data) ||

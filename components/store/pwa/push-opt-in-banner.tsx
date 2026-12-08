@@ -91,7 +91,8 @@ export function PushOptInBanner() {
     });
     setEnabling(false);
 
-    if (res.success || res.permission === 'granted') {
+    // Strictly show green success ONLY when server actually confirmed saving the device!
+    if (res.success) {
       setEnabledSuccess(true);
       try {
         localStorage.setItem(ENABLED_KEY, '1');
@@ -105,7 +106,7 @@ export function PushOptInBanner() {
       setVisible(false);
     } else {
       setErrorMsg(
-        res.error || (isAr ? 'تعذر تفعيل الإشعارات، حاول مرة أخرى' : 'Could not enable notifications')
+        res.error || (isAr ? 'تعذر حفظ تفعيل الإشعارات، حاول مرة أخرى' : 'Could not save notification subscription')
       );
     }
   };

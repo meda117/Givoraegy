@@ -20,11 +20,26 @@ export interface EligibilityExtraSignals {
   buildingNumber?: string;
 }
 
+export const STORE_APK_DOWNLOAD_URL =
+  process.env.NEXT_PUBLIC_STORE_APK_URL ||
+  'https://github.com/meda117/Givoraegy/releases/latest/download/GIVORA.apk';
+
+export const ADMIN_APK_DOWNLOAD_URL =
+  process.env.NEXT_PUBLIC_ADMIN_APK_URL ||
+  'https://github.com/meda117/Givoraegy/releases/latest/download/GIVORA-Admin.apk';
+
 interface PwaContextValue {
-  /** True when opened from the installed Home Screen app (standalone mode) */
+  /** True when opened from the installed app (Native Android APK OR iOS Home Screen PWA) */
   isStandalone: boolean;
+  /** True when running inside the real Native Android APK (Capacitor) */
+  isNativeAndroidApp: boolean;
+  /** True on Android mobile devices */
+  isAndroid: boolean;
   /** True on iPhone / iPad Safari */
   isIOS: boolean;
+  /** Direct download URLs for real native Android APKs */
+  storeApkDownloadUrl: string;
+  adminApkDownloadUrl: string;
   /** True when native 1-click browser install prompt is ready */
   canNativeInstall: boolean;
   /** True once the user accepted installation during this session or is already in standalone */
@@ -53,7 +68,11 @@ interface PwaContextValue {
 
 const PwaContext = createContext<PwaContextValue>({
   isStandalone: false,
+  isNativeAndroidApp: false,
+  isAndroid: false,
   isIOS: false,
+  storeApkDownloadUrl: STORE_APK_DOWNLOAD_URL,
+  adminApkDownloadUrl: ADMIN_APK_DOWNLOAD_URL,
   canNativeInstall: false,
   isAppInstalled: false,
   deviceId: '',
@@ -96,6 +115,8 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
   const { customer, firebaseUser, updateProfile } = useCustomerAuth();
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
+  const [isNativeAndroidApp, setIsNativeAndroidApp] = useState(false);
+  const [isAndroid, setIsAndroid] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
   const [isAppInstalled, setIsAppInstalled] = useState(false);
   const [deviceId, setDeviceId] = useState('');
@@ -117,23 +138,38 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
       });
     }
 
-    // Detect standalone app mode (Android, iOS, Desktop installed PWA + ?source=pwa start_url)
+    // Detect Native Android APK + iOS/Android OS + standalone mode
+    const ua = window.navigator.userAgent || '';
+    const iosDevice =
+      /iPad|iPhone|iPod/.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const androidDevice = /Android/i.test(ua);
+    setIsIOS(iosDevice);
+    setIsAndroid(androidDevice);
+
     const checkStandalone = () => {
+      const cap = (window as any).Capacitor;
+      const nativeApk = Boolean(
+        cap?.isNativePlatform?.() || /GivoraAndroidApp|GivoraAdminAndroidApp/i.test(ua)
+      );
+      setIsNativeAndroidApp(nativeApk);
+
       const mql = window.matchMedia?.('(display-mode: standalone)');
-      let fromPwaQuery = false;
+      let fromAppQuery = false;
       try {
         const params = new URLSearchParams(window.location.search);
-        if (params.get('source') === 'pwa') {
-          fromPwaQuery = true;
+        const src = params.get('source');
+        if (src === 'pwa' || src === 'android-apk' || src === 'admin-apk') {
+          fromAppQuery = true;
           sessionStorage.setItem('givora_opened_as_pwa', '1');
           localStorage.setItem('givora_has_installed_app', '1');
         } else if (sessionStorage.getItem('givora_opened_as_pwa') === '1') {
-          fromPwaQuery = true;
+          fromAppQuery = true;
         }
       } catch {}
 
       const standalone = Boolean(
-        mql?.matches || (window.navigator as any).standalone === true || fromPwaQuery
+        nativeApk || mql?.matches || (window.navigator as any).standalone === true || fromAppQuery
       );
       setIsStandalone(standalone);
       if (standalone) {
@@ -154,13 +190,6 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     const mql = window.matchMedia?.('(display-mode: standalone)');
     const handleDisplayChange = () => checkStandalone();
     mql?.addEventListener?.('change', handleDisplayChange);
-
-    // Detect iOS / iPadOS
-    const ua = window.navigator.userAgent || '';
-    const iosDevice =
-      /iPad|iPhone|iPod/.test(ua) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    setIsIOS(iosDevice);
 
     // Capture native install prompt event
     const handleBeforeInstallPrompt = (e: Event) => {
@@ -372,6 +401,32 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
 
   const triggerInstall = useCallback(
     async (mode: 'store' | 'admin' = 'store'): Promise<'accepted' | 'dismissed' | 'guide'> => {
+      // Android devices -> download the REAL Native Android APK directly + show quick 2-step install guide!
+      if (isAndroid || mode === 'admin') {
+        if (!isIOS) {
+          const apkUrl = mode === 'admin' ? ADMIN_APK_DOWNLOAD_URL : STORE_APK_DOWNLOAD_URL;
+          try {
+            const a = document.createElement('a');
+            a.href = apkUrl;
+            a.download = mode === 'admin' ? 'GIVORA-Admin.apk' : 'GIVORA.apk';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+          } catch {
+            window.location.href = apkUrl;
+          }
+          setInstallGuideMode(mode);
+          return 'guide';
+        }
+      }
+
+      // iPhone / iPad -> show sleek 2-step iOS PWA Add-to-Home-Screen guide!
+      if (isIOS) {
+        setInstallGuideMode(mode);
+        return 'guide';
+      }
+
+      // Desktop Chrome/Edge fallback
       if (deferredPrompt) {
         try {
           await deferredPrompt.prompt();
@@ -387,11 +442,10 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
           return 'guide';
         }
       }
-      // iOS Safari or browser without beforeinstallprompt: show sleek visual 2-step guide
       setInstallGuideMode(mode);
       return 'guide';
     },
-    [deferredPrompt]
+    [deferredPrompt, isAndroid, isIOS]
   );
 
   // Strict reward condition: Promo enabled + Installed App (standalone) + Signed-In Customer + 0 prior orders
@@ -402,7 +456,11 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     <PwaContext.Provider
       value={{
         isStandalone,
+        isNativeAndroidApp,
+        isAndroid,
         isIOS,
+        storeApkDownloadUrl: STORE_APK_DOWNLOAD_URL,
+        adminApkDownloadUrl: ADMIN_APK_DOWNLOAD_URL,
         canNativeInstall: Boolean(deferredPrompt),
         isAppInstalled,
         deviceId,

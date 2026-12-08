@@ -83,12 +83,16 @@ function detectIsAppContext(explicitFromApp = false): boolean {
   if (explicitFromApp) return true;
   if (typeof window === 'undefined') return false;
   try {
+    const cap = (window as any).Capacitor;
+    if (cap?.isNativePlatform?.()) return true;
+    if (/GivoraAndroidApp|GivoraAdminAndroidApp/i.test(navigator.userAgent || '')) return true;
     if (window.matchMedia?.('(display-mode: standalone)')?.matches) return true;
     if ((window.navigator as any).standalone === true) return true;
     if (sessionStorage.getItem('givora_opened_as_pwa') === '1') return true;
     if (localStorage.getItem('givora_has_installed_app') === '1') return true;
     const params = new URLSearchParams(window.location.search);
-    if (params.get('source') === 'pwa') {
+    const src = params.get('source');
+    if (src === 'pwa' || src === 'android-apk' || src === 'admin-apk') {
       sessionStorage.setItem('givora_opened_as_pwa', '1');
       localStorage.setItem('givora_has_installed_app', '1');
       return true;

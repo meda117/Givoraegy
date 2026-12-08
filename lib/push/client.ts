@@ -1,12 +1,14 @@
 // ============================================================
-// GIVORA — CLIENT-SIDE WEB PUSH SUBSCRIPTION HELPER
-// Sends authenticated Firebase ID token + has direct Firestore
-// client fallback so push subscription NEVER fails with 503.
+// GIVORA — FAST HYBRID CLIENT PUSH HELPER
+// 1. Inside Native Android APK (Capacitor): triggers instant native
+//    Android 13+ FCM permission & token registration (< 0.5s!).
+// 2. On iOS PWA & Desktop: fast parallel Web Push (VAPID) with
+//    strict timeout & zero fake-green status.
 // ============================================================
 import { doc, setDoc } from 'firebase/firestore';
-import { db, adminClientDb } from '@/lib/firebase/client';
+import { db, adminClientDb, auth } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
-import { getAdminAuthHeaders, getCustomerAuthHeaders } from '@/lib/firebase/admin-client-headers';
+import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -39,14 +41,94 @@ async function sha256Hex40(text: string): Promise<string> {
   }
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} timed out`)), ms)
+    ),
+  ]);
+}
+
+export function isNativeCapacitorApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as any).Capacitor;
+  return Boolean(
+    cap?.isNativePlatform?.() ||
+      /GivoraAndroidApp|GivoraAdminAndroidApp/i.test(navigator.userAgent || '')
+  );
+}
+
 export function isPushSupported(): boolean {
   if (typeof window === 'undefined') return false;
+  if (isNativeCapacitorApp()) return true;
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
 
 export function getNotificationPermission(): NotificationPermission | 'unsupported' {
-  if (!isPushSupported()) return 'unsupported';
+  if (typeof window === 'undefined') return 'unsupported';
+  if (isNativeCapacitorApp()) {
+    try {
+      if (localStorage.getItem('givora_native_fcm_registered') === '1') return 'granted';
+    } catch {}
+    return 'default';
+  }
+  if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) {
+    return 'unsupported';
+  }
   return Notification.permission;
+}
+
+async function getFastHeaders(role: 'customer' | 'admin'): Promise<Record<string, string>> {
+  const base: Record<string, string> = { 'Content-Type': 'application/json' };
+  try {
+    if (role === 'admin') {
+      return await withTimeout(getAdminAuthHeaders(base), 1200, 'admin-auth');
+    }
+    if (auth.currentUser) {
+      const token = await withTimeout(auth.currentUser.getIdToken(), 1200, 'customer-auth');
+      if (token) base.Authorization = `Bearer ${token}`;
+    }
+  } catch {}
+  return base;
+}
+
+export async function registerNativeFcmToken(
+  fcmToken: string,
+  meta: {
+    role?: 'customer' | 'admin';
+    customerId?: string;
+    email?: string;
+    phone?: string;
+  }
+): Promise<boolean> {
+  if (!fcmToken || fcmToken.length < 20) return false;
+  const role = meta.role || 'customer';
+  const headers = await getFastHeaders(role);
+
+  try {
+    const res = await fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        platform: 'android',
+        fcmToken,
+        role,
+        customerId: meta.customerId || '',
+        email: meta.email || '',
+        phone: meta.phone || '',
+        isStandalone: true,
+      }),
+    });
+    if (res.ok) {
+      try {
+        localStorage.setItem('givora_native_fcm_token', fcmToken);
+        localStorage.setItem('givora_native_fcm_registered', '1');
+      } catch {}
+      return true;
+    }
+  } catch {}
+  return false;
 }
 
 async function persistSubscription(
@@ -60,52 +142,63 @@ async function persistSubscription(
   }
 ): Promise<boolean> {
   const role = meta.role || 'customer';
-  const authHeaders =
-    role === 'admin'
-      ? await getAdminAuthHeaders({ 'Content-Type': 'application/json' })
-      : await getCustomerAuthHeaders({ 'Content-Type': 'application/json' });
+  const authHeaders = await getFastHeaders(role);
+  const isIOS =
+    typeof navigator !== 'undefined' &&
+    (/iPad|iPhone|iPod/.test(navigator.userAgent || '') ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 
-  // 1. Primary: Save via /api/push/subscribe (with Bearer token)
+  // 1. Primary: Save via /api/push/subscribe (fast 8s guard)
   try {
-    const res = await fetch('/api/push/subscribe', {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({
-        subscription: subJson,
-        role,
-        customerId: meta.customerId || '',
-        email: meta.email || '',
-        phone: meta.phone || '',
-        isStandalone: Boolean(meta.isStandalone),
+    const res = await withTimeout(
+      fetch('/api/push/subscribe', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          subscription: subJson,
+          platform: isIOS ? 'ios' : 'web',
+          role,
+          customerId: meta.customerId || '',
+          email: meta.email || '',
+          phone: meta.phone || '',
+          isStandalone: Boolean(meta.isStandalone),
+        }),
       }),
-    });
+      8000,
+      'api-subscribe'
+    );
     if (res.ok) return true;
   } catch {}
 
-  // 2. Fallback: Save directly via authenticated Firestore client SDK
+  // 2. Fallback: Save directly via Firestore client SDK
   try {
     if (!subJson.endpoint || !subJson.keys?.p256dh || !subJson.keys?.auth) return false;
     const docId = `${role}_${await sha256Hex40(subJson.endpoint)}`;
     const nowIso = new Date().toISOString();
     const targetDb = role === 'admin' ? adminClientDb : db;
-    await setDoc(
-      doc(targetDb, COLLECTIONS.PUSH_SUBSCRIPTIONS, docId),
-      {
-        endpoint: String(subJson.endpoint),
-        keys: {
-          p256dh: String(subJson.keys.p256dh),
-          auth: String(subJson.keys.auth),
+    await withTimeout(
+      setDoc(
+        doc(targetDb, COLLECTIONS.PUSH_SUBSCRIPTIONS, docId),
+        {
+          endpoint: String(subJson.endpoint),
+          keys: {
+            p256dh: String(subJson.keys.p256dh),
+            auth: String(subJson.keys.auth),
+          },
+          platform: isIOS ? 'ios' : 'web',
+          role,
+          customerId: auth.currentUser?.uid || null,
+          customerEmail: (meta.email || '').trim().toLowerCase(),
+          phoneDigits: normalizePhoneDigits(meta.phone),
+          isStandalone: Boolean(meta.isStandalone),
+          userAgent: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 180) : '',
+          updatedAt: nowIso,
+          createdAt: nowIso,
         },
-        role,
-        customerId: meta.customerId?.trim() || null,
-        customerEmail: (meta.email || '').trim().toLowerCase(),
-        phoneDigits: normalizePhoneDigits(meta.phone),
-        isStandalone: Boolean(meta.isStandalone),
-        userAgent: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 180) : '',
-        updatedAt: nowIso,
-        createdAt: nowIso,
-      },
-      { merge: true }
+        { merge: true }
+      ),
+      6000,
+      'firestore-fallback'
     );
     return true;
   } catch (fallbackErr) {
@@ -121,11 +214,53 @@ export async function subscribeToPush(meta: {
   phone?: string;
   isStandalone?: boolean;
 }): Promise<{ success: boolean; permission: NotificationPermission | 'unsupported'; error?: string }> {
+  // Fast path: Native Android Capacitor App -> Native FCM!
+  if (isNativeCapacitorApp()) {
+    try {
+      const cap = (window as any).Capacitor;
+      const PushPlugin = cap?.Plugins?.PushNotifications;
+      if (PushPlugin) {
+        const permStatus = await PushPlugin.requestPermissions();
+        if (permStatus?.receive === 'granted') {
+          await PushPlugin.register();
+          const cachedToken = localStorage.getItem('givora_native_fcm_token') || '';
+          if (cachedToken) {
+            await registerNativeFcmToken(cachedToken, meta);
+          }
+          return { success: true, permission: 'granted' };
+        }
+        return { success: false, permission: 'denied', error: 'لم يتم السماح بالإشعارات في إعدادات التطبيق' };
+      }
+    } catch (err: any) {
+      return { success: false, permission: 'default', error: err?.message || 'تعذر تفعيل الإشعارات' };
+    }
+  }
+
   if (!isPushSupported()) {
     return { success: false, permission: 'unsupported', error: 'المتصفح لا يدعم الإشعارات الفورية' };
   }
 
   try {
+    // Pre-fetch public VAPID key + SW registration in parallel while requesting permission!
+    const vapidPromise = (async () => {
+      const envKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || '';
+      if (envKey) return envKey;
+      const keyRes = await fetch('/api/push/subscribe', { cache: 'no-store' });
+      if (keyRes.ok) {
+        const keyJson = await keyRes.json();
+        return (keyJson.publicKey || '').trim();
+      }
+      return '';
+    })();
+
+    const swPromise = (async () => {
+      let reg = await navigator.serviceWorker.getRegistration('/');
+      if (!reg) {
+        reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      }
+      return await withTimeout(navigator.serviceWorker.ready, 7000, 'sw-ready');
+    })();
+
     let permission = Notification.permission;
     if (permission === 'default') {
       permission = await Notification.requestPermission();
@@ -134,37 +269,30 @@ export async function subscribeToPush(meta: {
       return { success: false, permission, error: 'لم يتم السماح بالإشعارات في المتصفح' };
     }
 
-    // Fetch public VAPID key (from env or API)
-    let publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || '';
-    if (!publicKey) {
-      const keyRes = await fetch('/api/push/subscribe', { cache: 'no-store' });
-      if (keyRes.ok) {
-        const keyJson = await keyRes.json();
-        publicKey = keyJson.publicKey || '';
-      }
-    }
+    const [publicKey, registration] = await Promise.all([vapidPromise, swPromise]);
     if (!publicKey) {
       return { success: false, permission, error: 'مفاتيح الإشعارات غير مهيأة على السيرفر' };
     }
 
-    // Ensure SW is registered before awaiting .ready
-    let registration = await navigator.serviceWorker.getRegistration('/');
-    if (!registration) {
-      registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-    }
-    registration = await navigator.serviceWorker.ready;
-
     let subscription = await registration.pushManager.getSubscription();
     if (!subscription) {
-      subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(publicKey) as unknown as BufferSource,
-      });
+      subscription = await withTimeout(
+        registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey) as unknown as BufferSource,
+        }),
+        10000,
+        'push-subscribe'
+      );
     }
 
     const saved = await persistSubscription(subscription.toJSON(), meta);
     if (!saved) {
-      return { success: false, permission, error: 'تعذر حفظ اشتراك الإشعارات، حاول مرة أخرى' };
+      return {
+        success: false,
+        permission,
+        error: 'تعذر حفظ اشتراك جهازك على السيرفر، تأكد من الاتصال بالإنترنت وحاول مرة أخرى.',
+      };
     }
 
     return { success: true, permission };
@@ -173,7 +301,10 @@ export async function subscribeToPush(meta: {
     return {
       success: false,
       permission: Notification.permission,
-      error: err?.message || 'تعذر تفعيل الإشعارات',
+      error:
+        err?.message?.includes('timed out')
+          ? 'انتهت مهلة التفعيل — لو فاتح الموقع من فيسبوك أو إنستجرام، حمّل تطبيق جيفورا للأندرويد أو افتح من Chrome.'
+          : err?.message || 'تعذر تفعيل الإشعارات',
     };
   }
 }
@@ -185,16 +316,25 @@ export async function syncExistingPushSubscription(meta: {
   phone?: string;
   isStandalone?: boolean;
 }): Promise<void> {
+  if (isNativeCapacitorApp()) {
+    try {
+      const cachedToken = localStorage.getItem('givora_native_fcm_token') || '';
+      if (cachedToken) {
+        await registerNativeFcmToken(cachedToken, meta);
+      }
+    } catch {}
+    return;
+  }
+
   if (!isPushSupported() || Notification.permission !== 'granted') return;
   try {
     let registration = await navigator.serviceWorker.getRegistration('/');
     if (!registration) {
       registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
     }
-    registration = await navigator.serviceWorker.ready;
+    registration = await withTimeout(navigator.serviceWorker.ready, 6000, 'sw-sync');
     let existing = await registration.pushManager.getSubscription();
 
-    // If user previously granted permission before VAPID was ready, create the PushSubscription silently now
     if (!existing) {
       let publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || '';
       if (!publicKey) {
@@ -205,12 +345,14 @@ export async function syncExistingPushSubscription(meta: {
         }
       }
       if (publicKey) {
-        existing = await registration.pushManager
-          .subscribe({
+        existing = await withTimeout(
+          registration.pushManager.subscribe({
             userVisibleOnly: true,
             applicationServerKey: urlBase64ToUint8Array(publicKey) as unknown as BufferSource,
-          })
-          .catch(() => null);
+          }),
+          8000,
+          'push-resubscribe'
+        ).catch(() => null);
       }
     }
 

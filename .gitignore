@@ -49,3 +49,11 @@ credentials.json
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# native android mobile build artifacts & secrets
+mobile/node_modules
+mobile/android
+mobile/*.apk
+mobile/*.keystore
+mobile/google-services.json
+mobile/capacitor.config.json
