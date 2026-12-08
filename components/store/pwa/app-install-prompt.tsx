@@ -13,7 +13,7 @@ export function AppInstallPrompt() {
   const pathname = usePathname();
   const locale = pathname.startsWith('/en') ? 'en' : 'ar';
   const isAr = locale === 'ar';
-  const isAdminPath = pathname.includes('/admin');
+  const isHiddenPath = pathname.includes('/admin') || pathname.includes('/auth');
 
   const {
     isStandalone,
@@ -30,9 +30,9 @@ export function AppInstallPrompt() {
 
   const [showCard, setShowCard] = useState(false);
 
-  // Show the sleek floating install offer card 3 seconds after entering storefront (not on /admin)
+  // Show the sleek floating install offer card after entering storefront (never on /admin or /auth)
   useEffect(() => {
-    if (isAdminPath || isStandalone || isAppInstalled) {
+    if (isHiddenPath || isStandalone || isAppInstalled) {
       setShowCard(false);
       return;
     }
@@ -55,7 +55,7 @@ export function AppInstallPrompt() {
     }, 1200);
 
     return () => clearTimeout(timer);
-  }, [isAdminPath, isStandalone, isAppInstalled]);
+  }, [isHiddenPath, isStandalone, isAppInstalled]);
 
   const handleDismiss = () => {
     setShowCard(false);
@@ -75,8 +75,8 @@ export function AppInstallPrompt() {
 
   return (
     <>
-      {/* 1. Sleek Luxury Floating Install Card (appears after 3s on storefront) */}
-      {showCard && !isAdminPath && !isStandalone && !isAppInstalled && (
+      {/* 1. Sleek Luxury Floating Install Card (appears on storefront browsers only) */}
+      {showCard && !isHiddenPath && !isStandalone && !isAppInstalled && (
         <div
           role="dialog"
           aria-label={isAr ? 'تحميل تطبيق جيفورا' : 'Install Givora App'}

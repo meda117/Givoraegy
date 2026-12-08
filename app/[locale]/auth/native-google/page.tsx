@@ -4,15 +4,13 @@ import { useParams, useSearchParams } from 'next/navigation';
 import {
   GoogleAuthProvider,
   getRedirectResult,
-  signInWithRedirect,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
 import { Loader2, AlertCircle, ExternalLink, RefreshCw } from 'lucide-react';
 import { auth } from '@/lib/firebase/client';
-
-const REDIRECT_FLAG = 'givora_native_google_redirect_started';
 
 function NativeGoogleAuthInner() {
   const params = useParams();
@@ -23,21 +21,19 @@ function NativeGoogleAuthInner() {
   const rawScheme = searchParams.get('scheme') || 'givora';
   const scheme = rawScheme === 'givora-admin' ? 'givora-admin' : 'givora';
 
-  const [status, setStatus] = useState<'loading' | 'redirecting_back' | 'ready' | 'error'>('loading');
+  const [status, setStatus] = useState<'ready' | 'loading' | 'redirecting_back' | 'error'>('ready');
   const [message, setMessage] = useState(
-    isAr ? 'جاري الاتصال بحساب Google...' : 'Connecting to Google...'
+    isAr ? 'اختر حساب Google للمتابعة إلى تطبيق جيفورا' : 'Sign in with Google to continue to GIVORA'
   );
   const [callbackUrl, setCallbackUrl] = useState<string | null>(null);
-  const startedRef = useRef(false);
+  const handoffRunningRef = useRef(false);
 
   const completeHandoff = useCallback(
     async (user: User) => {
+      if (handoffRunningRef.current) return;
+      handoffRunningRef.current = true;
       setStatus('redirecting_back');
-      setMessage(isAr ? 'تم تسجيل الدخول! جاري العودة لتطبيق GIVORA...' : 'Signed in! Returning to GIVORA App...');
-
-      try {
-        sessionStorage.removeItem(REDIRECT_FLAG);
-      } catch {}
+      setMessage(isAr ? 'تم تسجيل الدخول بنجاح، جاري العودة إلى جيفورا...' : 'Signed in! Returning to GIVORA...');
 
       try {
         const idToken = await user.getIdToken(true);
@@ -48,100 +44,73 @@ function NativeGoogleAuthInner() {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data?.ok || !data?.code) {
-          throw new Error(data?.error || 'Handoff failed');
+          throw new Error(data?.error || (isAr ? 'تعذر إتمام تسجيل الدخول' : 'Could not complete sign-in'));
         }
 
         const deepLink = `${scheme}://auth-callback?code=${encodeURIComponent(data.code)}`;
         setCallbackUrl(deepLink);
-        // Clean up temporary Chrome session so next login can pick another account cleanly
         signOut(auth).catch(() => {});
         window.location.href = deepLink;
       } catch (err: any) {
+        handoffRunningRef.current = false;
         setStatus('error');
         setMessage(
           err?.message ||
-            (isAr ? 'حدث خطأ أثناء العودة للتطبيق. حاول مرة أخرى.' : 'Failed to return to app. Please retry.')
+            (isAr ? 'حدث خطأ أثناء تسجيل الدخول. حاول مرة أخرى.' : 'Sign-in failed. Please try again.')
         );
       }
     },
     [isAr, scheme]
   );
 
-  const startGoogleSignIn = useCallback(async () => {
+  // Check if returning from a redirect fallback
+  useEffect(() => {
+    getRedirectResult(auth)
+      .then((result) => {
+        if (result?.user) {
+          completeHandoff(result.user);
+        }
+      })
+      .catch(() => {});
+  }, [completeHandoff]);
+
+  // Trigger signInWithPopup on real user tap (bypasses Chrome 115+ third-party storage partitioning!)
+  const handleGoogleTap = useCallback(async () => {
     setStatus('loading');
-    setMessage(isAr ? 'جاري فتح صفحة تسجيل الدخول بحساب Google...' : 'Opening Google Sign-In...');
+    setMessage(isAr ? 'جاري فتح حساب Google...' : 'Opening Google Sign-In...');
+
     const provider = new GoogleAuthProvider();
     provider.addScope('email');
     provider.addScope('profile');
     provider.setCustomParameters({ prompt: 'select_account' });
 
     try {
-      sessionStorage.setItem(REDIRECT_FLAG, String(Date.now()));
-    } catch {}
-
-    try {
-      await signInWithRedirect(auth, provider);
-    } catch {
-      // Fallback to popup inside Chrome Custom Tab if redirect fails
-      try {
-        const res = await signInWithPopup(auth, provider);
-        if (res?.user) {
-          await completeHandoff(res.user);
-          return;
-        }
-      } catch (err: any) {
-        setStatus('error');
-        setMessage(
-          err?.code === 'auth/popup-closed-by-user'
-            ? isAr
-              ? 'تم إغلاق نافذة تسجيل الدخول. اضغط للمحاولة مرة أخرى.'
-              : 'Sign-in was cancelled. Tap below to try again.'
-            : isAr
-            ? 'تعذر فتح تسجيل الدخول عبر Google. حاول مرة أخرى.'
-            : 'Could not start Google Sign-In. Please try again.'
-        );
-      }
-    }
-  }, [completeHandoff, isAr]);
-
-  useEffect(() => {
-    if (startedRef.current) return;
-    startedRef.current = true;
-
-    (async () => {
-      try {
-        const result = await getRedirectResult(auth);
-        if (result?.user) {
-          await completeHandoff(result.user);
-          return;
-        }
-      } catch (err: any) {
-        console.warn('[NativeGoogleAuth] getRedirectResult error:', err?.code || err);
-      }
-
-      // If we just came back from Google without a user (user pressed Back / cancelled), show button instead of looping
-      let recentlyStarted = false;
-      try {
-        const ts = Number(sessionStorage.getItem(REDIRECT_FLAG) || '0');
-        if (ts && Date.now() - ts < 90_000) {
-          recentlyStarted = true;
-          sessionStorage.removeItem(REDIRECT_FLAG);
-        }
-      } catch {}
-
-      if (recentlyStarted) {
-        setStatus('ready');
-        setMessage(
-          isAr
-            ? 'اضغط الزر بالأسفل لإكمال تسجيل الدخول بحساب Google'
-            : 'Tap below to continue with Google'
-        );
+      const res = await signInWithPopup(auth, provider);
+      if (res?.user) {
+        await completeHandoff(res.user);
         return;
       }
-
-      await startGoogleSignIn();
-    })();
-  }, [completeHandoff, isAr, startGoogleSignIn]);
+      setStatus('ready');
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+        try {
+          await signInWithRedirect(auth, provider);
+          return;
+        } catch {}
+      }
+      setStatus('error');
+      setMessage(
+        code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request'
+          ? isAr
+            ? 'تم إغلاق نافذة تسجيل الدخول. اضغط للمحاولة مرة أخرى.'
+            : 'Sign-in window was closed. Tap below to try again.'
+          : isAr
+          ? 'تعذر تسجيل الدخول بحساب Google. حاول مرة أخرى.'
+          : 'Could not sign in with Google. Please try again.'
+      );
+    }
+  }, [completeHandoff, isAr]);
 
   return (
     <div className="min-h-[100dvh] bg-[#09090B] text-white flex flex-col items-center justify-center px-6 text-center">
@@ -150,6 +119,37 @@ function NativeGoogleAuthInner() {
           <div className="text-xl font-black tracking-[0.28em] uppercase text-white">GIVORA</div>
           <div className="w-10 h-0.5 bg-[#D4AF37] mx-auto rounded-full" />
         </div>
+
+        {status === 'ready' && (
+          <div className="space-y-4">
+            <p className="text-xs text-neutral-300 leading-relaxed">{message}</p>
+            <button
+              type="button"
+              onClick={handleGoogleTap}
+              className="w-full inline-flex items-center justify-center gap-2.5 h-12 px-4 rounded-xl bg-white text-neutral-950 font-extrabold text-sm hover:bg-neutral-100 active:scale-[0.99] transition-all cursor-pointer shadow-md"
+            >
+              <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24">
+                <path
+                  fill="#4285F4"
+                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                />
+              </svg>
+              <span>{isAr ? 'المتابعة بحساب Google' : 'Continue with Google'}</span>
+            </button>
+          </div>
+        )}
 
         {(status === 'loading' || status === 'redirecting_back') && (
           <div className="flex flex-col items-center gap-3 py-2">
@@ -164,7 +164,7 @@ function NativeGoogleAuthInner() {
             className="w-full inline-flex items-center justify-center gap-2 h-11 px-4 rounded-xl bg-white text-neutral-950 font-extrabold text-sm hover:bg-neutral-100 transition-colors"
           >
             <ExternalLink className="h-4 w-4" />
-            <span>{isAr ? 'العودة لتطبيق GIVORA الآن' : 'Return to GIVORA App'}</span>
+            <span>{isAr ? 'العودة إلى تطبيق GIVORA' : 'Return to GIVORA App'}</span>
           </a>
         )}
 
@@ -176,24 +176,11 @@ function NativeGoogleAuthInner() {
             </div>
             <button
               type="button"
-              onClick={startGoogleSignIn}
+              onClick={handleGoogleTap}
               className="w-full inline-flex items-center justify-center gap-2 h-11 px-4 rounded-xl bg-white text-neutral-950 font-extrabold text-sm cursor-pointer"
             >
               <RefreshCw className="h-4 w-4" />
-              <span>{isAr ? 'إعادة المحاولة بحساب Google' : 'Retry with Google'}</span>
-            </button>
-          </div>
-        )}
-
-        {status === 'ready' && (
-          <div className="space-y-4">
-            <p className="text-xs text-neutral-300 leading-relaxed">{message}</p>
-            <button
-              type="button"
-              onClick={startGoogleSignIn}
-              className="w-full inline-flex items-center justify-center gap-2 h-11 px-4 rounded-xl bg-white text-neutral-950 font-extrabold text-sm cursor-pointer"
-            >
-              <span>{isAr ? 'المتابعة بحساب Google' : 'Continue with Google'}</span>
+              <span>{isAr ? 'إعادة المحاولة بحساب Google' : 'Try Again with Google'}</span>
             </button>
           </div>
         )}
