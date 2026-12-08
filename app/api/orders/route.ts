@@ -286,7 +286,7 @@ export async function POST(request: NextRequest) {
         title: `طلب جديد في GIVORA — #${orderNumber}`,
         body: `${body.customerName || body.shippingAddress?.fullName || 'عميل جديد'}${orderGovName ? ` (${orderGovName})` : ''} • ${orderItemsCount} منتج • الإجمالي ${order.total} ج.م${sourceBadge}`,
         image: firstItemImage,
-        url: '/ar/admin/orders?tab=today',
+        url: `/ar/admin/orders?tab=today&order=${encodeURIComponent(orderNumber)}`,
         tag: `givora-admin-order-${orderNumber}`,
         logToHistory: false,
       }).catch((err) => {

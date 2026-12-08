@@ -331,7 +331,8 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
     if (!hasFcm && !hasWeb) return false;
     const ua = String((data as any)?.userAgent || '');
     const isStoreApk = /GivoraAndroidApp/i.test(ua) && !/GivoraAdminAndroidApp/i.test(ua);
-    const role = isStoreApk ? 'customer' : data.role || 'customer';
+    const isAdminApk = /GivoraAdminAndroidApp/i.test(ua);
+    const role = isAdminApk ? 'admin' : isStoreApk ? 'customer' : data.role || 'customer';
 
     if (target === 'admins') return role === 'admin';
     if (target === 'customers') return role !== 'admin';
@@ -344,10 +345,20 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
     return false;
   });
 
+  // For Admin Order/Review Alerts: prefer Native GIVORA-Admin.apk (FCM) exclusively when at least one
+  // Admin APK is registered so notifications come from the Admin App (opening the app on tap) — never Chrome Web!
+  let filteredSubs = rawMatchingSubs;
+  if (target === 'admins' && input.type === 'admin_new_order') {
+    const nativeAdminSubs = rawMatchingSubs.filter((s) => Boolean(s.fcmToken));
+    if (nativeAdminSubs.length > 0) {
+      filteredSubs = nativeAdminSubs;
+    }
+  }
+
   // Deduplicate by token/endpoint so no device receives duplicate notifications
   const seenKeys = new Set<string>();
   const matchingSubs: StoredSub[] = [];
-  for (const sub of rawMatchingSubs) {
+  for (const sub of filteredSubs) {
     const uniqueKey = sub.fcmToken || sub.endpoint || '';
     if (uniqueKey && !seenKeys.has(uniqueKey)) {
       seenKeys.add(uniqueKey);

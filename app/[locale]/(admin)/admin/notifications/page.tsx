@@ -105,6 +105,8 @@ export default function AdminNotificationsPage() {
     adminSubscribers: 0,
     customerAndroidCount: 0,
     customerWebCount: 0,
+    adminAndroidCount: 0,
+    adminWebCount: 0,
     reclassifiedCount: 0,
     adminEmail: '',
     fcmReady: true,
@@ -146,6 +148,8 @@ export default function AdminNotificationsPage() {
         adminSubscribers,
         customerAndroidCount: Number(statsRes?.customerAndroidCount) || 0,
         customerWebCount: Number(statsRes?.customerWebCount) || 0,
+        adminAndroidCount: Number(statsRes?.adminAndroidCount) || 0,
+        adminWebCount: Number(statsRes?.adminWebCount) || 0,
         reclassifiedCount: Number(statsRes?.reclassifiedCount) || 0,
         adminEmail: String(statsRes?.adminEmail || ''),
         fcmReady: statsRes && typeof statsRes.fcmReady === 'boolean' ? statsRes.fcmReady : true,
@@ -419,6 +423,11 @@ export default function AdminNotificationsPage() {
           <div>
             <p className="text-[11px] font-semibold text-[var(--text-secondary)]">أجهزة الإدارة المفعّلة</p>
             <p className="text-xl font-black text-[var(--text-main)]">{stats.adminSubscribers}</p>
+            {(stats.adminAndroidCount > 0 || stats.adminWebCount > 0) && (
+              <p className="text-[10px] text-[var(--text-secondary)] font-semibold mt-0.5">
+                {stats.adminAndroidCount} تطبيق الإدارة • {stats.adminWebCount} ويب
+              </p>
+            )}
           </div>
         </div>
       </div>

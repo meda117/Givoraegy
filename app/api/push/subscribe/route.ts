@@ -34,6 +34,10 @@ function isStorefrontAndroidUA(ua?: string | null): boolean {
   return /GivoraAndroidApp/i.test(s) && !/GivoraAdminAndroidApp/i.test(s);
 }
 
+function isAdminAndroidUA(ua?: string | null): boolean {
+  return /GivoraAdminAndroidApp/i.test(String(ua || ''));
+}
+
 function isMisclassifiedCustomerAsAdmin(
   data: Record<string, any>,
   adminSession: { uid: string; email: string }
@@ -95,6 +99,8 @@ export async function GET(req: NextRequest) {
 
   let customerSubscribers = 0;
   let adminSubscribers = 0;
+  let adminAndroidCount = 0;
+  let adminWebCount = 0;
   let androidNativeSubscribers = 0;
   let customerAndroidCount = 0;
   let customerWebCount = 0;
@@ -157,10 +163,40 @@ export async function GET(req: NextRequest) {
         d.role = 'customer';
       }
 
+      // Auto-heal any GIVORA-Admin.apk device that accidentally registered as customer on /admin/login
+      if (effectiveRole === 'customer' && isAdminAndroidUA(d.userAgent)) {
+        effectiveRole = 'admin';
+        const hash = hashSubscriptionEndpoint(deviceKey);
+        const newDocId = hasFcm ? `admin_fcm_${hash}` : `admin_${hash}`;
+        const healedData: Record<string, any> = {
+          ...d,
+          role: 'admin',
+          customerId: session.uid,
+          customerEmail: String(session.email || '').trim().toLowerCase(),
+          updatedAt: new Date().toISOString(),
+        };
+        delete healedData.id;
+
+        if (authInfo.token) {
+          await restSetDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, newDocId, healedData, authInfo.token, false).catch(() => {});
+          if (d.id !== newDocId) {
+            await restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, d.id, authInfo.token).catch(() => {});
+          }
+        }
+        await syncAdminDeviceToRegistry(
+          hasFcm ? { fcmToken: String(d.fcmToken) } : { endpoint: String(d.endpoint), keys: d.keys },
+          authInfo.token
+        ).catch(() => {});
+        d.id = newDocId;
+        d.role = 'admin';
+      }
+
       if (effectiveRole === 'admin') {
         if (seenAdminKeys.has(deviceKey)) continue;
         seenAdminKeys.add(deviceKey);
         adminSubscribers += 1;
+        if (hasFcm) adminAndroidCount += 1;
+        else adminWebCount += 1;
       } else {
         if (seenCustomerKeys.has(deviceKey)) continue;
         seenCustomerKeys.add(deviceKey);
@@ -199,6 +235,8 @@ export async function GET(req: NextRequest) {
       fcmDiagnostic,
       customerSubscribers,
       adminSubscribers,
+      adminAndroidCount,
+      adminWebCount,
       androidNativeSubscribers,
       customerAndroidCount,
       customerWebCount,
@@ -294,6 +332,11 @@ export async function POST(req: NextRequest) {
       const staleAdminId = isNativeFcm ? `admin_fcm_${hash}` : `admin_${hash}`;
       await restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, staleAdminId, authInfo.token).catch(() => {});
       await removeAdminDeviceFromRegistry(deviceKey, authInfo.token).catch(() => {});
+    }
+
+    if (role === 'admin' && isAdminAndroidUA(userAgent) && authInfo.isServiceAccount && authInfo.token) {
+      const staleCustomerId = isNativeFcm ? `customer_fcm_${hash}` : `customer_${hash}`;
+      await restDeleteDoc(COLLECTIONS.PUSH_SUBSCRIPTIONS, staleCustomerId, authInfo.token).catch(() => {});
     }
 
     if (role === 'admin') {

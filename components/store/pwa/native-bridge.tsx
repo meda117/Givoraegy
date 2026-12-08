@@ -29,6 +29,8 @@ export function NativeAndroidBridge() {
   const initializedRef = useRef(false);
   const customerRef = useRef(customer);
   customerRef.current = customer;
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
   const [fgPush, setFgPush] = useState<ForegroundPushBanner | null>(null);
   const fgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -92,6 +94,8 @@ export function NativeAndroidBridge() {
       AppPlugin.addListener('appStateChange', ({ isActive }: { isActive?: boolean }) => {
         if (!isActive) return;
         try {
+          const curPath = pathnameRef.current || window.location.pathname || '';
+          if (isAdminApp && curPath.includes('/admin/login')) return;
           const cached = localStorage.getItem('givora_native_fcm_token') || '';
           const c = customerRef.current;
           if (cached) {
@@ -118,6 +122,11 @@ export function NativeAndroidBridge() {
           localStorage.setItem('givora_native_fcm_token', token);
         } catch {}
         window.dispatchEvent(new CustomEvent('givora:fcm-token', { detail: { token } }));
+
+        // On Admin APK login screen, wait until admin signs in before saving to server (avoids registering as customer!)
+        const curPath = pathnameRef.current || window.location.pathname || '';
+        if (isAdminApp && curPath.includes('/admin/login')) return;
+
         const c = customerRef.current;
         registerNativeFcmToken(token, {
           role: isAdminApp ? 'admin' : 'customer',
@@ -147,7 +156,7 @@ export function NativeAndroidBridge() {
       });
 
       PushPlugin.addListener('pushNotificationActionPerformed', (action: any) => {
-        const data = action?.notification?.data || {};
+        const data = action?.notification?.data || action?.notification?.extra || {};
         const campaignId = typeof data.campaignId === 'string' ? data.campaignId : '';
         const targetUrl = typeof data.url === 'string' && data.url.startsWith('/') ? data.url : '';
 
@@ -160,7 +169,12 @@ export function NativeAndroidBridge() {
           }).catch(() => {});
         }
         if (targetUrl) {
-          router.push(targetUrl);
+          // Use full navigation for order deep-links so fresh orders load & open immediately even on cold start
+          if (targetUrl.includes('order=')) {
+            window.location.assign(targetUrl);
+          } else {
+            router.push(targetUrl);
+          }
         }
       });
 
@@ -179,10 +193,9 @@ export function NativeAndroidBridge() {
     }
   }, [isAdminApp, router]);
 
-  // 2. Re-sync cached FCM token whenever customer signs in (or updates profile)
+  // 2. Re-sync cached FCM token whenever customer signs in OR admin enters dashboard after login
   useEffect(() => {
     if (!isNativeCapacitorApp()) return;
-    // Admin APK only registers as admin when inside /admin (not on login page)
     if (isAdminApp && pathname.includes('/admin/login')) return;
     try {
       const token = localStorage.getItem('givora_native_fcm_token') || '';
@@ -193,6 +206,10 @@ export function NativeAndroidBridge() {
           email: isAdminApp ? '' : customer?.email || '',
           phone: isAdminApp ? '' : customer?.phone || '',
         });
+      } else {
+        // Trigger fresh registration if token wasn't cached yet
+        const PushPlugin = (window as any).Capacitor?.Plugins?.PushNotifications;
+        PushPlugin?.register?.().catch?.(() => {});
       }
     } catch {}
   }, [isAdminApp, pathname, customer?.uid, customer?.email, customer?.phone]);
@@ -212,7 +229,11 @@ export function NativeAndroidBridge() {
       }).catch(() => {});
     }
     if (target) {
-      router.push(target);
+      if (target.includes('order=')) {
+        window.location.assign(target);
+      } else {
+        router.push(target);
+      }
     }
   };
 

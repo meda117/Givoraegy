@@ -138,9 +138,14 @@ const VERIFICATION_CONFIG: Record<PaymentVerificationStatus, { labelAr: string; 
 interface AdminOrdersClientProps {
   locale: Locale;
   defaultTab?: 'all' | 'today' | 'history' | 'new';
+  initialOrderNumber?: string;
 }
 
-export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersClientProps) {
+export function AdminOrdersClient({
+  locale,
+  defaultTab = 'all',
+  initialOrderNumber = '',
+}: AdminOrdersClientProps) {
   const isAr = locale === 'ar';
   const CACHE_KEY = 'admin_orders_list';
   const cached = getCachedData<RealAdminOrder[]>(CACHE_KEY);
@@ -167,6 +172,22 @@ export function AdminOrdersClient({ locale, defaultTab = 'all' }: AdminOrdersCli
     window.addEventListener(SEEN_ORDERS_EVENT, sync);
     return () => window.removeEventListener(SEEN_ORDERS_EVENT, sync);
   }, []);
+
+  // Auto-open the exact order when launched from a GIVORA-Admin push notification (?order=GIV-...)
+  const [autoOpenedOrderRef, setAutoOpenedOrderRef] = useState('');
+  useEffect(() => {
+    const targetCode = initialOrderNumber.trim().toLowerCase();
+    if (!targetCode || autoOpenedOrderRef === targetCode || orders.length === 0) return;
+    const found = orders.find(
+      (o) =>
+        o.orderNumber.toLowerCase() === targetCode ||
+        o.id.toLowerCase() === targetCode
+    );
+    if (found) {
+      setSelectedOrder(found);
+      setAutoOpenedOrderRef(targetCode);
+    }
+  }, [initialOrderNumber, orders, autoOpenedOrderRef]);
 
   useEffect(() => {
     if (selectedOrder?.id) {
