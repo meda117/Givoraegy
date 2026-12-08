@@ -449,10 +449,13 @@ export async function sendLuxuryPushNotification(input: LuxuryPushPayload): Prom
           } catch (err: any) {
             failedCount += 1;
             const statusCode = err?.statusCode;
+            const errMsg = String(err?.body || err?.message || 'unknown');
             if (!lastError) {
-              lastError = `Push error (${statusCode || 'network'}): ${err?.body || err?.message || 'unknown'}`;
+              lastError = `Push error (${statusCode || 'network'}): ${errMsg}`;
             }
-            if (statusCode === 404 || statusCode === 410) {
+            const isMalformedKey =
+              /p256dh|auth|invalid.*key|unexpected.*length/i.test(errMsg);
+            if (statusCode === 404 || statusCode === 410 || statusCode === 400 || isMalformedKey) {
               await deleteExpiredSub(sub.id);
             }
           }

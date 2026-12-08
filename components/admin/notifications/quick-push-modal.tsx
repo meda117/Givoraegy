@@ -75,7 +75,7 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
         delivered: Number(json.deliveredCount) || 0,
         total: Number(json.totalTargets) || 0,
       });
-      if ((Number(json.failedCount) || 0) > 0 && json.error) {
+      if ((Number(json.deliveredCount) || 0) === 0 && (Number(json.totalTargets) || 0) > 0 && json.error) {
         setError(String(json.error));
       }
     } catch (err: any) {
