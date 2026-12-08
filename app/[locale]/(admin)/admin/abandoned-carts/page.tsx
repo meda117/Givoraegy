@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
@@ -23,10 +23,13 @@ import {
   TrendingUp,
   User,
   Send,
+  AlertCircle,
 } from 'lucide-react';
 import { collection, onSnapshot, doc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { onAuthStateChanged } from 'firebase/auth';
 import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatPrice, cn } from '@/lib/utils';
@@ -62,9 +65,10 @@ const PAYMENT_LABELS: Record<string, string> = {
 };
 
 const STEP_LABELS: Record<number, string> = {
+  0: 'أضاف منتجات للسلة (قبل صفحة الدفع)',
   1: 'الخطوة 1: بيانات التوصيل والعنوان',
-  2: 'الخطوة 2: مراجعة وتخصيص المنتجات',
-  3: 'الخطوة 3: اختيار الدفع والتأكيد',
+  2: 'الخطوة 2: اختيار طريقة الدفع',
+  3: 'الخطوة 3: مراجعة وتأكيد الطلب',
 };
 
 function formatEgyptianWhatsApp(rawPhone: string): string {
@@ -106,6 +110,8 @@ function formatExactDate(iso?: string): string {
 export default function AdminAbandonedCartsPage() {
   const [carts, setCarts] = useState<AbandonedCart[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | AbandonedCartStatus>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -114,32 +120,101 @@ export default function AdminAbandonedCartsPage() {
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
 
-  // Real-time Firestore listener (uses adminClientDb when adminAuth is active so list rule always passes)
-  useEffect(() => {
-    const activeDb = adminAuth.currentUser ? adminClientDb : db;
-    const unsubscribe = onSnapshot(
-      collection(activeDb, COLLECTIONS.ABANDONED_CARTS),
-      (snap) => {
-        const list: AbandonedCart[] = snap.docs.map((d) => {
-          const data = d.data() as AbandonedCart;
-          return { ...data, id: d.id };
-        });
-        list.sort((a, b) => {
-          const ta = new Date(a.lastActivityAt || a.updatedAt || a.createdAt || 0).getTime();
-          const tb = new Date(b.lastActivityAt || b.updatedAt || b.createdAt || 0).getTime();
-          return tb - ta;
-        });
-        setCarts(list);
-        setIsLoading(false);
-      },
-      (err) => {
-        console.warn('Error listening to abandoned carts:', err);
-        setIsLoading(false);
-      }
-    );
+  const sortCarts = (list: AbandonedCart[]) => {
+    return [...list].sort((a, b) => {
+      const ta = new Date(a.lastActivityAt || a.updatedAt || a.createdAt || 0).getTime();
+      const tb = new Date(b.lastActivityAt || b.updatedAt || b.createdAt || 0).getTime();
+      return tb - ta;
+    });
+  };
 
-    return () => unsubscribe();
+  // Primary reliable fetch via authenticated Server API (works even before client Firebase Auth hydrates or in Admin APK WebView)
+  const fetchCartsFromApi = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setIsRefreshing(true);
+    try {
+      const headers = await getAdminAuthHeaders();
+      const res = await fetch('/api/abandoned-carts', {
+        method: 'GET',
+        headers,
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.success && Array.isArray(json.carts) && !json.fallbackToClient) {
+          setCarts(sortCarts(json.carts));
+          setLoadError(null);
+          setIsLoading(false);
+          return true;
+        }
+      } else if (res.status === 401) {
+        setLoadError('جلسة الأدمن انتهت — يرجى إعادة تسجيل الدخول لتحديث السلات.');
+      }
+    } catch (err) {
+      console.warn('API fetch for abandoned carts failed:', err);
+    } finally {
+      setIsRefreshing(false);
+    }
+    return false;
   }, []);
+
+  // Load immediately via API + poll gently + attach real-time Firestore listener once adminAuth hydrates
+  useEffect(() => {
+    let active = true;
+    let unsubSnapshot: (() => void) | null = null;
+
+    fetchCartsFromApi(false);
+
+    const attachRealtimeListener = () => {
+      unsubSnapshot?.();
+      unsubSnapshot = null;
+      if (!adminAuth.currentUser) return;
+
+      unsubSnapshot = onSnapshot(
+        collection(adminClientDb, COLLECTIONS.ABANDONED_CARTS),
+        (snap) => {
+          if (!active) return;
+          const list: AbandonedCart[] = snap.docs.map((d) => {
+            const data = d.data() as AbandonedCart;
+            return { ...data, id: d.id };
+          });
+          setCarts(sortCarts(list));
+          setLoadError(null);
+          setIsLoading(false);
+        },
+        (err) => {
+          console.warn('Realtime abandoned carts listener warning:', err);
+          if (active) setIsLoading(false);
+        }
+      );
+    };
+
+    attachRealtimeListener();
+    const unsubAuth = onAuthStateChanged(adminAuth, (user) => {
+      if (!active) return;
+      if (user) {
+        attachRealtimeListener();
+        fetchCartsFromApi(false);
+      }
+    });
+
+    const fallbackTimer = setTimeout(() => {
+      if (active) setIsLoading(false);
+    }, 5000);
+
+    const pollInterval = setInterval(() => {
+      if (active && document.visibilityState === 'visible') {
+        fetchCartsFromApi(false);
+      }
+    }, 25000);
+
+    return () => {
+      active = false;
+      clearTimeout(fallbackTimer);
+      clearInterval(pollInterval);
+      unsubAuth();
+      unsubSnapshot?.();
+    };
+  }, [fetchCartsFromApi]);
 
   const getRecoveryUrl = (cart: AbandonedCart): string => {
     const origin =
@@ -200,15 +275,40 @@ export default function AdminAbandonedCartsPage() {
 
   const updateCartStatus = async (cart: AbandonedCart, nextStatus: AbandonedCartStatus) => {
     setBusyId(cart.id);
-    const writeDb = adminAuth.currentUser ? adminClientDb : db;
+    const nowIso = new Date().toISOString();
     try {
-      const nowIso = new Date().toISOString();
-      await updateDoc(doc(writeDb, COLLECTIONS.ABANDONED_CARTS, cart.id), {
-        status: nextStatus,
-        ...(nextStatus === 'contacted' ? { contactedAt: nowIso } : {}),
-        ...(nextStatus === 'recovered' ? { recoveredAt: nowIso } : {}),
-        updatedAt: nowIso,
+      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/abandoned-carts', {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          id: cart.id,
+          action: 'admin_update',
+          status: nextStatus,
+        }),
       });
+      if (!res.ok) {
+        const writeDb = adminAuth.currentUser ? adminClientDb : db;
+        await updateDoc(doc(writeDb, COLLECTIONS.ABANDONED_CARTS, cart.id), {
+          status: nextStatus,
+          ...(nextStatus === 'contacted' ? { contactedAt: nowIso } : {}),
+          ...(nextStatus === 'recovered' ? { recoveredAt: nowIso } : {}),
+          updatedAt: nowIso,
+        });
+      }
+      setCarts((prev) =>
+        prev.map((c) =>
+          c.id === cart.id
+            ? {
+                ...c,
+                status: nextStatus,
+                ...(nextStatus === 'contacted' ? { contactedAt: nowIso } : {}),
+                ...(nextStatus === 'recovered' ? { recoveredAt: nowIso } : {}),
+                updatedAt: nowIso,
+              }
+            : c
+        )
+      );
     } catch (err: any) {
       console.error('Failed to update abandoned cart status:', err);
       alert(`تعذر تحديث الحالة: ${err?.message || ''}`);
@@ -219,12 +319,29 @@ export default function AdminAbandonedCartsPage() {
 
   const handleSaveNote = async (cart: AbandonedCart) => {
     setBusyId(cart.id);
-    const writeDb = adminAuth.currentUser ? adminClientDb : db;
+    const trimmed = noteDraft.trim();
+    const nowIso = new Date().toISOString();
     try {
-      await updateDoc(doc(writeDb, COLLECTIONS.ABANDONED_CARTS, cart.id), {
-        adminNotes: noteDraft.trim(),
-        updatedAt: new Date().toISOString(),
+      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/abandoned-carts', {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          id: cart.id,
+          action: 'admin_update',
+          adminNotes: trimmed,
+        }),
       });
+      if (!res.ok) {
+        const writeDb = adminAuth.currentUser ? adminClientDb : db;
+        await updateDoc(doc(writeDb, COLLECTIONS.ABANDONED_CARTS, cart.id), {
+          adminNotes: trimmed,
+          updatedAt: nowIso,
+        });
+      }
+      setCarts((prev) =>
+        prev.map((c) => (c.id === cart.id ? { ...c, adminNotes: trimmed, updatedAt: nowIso } : c))
+      );
       setEditingNoteId(null);
     } catch (err: any) {
       alert(`تعذر حفظ الملاحظة: ${err?.message || ''}`);
@@ -235,9 +352,17 @@ export default function AdminAbandonedCartsPage() {
 
   const handleDelete = async (id: string) => {
     setBusyId(id);
-    const writeDb = adminAuth.currentUser ? adminClientDb : db;
     try {
-      await deleteDoc(doc(writeDb, COLLECTIONS.ABANDONED_CARTS, id));
+      const headers = await getAdminAuthHeaders();
+      const res = await fetch(`/api/abandoned-carts?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers,
+      });
+      if (!res.ok) {
+        const writeDb = adminAuth.currentUser ? adminClientDb : db;
+        await deleteDoc(doc(writeDb, COLLECTIONS.ABANDONED_CARTS, id));
+      }
+      setCarts((prev) => prev.filter((c) => c.id !== id));
       setDeleteConfirmId(null);
     } catch (err: any) {
       console.error('Failed to delete abandoned cart:', err);
@@ -326,11 +451,38 @@ export default function AdminAbandonedCartsPage() {
             متابعة لحظية للعملاء اللي بدأوا الطلب ومكملوش الشراء — تواصل معاهم بضغطة واحدة برسالة جاهزة ولينك يرجّعهم لنفس السلة فوراً.
           </p>
         </div>
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400 text-xs font-bold self-start sm:self-auto">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span>سحب مباشر للبيانات</span>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => fetchCartsFromApi(true)}
+            disabled={isRefreshing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[var(--border-color)] bg-[var(--card-bg)] hover:border-[var(--text-main)] text-[var(--text-main)] text-xs font-bold transition-all cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={cn('h-3.5 w-3.5', isRefreshing && 'animate-spin')} />
+            <span>تحديث</span>
+          </button>
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400 text-xs font-bold">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>سحب مباشر للبيانات</span>
+          </div>
         </div>
       </div>
+
+      {loadError && (
+        <div className="p-3.5 rounded-md border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/30 flex items-center justify-between gap-3 text-xs font-bold text-red-700 dark:text-red-300">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 flex-shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => fetchCartsFromApi(true)}
+            className="px-2.5 py-1 rounded-xs bg-red-600 text-white text-[11px] font-bold cursor-pointer"
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      )}
 
       {/* KPI Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -589,7 +741,7 @@ export default function AdminAbandonedCartsPage() {
                         </span>
                       </div>
 
-                      {cart.currentStep && (
+                      {cart.currentStep !== undefined && cart.currentStep !== null && (
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[var(--text-secondary)]">آخر خطوة وصلها:</span>
                           <span className="font-bold text-amber-700 dark:text-amber-400">

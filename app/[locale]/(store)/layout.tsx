@@ -9,6 +9,7 @@ import { PushOptInBanner } from '@/components/store/pwa/push-opt-in-banner';
 import { MobileBottomNav } from '@/components/store/pwa/mobile-bottom-nav';
 import { MarketingPixelScripts } from '@/components/store/marketing/pixel-scripts';
 import { TrafficTracker } from '@/components/store/analytics/traffic-tracker';
+import { AbandonedCartTracker } from '@/components/store/analytics/abandoned-cart-tracker';
 import { getWebsiteSettingRest } from '@/lib/firebase/rest';
 import type { MarketingPixelsConfig } from '@/lib/marketing/pixels';
 
@@ -62,6 +63,7 @@ export default async function StoreLayout({ children }: { children: React.ReactN
       <MarketingPixelScripts initialPixels={initialPixels} />
       <Suspense fallback={null}>
         <TrafficTracker />
+        <AbandonedCartTracker />
       </Suspense>
       <AppSplashScreen />
       <AppAuthGate />

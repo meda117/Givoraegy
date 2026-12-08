@@ -48,6 +48,10 @@ import { ReceiptUploader } from './receipt-uploader';
 import { OrderStatusTracker } from '@/components/store/track/order-status-tracker';
 import { generateOrderNumber, formatPrice, isValidEgyptianPhone } from '@/lib/utils';
 import { trackPixelInitiateCheckout, trackPixelPurchase } from '@/lib/marketing/pixels';
+import {
+  ABANDONED_CART_STORAGE_KEY,
+  getOrCreateAbandonedCartId,
+} from '@/components/store/analytics/abandoned-cart-tracker';
 import { useCartStore } from '@/lib/store/cart';
 import { useCustomerAuth } from '@/lib/store/customer-auth-context';
 import { usePwa } from '@/lib/store/pwa-context';
@@ -621,23 +625,10 @@ export function CheckoutClient({
     }
 
     // Normal checkout session: reuse or generate an unguessable session cart ID
-    try {
-      let existingId = localStorage.getItem('givora_abandoned_cart_id');
-      if (!existingId || existingId.length < 16) {
-        const randPart =
-          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-            ? crypto.randomUUID().replace(/-/g, '').slice(0, 14)
-            : `${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 8)}`;
-        existingId = `abcart_${Date.now().toString(36)}_${randPart}`;
-        localStorage.setItem('givora_abandoned_cart_id', existingId);
-      }
-      abandonedCartIdRef.current = existingId;
-    } catch (_) {
-      abandonedCartIdRef.current = `abcart_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
-    }
+    abandonedCartIdRef.current = getOrCreateAbandonedCartId();
   }, [setCartItems, setValue, setCartGiftMessage, setCartHidePrice, applyCoupon]);
 
-  // ── 2. Auto-Capture Abandoned Checkout Data (Debounced + SendBeacon on Tab Close) ──
+  // ── 2. Auto-Capture Abandoned Checkout Data (Debounced + Keepalive + SendBeacon on Tab Close) ──
   useEffect(() => {
     if (orderSuccess || cartItems.length === 0) {
       latestPayloadRef.current = null;
@@ -646,18 +637,24 @@ export function CheckoutClient({
 
     const cleanName = (fullNameValue || customer?.displayName || '').trim();
     const cleanPhone = (phoneValue || customer?.phone || '').trim();
-    const cleanWa = useSameWhatsApp ? cleanPhone : (whatsappNumberValue || cleanPhone).trim();
+    const cleanWa = useSameWhatsApp ? cleanPhone : (whatsappNumberValue || customer?.whatsappNumber || cleanPhone).trim();
     const cleanEmail = (emailValue || customer?.email || '').trim();
 
     const phoneDigits = cleanPhone.replace(/\D/g, '');
     const waDigits = cleanWa.replace(/\D/g, '');
     const hasContactLead =
-      phoneDigits.length >= 8 ||
-      waDigits.length >= 8 ||
+      phoneDigits.length >= 5 ||
+      waDigits.length >= 5 ||
       cleanName.length >= 2 ||
-      cleanEmail.includes('@');
+      cleanEmail.includes('@') ||
+      Boolean(customer?.uid);
 
-    if (!hasContactLead || !abandonedCartIdRef.current) return;
+    if (!hasContactLead) return;
+
+    if (!abandonedCartIdRef.current || abandonedCartIdRef.current.length < 16) {
+      abandonedCartIdRef.current = getOrCreateAbandonedCartId();
+    }
+    if (!abandonedCartIdRef.current) return;
 
     // Merge any in-progress customization inputs/images into captured cart items
     const enrichedItems = cartItems.map((it) => {
@@ -716,13 +713,19 @@ export function CheckoutClient({
     if (hash === lastCapturedHashRef.current) return;
 
     const timer = setTimeout(() => {
-      lastCapturedHashRef.current = hash;
       fetch('/api/abandoned-carts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: hash,
-      }).catch(() => {});
-    }, 1400);
+        keepalive: true,
+      })
+        .then((res) => {
+          if (res.ok) {
+            lastCapturedHashRef.current = hash;
+          }
+        })
+        .catch(() => {});
+    }, 750);
 
     return () => clearTimeout(timer);
   }, [
@@ -768,10 +771,13 @@ export function CheckoutClient({
       if (!payload || orderSuccess) return;
       const serialized = JSON.stringify(payload);
       if (serialized === lastCapturedHashRef.current) return;
-      lastCapturedHashRef.current = serialized;
       try {
         if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-          navigator.sendBeacon('/api/abandoned-carts', new Blob([serialized], { type: 'application/json' }));
+          const ok = navigator.sendBeacon(
+            '/api/abandoned-carts',
+            new Blob([serialized], { type: 'application/json' })
+          );
+          if (ok) lastCapturedHashRef.current = serialized;
         }
       } catch (_) {}
     };
@@ -796,10 +802,11 @@ export function CheckoutClient({
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, recoveredOrderNumber: completedOrderNum }),
+        keepalive: true,
       }).catch(() => {});
     }
     try {
-      localStorage.removeItem('givora_abandoned_cart_id');
+      localStorage.removeItem(ABANDONED_CART_STORAGE_KEY);
     } catch (_) {}
     abandonedCartIdRef.current = '';
   };

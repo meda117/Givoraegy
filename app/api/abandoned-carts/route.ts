@@ -1,12 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { getAdminSession, verifyFirebaseIdToken } from '@/lib/firebase/admin-auth';
+import { getGoogleServiceAccessToken } from '@/lib/push/fcm-v1';
+import {
+  extractBearerToken,
+  restGetDoc,
+  restSetDoc,
+  restDeleteDoc,
+  restListCollection,
+} from '@/lib/firebase/server-firestore';
 
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 /**
- * Recursively strip `undefined` values so Firestore never rejects payloads.
+ * Recursively strip `undefined` values so Firestore REST never rejects payloads.
  */
 function stripUndefined(obj: any): any {
   if (obj === null || obj === undefined) return null;
@@ -25,32 +33,86 @@ function stripUndefined(obj: any): any {
   return obj;
 }
 
+function clampStr(val: any, maxLen: number): string {
+  return String(val ?? '').trim().slice(0, maxLen);
+}
+
+function clampNum(val: any, min: number, max: number): number {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return min;
+  return Math.min(max, Math.max(min, n));
+}
+
+async function resolveAdminSession(request: NextRequest): Promise<{ uid: string; email: string } | null> {
+  const cookieSession = await getAdminSession();
+  if (cookieSession) return cookieSession;
+  const bearer = extractBearerToken(request);
+  if (bearer) {
+    const verified = await verifyFirebaseIdToken(bearer).catch(() => null);
+    const initialAdminEmail = (process.env.INITIAL_ADMIN_EMAIL || '').trim().toLowerCase();
+    if (verified && (!initialAdminEmail || verified.email.toLowerCase() === initialAdminEmail)) {
+      return { uid: verified.uid, email: verified.email };
+    }
+  }
+  return null;
+}
+
+async function resolveWriteToken(request?: NextRequest): Promise<string | undefined> {
+  const sa = await getGoogleServiceAccessToken().catch(() => null);
+  if (sa?.accessToken) return sa.accessToken;
+  return extractBearerToken(request);
+}
+
 /**
- * GET /api/abandoned-carts?id=<cartId>
- * Loads a single abandoned cart by its unguessable recovery ID so a customer
- * clicking their WhatsApp recovery link restores their exact products & data.
+ * GET /api/abandoned-carts?id=<cartId>  -> Public single-cart recovery by unguessable ID
+ * GET /api/abandoned-carts              -> Admin-authenticated full list (newest first)
  */
 export async function GET(request: NextRequest) {
   try {
     const id = request.nextUrl.searchParams.get('id')?.trim() || '';
-    if (!id || id.length < 16 || !/^[a-zA-Z0-9_-]+$/.test(id)) {
-      return NextResponse.json({ success: false, error: 'Invalid cart ID' }, { status: 400 });
+
+    // 1. Public single-cart recovery
+    if (id) {
+      if (id.length < 16 || id.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(id)) {
+        return NextResponse.json({ success: false, error: 'Invalid cart ID' }, { status: 400 });
+      }
+      const token = await resolveWriteToken(request);
+      const data = await restGetDoc(COLLECTIONS.ABANDONED_CARTS, id, token);
+      if (!data) {
+        return NextResponse.json({ success: false, error: 'Cart not found' }, { status: 404 });
+      }
+      return NextResponse.json(
+        { success: true, cart: { ...data, id: data.id || id } },
+        { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      );
     }
 
-    const snap = await getDoc(doc(db, COLLECTIONS.ABANDONED_CARTS, id));
-    if (!snap.exists()) {
-      return NextResponse.json({ success: false, error: 'Cart not found' }, { status: 404 });
+    // 2. Admin full list of all abandoned carts
+    const session = await resolveAdminSession(request);
+    if (!session) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const data = snap.data();
-    return NextResponse.json({
-      success: true,
-      cart: { ...data, id: snap.id },
+    const token = await resolveWriteToken(request);
+    if (!token) {
+      return NextResponse.json({ success: true, carts: [], fallbackToClient: true });
+    }
+
+    const carts = await restListCollection(COLLECTIONS.ABANDONED_CARTS, token, 300);
+    carts.sort((a, b) => {
+      const ta = new Date(a.lastActivityAt || a.updatedAt || a.createdAt || 0).getTime();
+      const tb = new Date(b.lastActivityAt || b.updatedAt || b.createdAt || 0).getTime();
+      return tb - ta;
     });
+
+    return NextResponse.json(
+      { success: true, carts },
+      { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+    );
   } catch (err: any) {
     console.error('[AbandonedCarts GET] Error:', err);
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to load cart' },
+      { success: false, error: err?.message || 'Failed to load abandoned carts' },
       { status: 500 }
     );
   }
@@ -58,7 +120,8 @@ export async function GET(request: NextRequest) {
 
 /**
  * POST /api/abandoned-carts
- * Upserts an abandoned checkout session (supports both fetch JSON and navigator.sendBeacon).
+ * Upserts an abandoned cart / checkout session using fast Firestore REST API
+ * (supports both fetch JSON with keepalive and navigator.sendBeacon).
  */
 export async function POST(request: NextRequest) {
   try {
@@ -75,27 +138,25 @@ export async function POST(request: NextRequest) {
     }
 
     const id = typeof body?.id === 'string' ? body.id.trim() : '';
-    const items = Array.isArray(body?.items) ? body.items : [];
+    const items = Array.isArray(body?.items) ? body.items.slice(0, 50) : [];
 
-    if (!id || id.length < 16 || !/^[a-zA-Z0-9_-]+$/.test(id)) {
+    if (!id || id.length < 16 || id.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(id)) {
       return NextResponse.json({ success: false, error: 'Invalid cart ID' }, { status: 400 });
     }
-    if (items.length === 0 || items.length > 50) {
+    if (items.length === 0) {
       return NextResponse.json({ success: false, error: 'Invalid items list' }, { status: 400 });
     }
 
+    const token = await resolveWriteToken(request);
     const nowIso = new Date().toISOString();
-    const docRef = doc(db, COLLECTIONS.ABANDONED_CARTS, id);
 
-    // Check existing record so we preserve createdAt and never overwrite a 'recovered' cart back to 'abandoned'
-    let existingData: any = null;
+    // Check existing record so we preserve createdAt, admin notes, contactedAt,
+    // never overwrite a 'recovered' cart back to 'abandoned', and never wipe out previously captured customer info.
+    let existingData: Record<string, any> | null = null;
     try {
-      const existingSnap = await getDoc(docRef);
-      if (existingSnap.exists()) {
-        existingData = existingSnap.data();
-        if (existingData?.status === 'recovered' && body.status !== 'recovered') {
-          return NextResponse.json({ success: true, skipped: 'already_recovered' });
-        }
+      existingData = await restGetDoc(COLLECTIONS.ABANDONED_CARTS, id, token);
+      if (existingData?.status === 'recovered' && body.status !== 'recovered') {
+        return NextResponse.json({ success: true, skipped: 'already_recovered' });
       }
     } catch (_) {}
 
@@ -104,53 +165,64 @@ export async function POST(request: NextRequest) {
         ? 'recovered'
         : existingData?.status === 'contacted'
         ? 'contacted'
+        : existingData?.status === 'dismissed'
+        ? 'abandoned'
         : 'abandoned';
+
+    const pickStr = (incoming: any, existingKey: string, maxLen: number): string => {
+      const next = clampStr(incoming, maxLen);
+      if (next) return next;
+      return clampStr(existingData?.[existingKey], maxLen);
+    };
+
+    const incomingStep = clampNum(body.currentStep, 0, 10);
+    const existingStep = clampNum(existingData?.currentStep, 0, 10);
 
     const cleanPayload = stripUndefined({
       id,
       status: safeStatus,
-      customerId: '',
-      customerName: String(body.customerName || '').trim(),
-      phone: String(body.phone || '').trim(),
-      whatsapp: String(body.whatsapp || '').trim(),
+      customerId: token ? pickStr(body.customerId, 'customerId', 128) : '',
+      customerName: pickStr(body.customerName, 'customerName', 200),
+      phone: pickStr(body.phone, 'phone', 32),
+      whatsapp: pickStr(body.whatsapp, 'whatsapp', 32),
       useSameWhatsApp: body.useSameWhatsApp !== false,
-      email: String(body.email || '').trim(),
-      governorateId: String(body.governorateId || '').trim(),
-      governorateName: String(body.governorateName || '').trim(),
-      cityId: String(body.cityId || '').trim(),
-      cityName: String(body.cityName || '').trim(),
-      districtId: String(body.districtId || '').trim(),
-      districtName: String(body.districtName || '').trim(),
-      street: String(body.street || '').trim(),
-      buildingNumber: String(body.buildingNumber || '').trim(),
-      floor: String(body.floor || '').trim(),
-      apartmentNumber: String(body.apartmentNumber || '').trim(),
-      landmark: String(body.landmark || '').trim(),
-      recipientName: String(body.recipientName || '').trim(),
-      giftMessage: String(body.giftMessage || '').trim(),
-      orderNotes: String(body.orderNotes || '').trim(),
+      email: pickStr(body.email, 'email', 254),
+      governorateId: pickStr(body.governorateId, 'governorateId', 100),
+      governorateName: pickStr(body.governorateName, 'governorateName', 200),
+      cityId: pickStr(body.cityId, 'cityId', 100),
+      cityName: pickStr(body.cityName, 'cityName', 200),
+      districtId: pickStr(body.districtId, 'districtId', 100),
+      districtName: pickStr(body.districtName, 'districtName', 200),
+      street: pickStr(body.street, 'street', 500),
+      buildingNumber: pickStr(body.buildingNumber, 'buildingNumber', 50),
+      floor: pickStr(body.floor, 'floor', 50),
+      apartmentNumber: pickStr(body.apartmentNumber, 'apartmentNumber', 50),
+      landmark: pickStr(body.landmark, 'landmark', 300),
+      recipientName: pickStr(body.recipientName, 'recipientName', 200),
+      giftMessage: pickStr(body.giftMessage, 'giftMessage', 2000),
+      orderNotes: pickStr(body.orderNotes, 'orderNotes', 2000),
       hidePrice: Boolean(body.hidePrice),
-      paymentMethod: String(body.paymentMethod || 'cash_on_delivery'),
-      couponCode: String(body.couponCode || '').trim(),
-      discountAmount: Number(body.discountAmount) || 0,
+      paymentMethod: pickStr(body.paymentMethod || 'cash_on_delivery', 'paymentMethod', 64) || 'cash_on_delivery',
+      couponCode: clampStr(body.couponCode, 64),
+      discountAmount: clampNum(body.discountAmount, 0, 10000000),
       items,
-      subtotal: Number(body.subtotal) || 0,
-      shippingFee: Number(body.shippingFee) || 0,
-      total: Number(body.total) || 0,
+      subtotal: clampNum(body.subtotal, 0, 10000000),
+      shippingFee: clampNum(body.shippingFee, 0, 1000000),
+      total: clampNum(body.total, 0, 10000000),
       locale: body.locale === 'en' ? 'en' : 'ar',
-      currentStep: Number(body.currentStep) || 1,
+      currentStep: incomingStep > 0 ? incomingStep : existingStep,
       lastActivityAt: nowIso,
       createdAt: existingData?.createdAt || nowIso,
       updatedAt: nowIso,
       ...(body.status === 'recovered'
         ? {
             recoveredAt: nowIso,
-            recoveredOrderNumber: String(body.recoveredOrderNumber || ''),
+            recoveredOrderNumber: clampStr(body.recoveredOrderNumber, 100),
           }
         : {}),
     });
 
-    await setDoc(docRef, cleanPayload, { merge: true });
+    await restSetDoc(COLLECTIONS.ABANDONED_CARTS, id, cleanPayload, token, true);
 
     return NextResponse.json({ success: true, id, status: safeStatus });
   } catch (err: any) {
@@ -164,34 +236,65 @@ export async function POST(request: NextRequest) {
 
 /**
  * PATCH /api/abandoned-carts
- * Marks an abandoned cart session as recovered once the customer completes their order.
+ * 1) Shopper recovery completion: { id, recoveredOrderNumber }
+ * 2) Admin status / notes update: { id, action: 'admin_update', status?, adminNotes? }
  */
 export async function PATCH(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
     const id = typeof body?.id === 'string' ? body.id.trim() : '';
-    const recoveredOrderNumber = typeof body?.recoveredOrderNumber === 'string' ? body.recoveredOrderNumber.trim() : '';
 
-    if (!id || id.length < 16 || !/^[a-zA-Z0-9_-]+$/.test(id)) {
+    if (!id || id.length < 16 || id.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(id)) {
       return NextResponse.json({ success: false, error: 'Invalid cart ID' }, { status: 400 });
     }
 
-    const docRef = doc(db, COLLECTIONS.ABANDONED_CARTS, id);
-    const existing = await getDoc(docRef);
-    if (!existing.exists()) {
+    const nowIso = new Date().toISOString();
+
+    // Admin status or note update
+    if (body?.action === 'admin_update') {
+      const session = await resolveAdminSession(request);
+      if (!session) {
+        return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+      }
+
+      const token = await resolveWriteToken(request);
+      if (!token) {
+        return NextResponse.json({ success: false, error: 'Missing admin credentials' }, { status: 500 });
+      }
+
+      const patch: Record<string, any> = { updatedAt: nowIso };
+      if (typeof body.status === 'string' && ['abandoned', 'contacted', 'recovered', 'dismissed'].includes(body.status)) {
+        patch.status = body.status;
+        if (body.status === 'contacted') patch.contactedAt = nowIso;
+        if (body.status === 'recovered') patch.recoveredAt = nowIso;
+      }
+      if (typeof body.adminNotes === 'string') {
+        patch.adminNotes = clampStr(body.adminNotes, 2000);
+      }
+
+      await restSetDoc(COLLECTIONS.ABANDONED_CARTS, id, patch, token, true);
+      return NextResponse.json({ success: true, id, ...patch });
+    }
+
+    // Shopper completed checkout -> mark recovered
+    const recoveredOrderNumber = clampStr(body?.recoveredOrderNumber, 100);
+    const token = await resolveWriteToken(request);
+    const existing = await restGetDoc(COLLECTIONS.ABANDONED_CARTS, id, token).catch(() => null);
+    if (!existing) {
       return NextResponse.json({ success: true, skipped: 'not_found' });
     }
 
-    const nowIso = new Date().toISOString();
-    await setDoc(
-      docRef,
+    await restSetDoc(
+      COLLECTIONS.ABANDONED_CARTS,
+      id,
       {
         status: 'recovered',
         recoveredAt: nowIso,
         recoveredOrderNumber,
         updatedAt: nowIso,
       },
-      { merge: true }
+      token,
+      true
     );
 
     return NextResponse.json({ success: true, id, status: 'recovered' });
@@ -199,6 +302,42 @@ export async function PATCH(request: NextRequest) {
     console.error('[AbandonedCarts PATCH] Error:', err);
     return NextResponse.json(
       { success: false, error: err?.message || 'Failed to update abandoned cart' },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * DELETE /api/abandoned-carts?id=<cartId>
+ * Admin-only permanent delete of an abandoned cart record.
+ */
+export async function DELETE(request: NextRequest) {
+  try {
+    const session = await resolveAdminSession(request);
+    if (!session) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    let id = request.nextUrl.searchParams.get('id')?.trim() || '';
+    if (!id) {
+      const body = await request.json().catch(() => ({}));
+      id = typeof body?.id === 'string' ? body.id.trim() : '';
+    }
+    if (!id) {
+      return NextResponse.json({ success: false, error: 'Missing cart ID' }, { status: 400 });
+    }
+
+    const token = await resolveWriteToken(request);
+    if (!token) {
+      return NextResponse.json({ success: false, error: 'Missing admin credentials' }, { status: 500 });
+    }
+
+    await restDeleteDoc(COLLECTIONS.ABANDONED_CARTS, id, token);
+    return NextResponse.json({ success: true, id });
+  } catch (err: any) {
+    console.error('[AbandonedCarts DELETE] Error:', err);
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed to delete abandoned cart' },
       { status: 500 }
     );
   }

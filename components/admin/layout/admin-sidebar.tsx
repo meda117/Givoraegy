@@ -29,6 +29,7 @@ import { collection, onSnapshot } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import { getSeenOrderIds, isSameLocalDay, SEEN_ORDERS_EVENT } from '@/lib/admin/seen-orders';
 import { GivoraLogo } from '@/components/shared/givora-logo';
 import { cn } from '@/lib/utils';
@@ -213,8 +214,24 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
 
   // Live count of uncontacted abandoned carts + real-time orders listener for Today's Orders pulsing counter
   useEffect(() => {
+    let active = true;
     let unsubAbandoned: (() => void) | null = null;
     let unsubOrders: (() => void) | null = null;
+
+    // Fetch accurate abandoned cart badge count via authenticated API immediately
+    const fetchAbandonedCountFromApi = async () => {
+      try {
+        const headers = await getAdminAuthHeaders();
+        const res = await fetch('/api/abandoned-carts', { cache: 'no-store', headers });
+        if (res.ok) {
+          const json = await res.json();
+          if (active && json?.success && Array.isArray(json.carts) && !json.fallbackToClient) {
+            const count = json.carts.filter((c: any) => !c?.status || c.status === 'abandoned').length;
+            setAbandonedCount(count);
+          }
+        }
+      } catch {}
+    };
 
     const attachListeners = () => {
       unsubAbandoned?.();
@@ -252,12 +269,15 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
       );
     };
 
+    fetchAbandonedCountFromApi();
     attachListeners();
     const unsubAuth = onAuthStateChanged(adminAuth, () => {
       attachListeners();
+      fetchAbandonedCountFromApi();
     });
 
     return () => {
+      active = false;
       unsubAuth();
       unsubAbandoned?.();
       unsubOrders?.();
