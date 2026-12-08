@@ -1,7 +1,7 @@
 {
   "appId": "com.givoraegy.store",
   "appName": "GIVORA",
-  "webDir": "../web-shell",
+  "webDir": "web-shell",
   "server": {
     "url": "https://www.givoraegy.com/ar?source=android-apk",
     "cleartext": false,

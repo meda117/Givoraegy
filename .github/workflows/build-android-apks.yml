@@ -76,7 +76,8 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease
-          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BUILD_TOOLS=$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
           "$BUILD_TOOLS/zipalign" -v -p 4 app/build/outputs/apk/release/app-release-unsigned.apk ../GIVORA-aligned.apk
           "$BUILD_TOOLS/apksigner" sign \
             --ks ../givora-release.keystore \
@@ -100,7 +101,8 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease
-          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BUILD_TOOLS=$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
           "$BUILD_TOOLS/zipalign" -v -p 4 app/build/outputs/apk/release/app-release-unsigned.apk ../GIVORA-Admin-aligned.apk
           "$BUILD_TOOLS/apksigner" sign \
             --ks ../givora-release.keystore \

@@ -1,7 +1,7 @@
 {
   "appId": "com.givoraegy.admin",
   "appName": "GIVORA Admin",
-  "webDir": "../web-shell",
+  "webDir": "web-shell",
   "server": {
     "url": "https://www.givoraegy.com/ar/admin?source=admin-apk",
     "cleartext": false,
