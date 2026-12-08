@@ -115,23 +115,32 @@ export function AppUpdateModal() {
       checkForUpdate();
     }, 1800);
 
-    // Re-check when returning to the app
-    const cap = (window as any).Capacitor;
-    const AppPlugin = cap?.Plugins?.App;
-    let listenerHandle: any = null;
-    if (AppPlugin?.addListener) {
-      AppPlugin.addListener('appStateChange', ({ isActive }: { isActive?: boolean }) => {
-        if (isActive) checkForUpdate();
-      })
-        .then((h: any) => {
-          listenerHandle = h;
-        })
-        .catch(() => {});
-    }
+    // Re-check when returning to the app (safely handle both sync { remove } object and Promise return!)
+    let listenerHandle: { remove?: () => void } | null = null;
+    try {
+      const cap = (window as any).Capacitor;
+      const AppPlugin = cap?.Plugins?.App;
+      if (AppPlugin?.addListener) {
+        const res = AppPlugin.addListener('appStateChange', ({ isActive }: { isActive?: boolean }) => {
+          if (isActive) checkForUpdate();
+        });
+        if (res && typeof res.then === 'function') {
+          res
+            .then((h: any) => {
+              listenerHandle = h || null;
+            })
+            .catch(() => {});
+        } else if (res && typeof res.remove === 'function') {
+          listenerHandle = res;
+        }
+      }
+    } catch {}
 
     return () => {
       clearTimeout(timer);
-      listenerHandle?.remove?.();
+      try {
+        listenerHandle?.remove?.();
+      } catch {}
     };
   }, [checkForUpdate]);
 
