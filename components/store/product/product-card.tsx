@@ -30,13 +30,13 @@ export function ProductCard({ product, locale }: ProductCardProps) {
 
   return (
     <article
-      className="group relative flex flex-col justify-between bg-[var(--card-bg)] rounded-xl border border-[var(--border-color)] p-2.5 sm:p-3.5 shadow-xs hover:shadow-xl hover:border-[#D4AF37]/50 transition-all duration-300"
+      className="group relative flex flex-col justify-between bg-[var(--card-bg)] rounded-xl border border-[var(--border-color)] p-2 sm:p-3.5 shadow-xs hover:shadow-xl hover:border-[#D4AF37]/50 transition-all duration-300"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
       <div>
         {/* Image Container */}
-        <div className="relative block aspect-square overflow-hidden rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-[var(--border-color)]/70 mb-3">
+        <div className="relative block aspect-square overflow-hidden rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-[var(--border-color)]/70 mb-2.5 sm:mb-3">
           {/* Main Image Link */}
           <Link
             href={`/${locale}/products/${slug}`}
@@ -76,24 +76,14 @@ export function ProductCard({ product, locale }: ProductCardProps) {
             )}
           </Link>
 
-          {/* Luxury High-Contrast Badges */}
-          <div className="absolute top-2.5 start-2.5 flex flex-col gap-1.5 z-10 pointer-events-none">
-            {hasDiscount && (
-              <span className="bg-red-600 text-white text-xs font-black px-2.5 py-0.5 rounded-xs tracking-wider shadow-xs">
-                SALE -{discountPercent}%
+          {/* Single Ultra-Compact Corner Discount Pill (keeps 100% of product photo unobstructed!) */}
+          {hasDiscount && (
+            <div className="absolute top-1.5 start-1.5 z-10 pointer-events-none">
+              <span className="inline-block w-fit bg-red-600/95 backdrop-blur-xs text-white text-[10px] sm:text-[11px] font-black px-1.5 sm:px-2 py-0.5 rounded-sm tracking-tight shadow-sm">
+                -{discountPercent}%
               </span>
-            )}
-            {product.isNewArrival && (
-              <span className="bg-neutral-900 text-white dark:bg-white dark:text-black text-xs font-extrabold px-2.5 py-0.5 rounded-xs shadow-xs uppercase">
-                {locale === 'ar' ? 'جديد' : 'New'}
-              </span>
-            )}
-            {product.isBestSeller && (
-              <span className="bg-[#FBBC04] text-neutral-950 text-xs font-black px-2.5 py-0.5 rounded-xs shadow-xs uppercase">
-                {locale === 'ar' ? 'الأكتر طلباً' : 'Best Seller'}
-              </span>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* Quick actions (Wishlist & View) */}
           <div
@@ -144,15 +134,29 @@ export function ProductCard({ product, locale }: ProductCardProps) {
           </Link>
         </div>
 
-        {/* Product Details - Prominent & Eye-Catching */}
-        <div className="flex flex-col gap-1.5">
+        {/* Product Details - Clean Tags Below Photo + Prominent Title */}
+        <div className="flex flex-col gap-1">
+          {(product.isBestSeller || product.isNewArrival) && (
+            <div className="flex flex-wrap items-center gap-1 mb-0.5">
+              {product.isBestSeller && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-xs bg-[#D4AF37]/18 text-[#9E7B16] dark:text-[#E8C868] border border-[#D4AF37]/35 text-[9px] sm:text-[10px] font-extrabold leading-none">
+                  {locale === 'ar' ? 'الأكثر طلباً' : 'Best Seller'}
+                </span>
+              )}
+              {product.isNewArrival && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-xs bg-neutral-900/10 text-neutral-800 dark:bg-white/15 dark:text-white text-[9px] sm:text-[10px] font-extrabold leading-none">
+                  {locale === 'ar' ? 'جديد' : 'New'}
+                </span>
+              )}
+            </div>
+          )}
           <Link href={`/${locale}/products/${slug}`} prefetch={false}>
-            <h3 className="text-base sm:text-lg font-extrabold text-[var(--text-main)] hover:opacity-75 transition-opacity line-clamp-2 leading-snug tracking-tight">
+            <h3 className="text-[13px] sm:text-base font-extrabold text-[var(--text-main)] hover:opacity-75 transition-opacity line-clamp-2 leading-snug tracking-tight">
               {name}
             </h3>
           </Link>
           {shortDesc && (
-            <p className="text-xs sm:text-sm text-[var(--text-secondary)] font-medium line-clamp-1">
+            <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] font-medium line-clamp-1">
               {shortDesc}
             </p>
           )}
@@ -160,19 +164,19 @@ export function ProductCard({ product, locale }: ProductCardProps) {
       </div>
 
       {/* Pricing & Mobile Action CTA */}
-      <div className="pt-3 mt-2 border-t border-[var(--border-color)] flex items-center justify-between gap-2">
-        <div className="flex flex-col">
+      <div className="pt-2.5 mt-2 border-t border-[var(--border-color)] flex items-center justify-between gap-1.5">
+        <div className="flex flex-col min-w-0">
           {hasDiscount ? (
-            <div className="flex items-baseline gap-1.5 flex-wrap">
-              <span className="text-lg sm:text-xl font-black text-[var(--text-main)]">
+            <div className="flex items-baseline gap-1 flex-wrap">
+              <span className="text-sm sm:text-lg font-black text-[var(--text-main)] whitespace-nowrap">
                 {formatPrice(product.discountedPrice!, 'EGP', locale)}
               </span>
-              <span className="text-xs text-[var(--text-secondary)] line-through font-semibold">
+              <span className="text-[10px] sm:text-xs text-[var(--text-secondary)] line-through font-semibold whitespace-nowrap">
                 {formatPrice(product.basePrice, 'EGP', locale)}
               </span>
             </div>
           ) : (
-            <span className="text-lg sm:text-xl font-black text-[var(--text-main)]">
+            <span className="text-sm sm:text-lg font-black text-[var(--text-main)] whitespace-nowrap">
               {formatPrice(product.basePrice, 'EGP', locale)}
             </span>
           )}
@@ -182,7 +186,7 @@ export function ProductCard({ product, locale }: ProductCardProps) {
         <Link
           href={`/${locale}/products/${slug}`}
           prefetch={false}
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-extrabold hover:opacity-90 active:scale-[0.97] transition-all flex-shrink-0"
+          className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-[11px] sm:text-xs font-extrabold hover:opacity-90 active:scale-[0.97] transition-all flex-shrink-0"
         >
           <span>{locale === 'ar' ? 'طلب' : 'Order'}</span>
           <ArrowRight className="h-3 w-3 rtl:rotate-180" />

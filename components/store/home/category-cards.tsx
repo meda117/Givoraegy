@@ -127,27 +127,25 @@ export function CategoryCards({
                 )}
 
                 {badge && (
-                  <span className="absolute top-2.5 start-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-black/65 text-[#E8C868] backdrop-blur-md border border-[#D4AF37]/35">
+                  <span className="absolute top-2.5 start-2.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-black/70 text-[#E8C868] backdrop-blur-md border border-[#D4AF37]/35">
                     {badge}
                   </span>
                 )}
 
-                {/* Bottom Overlay Title + Count + Arrow */}
-                <div className="absolute inset-x-0 bottom-0 p-3 sm:p-4 flex items-end justify-between gap-2 text-start">
-                  <div className="min-w-0">
-                    <h3 className="text-sm sm:text-base font-extrabold text-white line-clamp-1 drop-shadow-sm">
-                      {title}
-                    </h3>
-                    {itemCount > 0 && (
-                      <p className="text-[10px] sm:text-[11px] font-semibold text-white/75 mt-0.5">
-                        {isAr ? `${itemCount} منتج متاح` : `${itemCount} items`}
-                      </p>
-                    )}
-                  </div>
+                <span className="absolute top-2.5 end-2.5 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/90 text-neutral-950 flex items-center justify-center shadow-md group-hover:bg-[#D4AF37] transition-all duration-200 group-hover:scale-105">
+                  <ArrowUpLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4 ltr:rotate-90" />
+                </span>
 
-                  <span className="w-8 h-8 rounded-full bg-white/95 text-neutral-950 flex items-center justify-center shrink-0 shadow-md group-hover:bg-[#D4AF37] group-hover:text-neutral-950 transition-all duration-200 group-hover:scale-105">
-                    <ArrowUpLeft className="h-4 w-4 ltr:rotate-90" />
-                  </span>
+                {/* Full-Width Bottom Overlay Title + Count (zero clipping on mobile!) */}
+                <div className="absolute inset-x-0 bottom-0 p-3 sm:p-4 text-start">
+                  <h3 className="text-[13px] sm:text-base font-extrabold text-white line-clamp-2 leading-snug drop-shadow-sm">
+                    {title}
+                  </h3>
+                  {itemCount > 0 && (
+                    <p className="text-[10px] sm:text-[11px] font-semibold text-white/80 mt-0.5">
+                      {isAr ? `${itemCount} منتج متاح` : `${itemCount} items`}
+                    </p>
+                  )}
                 </div>
               </div>
             </Link>

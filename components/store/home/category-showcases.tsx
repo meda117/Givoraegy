@@ -273,28 +273,28 @@ export function CategoryShowcases({
             {
               icon: CreditCard,
               title: isAr ? 'دفع مرن وآمن' : 'Flexible Payment',
-              sub: isAr ? 'عند الاستلام أو إنستاباي وفودافون كاش' : 'COD, InstaPay & Wallets',
+              sub: isAr ? 'عند الاستلام أو إنستاباي' : 'COD & InstaPay',
             },
             {
               icon: ShieldCheck,
               title: isAr ? 'ضمان جودة واستبدال' : 'Quality Guarantee',
-              sub: isAr ? 'منتجات مختارة بعناية فائقة' : 'Curated & quality checked',
+              sub: isAr ? 'منتجات مختارة بعناية' : 'Curated & checked',
             },
           ].map((perk, idx) => {
             const Icon = perk.icon;
             return (
               <div
                 key={idx}
-                className="flex items-center gap-3 p-3.5 sm:p-4 rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] shadow-xs"
+                className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 p-3 sm:p-4 rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] shadow-xs"
               >
-                <div className="w-10 h-10 rounded-lg bg-neutral-950 text-[#E8C868] dark:bg-white/10 border border-[#D4AF37]/30 flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-neutral-950 text-[#E8C868] dark:bg-white/10 border border-[#D4AF37]/30 flex items-center justify-center shrink-0">
                   <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs sm:text-sm font-extrabold text-[var(--text-main)] leading-snug">
                     {perk.title}
                   </p>
-                  <p className="text-[10px] sm:text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-snug mt-0.5">
                     {perk.sub}
                   </p>
                 </div>

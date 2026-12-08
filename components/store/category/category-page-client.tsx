@@ -455,13 +455,13 @@ function CategoryPageInner({
         <div className="bg-neutral-50/90 dark:bg-[#161616] border border-neutral-200 dark:border-neutral-800 rounded-md p-3 sm:p-4 mb-6 transition-colors space-y-3">
           {/* Top Row on Mobile / Left Side on Desktop: Single-Row Scrollable Filter Chips + Selectors */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            {/* Quick Feature Filter Chips — Smooth Single Horizontal Row (no messy mobile wrapping) */}
-            <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide -mx-1 px-1 pb-0.5">
+            {/* Quick Feature Filter Chips — Clean Wrapping so EVERY chip stays 100% readable on mobile */}
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setFilterDiscount(!filterDiscount)}
                 className={cn(
-                  'h-9 px-3.5 text-xs font-bold rounded-full border transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98]',
+                  'h-8 sm:h-9 px-3 sm:px-3.5 text-[11px] sm:text-xs font-bold rounded-full border transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98]',
                   filterDiscount
                     ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white shadow-xs'
                     : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:border-black dark:hover:border-white'
@@ -476,7 +476,7 @@ function CategoryPageInner({
                 type="button"
                 onClick={() => setFilterBestSeller(!filterBestSeller)}
                 className={cn(
-                  'h-9 px-3.5 text-xs font-bold rounded-full border transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98]',
+                  'h-8 sm:h-9 px-3 sm:px-3.5 text-[11px] sm:text-xs font-bold rounded-full border transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98]',
                   filterBestSeller
                     ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white shadow-xs'
                     : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:border-black dark:hover:border-white'
@@ -492,14 +492,14 @@ function CategoryPageInner({
                   type="button"
                   onClick={() => setFilterCustomizable(!filterCustomizable)}
                   className={cn(
-                    'h-9 px-3.5 text-xs font-bold rounded-full border transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98]',
+                    'h-8 sm:h-9 px-3 sm:px-3.5 text-[11px] sm:text-xs font-bold rounded-full border transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98]',
                     filterCustomizable
                       ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white shadow-xs'
                       : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:border-black dark:hover:border-white'
                   )}
                 >
                   <Printer className="h-3.5 w-3.5" />
-                  <span>{isAr ? 'قابل للطباعة أو الحفر' : 'Printable / Engravable'}</span>
+                  <span>{isAr ? 'طباعة وحفر' : 'Customizable'}</span>
                   {filterCustomizable && <Check className="h-3 w-3" />}
                 </button>
               )}
@@ -508,7 +508,7 @@ function CategoryPageInner({
                 <button
                   type="button"
                   onClick={handleResetFilters}
-                  className="h-9 px-3 text-xs font-bold rounded-full text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/20 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="h-8 sm:h-9 px-3 text-[11px] sm:text-xs font-bold rounded-full text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/20 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                   title={isAr ? 'إعادة ضبط كل الفلاتر' : 'Reset all filters'}
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
@@ -562,7 +562,7 @@ function CategoryPageInner({
         {isLoading ? (
           <ProductGridSkeleton count={8} />
         ) : filteredProducts.length > 0 ? (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6 animate-in fade-in duration-200">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4 md:gap-6 animate-in fade-in duration-200">
             {filteredProducts.map((product) => (
               <ProductCard key={product.id} product={product} locale={locale} />
             ))}
