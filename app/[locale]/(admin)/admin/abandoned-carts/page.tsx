@@ -996,43 +996,44 @@ export default function AdminAbandonedCartsPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {cart.status !== 'recovered' &&
-                          (convertConfirmId === cart.id ? (
-                            <div className="inline-flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-xs border border-emerald-300 dark:border-emerald-700">
-                              <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-200">
-                                نقل لطلبات اليوم؟
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleConvertToOrder(cart)}
-                                disabled={busyId === cart.id}
-                                className="px-2.5 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold rounded-xs cursor-pointer disabled:opacity-50"
-                              >
-                                {busyId === cart.id ? 'جاري النقل...' : 'تأكيد ونقل'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConvertConfirmId(null)}
-                                className="px-1.5 py-0.5 text-[11px] font-bold text-[var(--text-secondary)] cursor-pointer"
-                              >
-                                إلغاء
-                              </button>
-                            </div>
-                          ) : (
+                        {convertConfirmId === cart.id ? (
+                          <div className="inline-flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-xs border border-emerald-300 dark:border-emerald-700">
+                            <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-200">
+                              نقل لطلبات اليوم؟
+                            </span>
                             <button
                               type="button"
-                              onClick={() => {
-                                setDeleteConfirmId(null);
-                                setConvertConfirmId(cart.id);
-                              }}
+                              onClick={() => handleConvertToOrder(cart)}
                               disabled={busyId === cart.id}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xs bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer shadow-2xs transition-colors"
-                              title="تحويل السلة إلى طلب حقيقي ونقله بالكامل إلى طلبات اليوم"
+                              className="px-2.5 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold rounded-xs cursor-pointer disabled:opacity-50"
                             >
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              <span>تم الشراء (نقل لطلبات اليوم)</span>
+                              {busyId === cart.id ? 'جاري النقل...' : 'تأكيد ونقل'}
                             </button>
-                          ))}
+                            <button
+                              type="button"
+                              onClick={() => setConvertConfirmId(null)}
+                              className="px-1.5 py-0.5 text-[11px] font-bold text-[var(--text-secondary)] cursor-pointer"
+                            >
+                              إلغاء
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteConfirmId(null);
+                              setConvertConfirmId(cart.id);
+                            }}
+                            disabled={busyId === cart.id}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xs bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer shadow-2xs transition-colors"
+                            title="تحويل السلة إلى طلب حقيقي ونقله بالكامل إلى طلبات اليوم"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>
+                              {cart.status === 'recovered' ? 'نقل لطلبات اليوم' : 'تم الشراء (نقل لطلبات اليوم)'}
+                            </span>
+                          </button>
+                        )}
                         {cart.status !== 'dismissed' && cart.status !== 'recovered' && (
                           <button
                             type="button"
