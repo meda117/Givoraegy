@@ -30,6 +30,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
+import { invalidateCache } from '@/lib/cache/admin-cache';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatPrice, cn } from '@/lib/utils';
@@ -116,6 +117,11 @@ export default function AdminAbandonedCartsPage() {
   const [statusFilter, setStatusFilter] = useState<'all' | AbandonedCartStatus>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [convertConfirmId, setConvertConfirmId] = useState<string | null>(null);
+  const [convertedBanner, setConvertedBanner] = useState<{
+    orderNumber: string;
+    customerName: string;
+  } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
@@ -350,6 +356,40 @@ export default function AdminAbandonedCartsPage() {
     }
   };
 
+  const handleConvertToOrder = async (cart: AbandonedCart) => {
+    setBusyId(cart.id);
+    try {
+      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/abandoned-carts', {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          id: cart.id,
+          action: 'convert_to_order',
+          cartSnapshot: cart,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'تعذر تحويل السلة إلى طلب');
+      }
+
+      // Remove immediately from Abandoned Carts and clear Orders cache so it appears instantly in Today's Orders
+      setCarts((prev) => prev.filter((c) => c.id !== cart.id));
+      setConvertConfirmId(null);
+      invalidateCache('admin_orders_list');
+      setConvertedBanner({
+        orderNumber: json.orderNumber || '',
+        customerName: cart.customerName || 'العميل',
+      });
+    } catch (err: any) {
+      console.error('Failed to convert abandoned cart to order:', err);
+      alert(`تعذر نقل السلة إلى طلبات اليوم: ${err?.message || ''}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleDelete = async (id: string) => {
     setBusyId(id);
     try {
@@ -467,6 +507,37 @@ export default function AdminAbandonedCartsPage() {
           </div>
         </div>
       </div>
+
+      {convertedBanner && (
+        <div className="p-4 rounded-md border border-emerald-400/60 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm font-bold text-emerald-900 dark:text-emerald-200">
+            <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+            <span>
+              تم تأكيد طلب <strong>{convertedBanner.customerName}</strong> ونقله بالكامل إلى{' '}
+              <strong>طلبات اليوم</strong> برقم{' '}
+              <span className="font-mono" dir="ltr">
+                #{convertedBanner.orderNumber}
+              </span>
+            </span>
+          </div>
+          <div className="flex items-center gap-2 self-end sm:self-auto">
+            <Link
+              href={`/ar/admin/orders?tab=today&order=${encodeURIComponent(convertedBanner.orderNumber)}`}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xs bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors"
+            >
+              <span>فتح الطلب في طلبات اليوم</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </Link>
+            <button
+              type="button"
+              onClick={() => setConvertedBanner(null)}
+              className="px-2 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:opacity-75 cursor-pointer"
+            >
+              إغلاق
+            </button>
+          </div>
+        </div>
+      )}
 
       {loadError && (
         <div className="p-3.5 rounded-md border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/30 flex items-center justify-between gap-3 text-xs font-bold text-red-700 dark:text-red-300">
@@ -924,18 +995,44 @@ export default function AdminAbandonedCartsPage() {
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1.5">
-                        {cart.status !== 'recovered' && (
-                          <button
-                            type="button"
-                            onClick={() => updateCartStatus(cart, 'recovered')}
-                            disabled={busyId === cart.id}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xs border border-emerald-500/40 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 text-[11px] font-bold cursor-pointer"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            <span>تم الشراء</span>
-                          </button>
-                        )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {cart.status !== 'recovered' &&
+                          (convertConfirmId === cart.id ? (
+                            <div className="inline-flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-xs border border-emerald-300 dark:border-emerald-700">
+                              <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-200">
+                                نقل لطلبات اليوم؟
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleConvertToOrder(cart)}
+                                disabled={busyId === cart.id}
+                                className="px-2.5 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold rounded-xs cursor-pointer disabled:opacity-50"
+                              >
+                                {busyId === cart.id ? 'جاري النقل...' : 'تأكيد ونقل'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConvertConfirmId(null)}
+                                className="px-1.5 py-0.5 text-[11px] font-bold text-[var(--text-secondary)] cursor-pointer"
+                              >
+                                إلغاء
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteConfirmId(null);
+                                setConvertConfirmId(cart.id);
+                              }}
+                              disabled={busyId === cart.id}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xs bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer shadow-2xs transition-colors"
+                              title="تحويل السلة إلى طلب حقيقي ونقله بالكامل إلى طلبات اليوم"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              <span>تم الشراء (نقل لطلبات اليوم)</span>
+                            </button>
+                          ))}
                         {cart.status !== 'dismissed' && cart.status !== 'recovered' && (
                           <button
                             type="button"

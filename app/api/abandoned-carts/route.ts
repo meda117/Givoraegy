@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { getAdminSession, verifyFirebaseIdToken } from '@/lib/firebase/admin-auth';
 import { getGoogleServiceAccessToken } from '@/lib/push/fcm-v1';
+import { generateOrderNumber } from '@/lib/utils';
+import { buildPublicTrackingDoc } from '@/lib/firebase/order-tracking';
 import {
   extractBearerToken,
   restGetDoc,
@@ -249,6 +251,203 @@ export async function PATCH(request: NextRequest) {
     }
 
     const nowIso = new Date().toISOString();
+
+    // Admin action: Convert an abandoned cart into a real Order in Today's Orders
+    // and permanently remove it from abandoned_carts!
+    if (body?.action === 'convert_to_order') {
+      const session = await resolveAdminSession(request);
+      if (!session) {
+        return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+      }
+
+      const token = await resolveWriteToken(request);
+      if (!token) {
+        return NextResponse.json({ success: false, error: 'Missing admin credentials' }, { status: 500 });
+      }
+
+      const cartDoc =
+        (await restGetDoc(COLLECTIONS.ABANDONED_CARTS, id, token).catch(() => null)) ||
+        (body?.cartSnapshot && typeof body.cartSnapshot === 'object' ? body.cartSnapshot : null);
+
+      if (!cartDoc) {
+        return NextResponse.json({ success: false, error: 'Abandoned cart not found' }, { status: 404 });
+      }
+
+      const rawItems = Array.isArray(cartDoc.items) ? cartDoc.items : [];
+      const orderItems = rawItems.map((it: any, idx: number) => {
+        const unitPrice = Number(it?.unitPrice) || 0;
+        const customizationPrice = Number(it?.customizationPrice) || 0;
+        const quantity = Math.max(1, Number(it?.quantity) || 1);
+        const nameObj =
+          typeof it?.productName === 'object' && it.productName
+            ? it.productName
+            : typeof it?.name === 'object' && it.name
+            ? it.name
+            : { ar: String(it?.productName || it?.name || 'منتج جيفورا'), en: String(it?.productName || it?.name || 'Givora Product') };
+        const slugStr =
+          typeof it?.productSlug === 'object' && it.productSlug
+            ? it.productSlug.ar || it.productSlug.en || it.productId || ''
+            : String(it?.productSlug || it?.slug || it?.productId || '');
+
+        return stripUndefined({
+          id: it?.id || `item_${idx}_${Date.now()}`,
+          productId: String(it?.productId || ''),
+          name: nameObj,
+          productName: nameObj,
+          slug: slugStr,
+          productImage: String(it?.productImage || it?.image || ''),
+          productType: it?.productType || 'standard',
+          unitPrice,
+          customizationPrice,
+          quantity,
+          totalPrice: (unitPrice + customizationPrice) * quantity,
+          customizationSnapshot: it?.customizationSnapshot || undefined,
+          selectedVariants: it?.selectedVariants || undefined,
+        });
+      });
+
+      const computedSubtotal = orderItems.reduce((sum: number, i: any) => sum + (Number(i.totalPrice) || 0), 0);
+      const subtotal = Number(cartDoc.subtotal) > 0 ? Number(cartDoc.subtotal) : computedSubtotal;
+      const shippingAmount = Math.max(0, Number(cartDoc.shippingFee) || 0);
+      const discountAmount = Math.max(0, Number(cartDoc.discountAmount) || 0);
+      const total =
+        Number(cartDoc.total) > 0
+          ? Number(cartDoc.total)
+          : Math.max(0, subtotal + shippingAmount - discountAmount);
+
+      const customerName = String(cartDoc.customerName || 'عميل جيفورا').trim() || 'عميل جيفورا';
+      const customerPhone = String(cartDoc.phone || cartDoc.whatsapp || '').trim();
+      const customerWhatsapp = String(cartDoc.whatsapp || cartDoc.phone || '').trim();
+      const customerEmail = String(cartDoc.email || '').trim();
+      const paymentMethod = String(cartDoc.paymentMethod || 'cash_on_delivery');
+
+      const orderNumber = generateOrderNumber();
+      const orderId = `order_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+      const combinedNotes = [
+        String(cartDoc.orderNotes || '').trim(),
+        cartDoc.adminNotes ? `ملاحظة الإدارة: ${String(cartDoc.adminNotes).trim()}` : '',
+      ]
+        .filter(Boolean)
+        .join(' — ');
+
+      const orderDoc = stripUndefined({
+        id: orderId,
+        orderNumber,
+        customerId: String(cartDoc.customerId || ''),
+        customerName,
+        customerEmail,
+        email: customerEmail,
+        phone: customerPhone,
+        whatsappNumber: customerWhatsapp,
+        governorateName: String(cartDoc.governorateName || ''),
+        cityName: String(cartDoc.cityName || ''),
+        districtName: String(cartDoc.districtName || ''),
+        shippingAddress: {
+          fullName: customerName,
+          phone: customerPhone,
+          whatsappNumber: customerWhatsapp,
+          email: customerEmail,
+          governorateId: String(cartDoc.governorateId || ''),
+          governorateName: String(cartDoc.governorateName || ''),
+          cityId: String(cartDoc.cityId || ''),
+          cityName: String(cartDoc.cityName || ''),
+          districtId: String(cartDoc.districtId || ''),
+          districtName: String(cartDoc.districtName || ''),
+          street: String(cartDoc.street || ''),
+          buildingNumber: String(cartDoc.buildingNumber || ''),
+          floor: String(cartDoc.floor || ''),
+          apartmentNumber: String(cartDoc.apartmentNumber || ''),
+          landmark: String(cartDoc.landmark || ''),
+          recipientName: String(cartDoc.recipientName || ''),
+        },
+        recipientName: String(cartDoc.recipientName || ''),
+        giftMessage: String(cartDoc.giftMessage || ''),
+        orderNotes: combinedNotes,
+        hidePrice: Boolean(cartDoc.hidePrice),
+        couponCode: String(cartDoc.couponCode || ''),
+        items: orderItems,
+        subtotal,
+        shippingAmount,
+        shippingFee: shippingAmount,
+        discountAmount,
+        total,
+        status: 'confirmed',
+        paymentMethod,
+        paymentStatus: 'pending',
+        paymentVerificationStatus: 'pending',
+        advanceShippingRequired: false,
+        advanceShippingAmount: 0,
+        remainingAmountDue: total,
+        paymentReceipt: null,
+        source: 'abandoned_cart_conversion',
+        convertedFromAbandonedCartId: id,
+        timeline: [
+          {
+            id: `evt_${Date.now()}`,
+            status: 'confirmed',
+            note: 'تم تأكيد الطلب وتحويله من السلات غير المكتملة بواسطة الإدارة',
+            isInternal: false,
+            createdAt: nowIso,
+            createdBy: session.email || 'admin',
+          },
+        ],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+
+      // 1. Create the real order in `orders/{orderId}`
+      await restSetDoc(COLLECTIONS.ORDERS, orderId, orderDoc, token, false);
+
+      // 2. Create public tracking mirror in `order_tracking/{orderNumber}`
+      try {
+        const trackingDoc = stripUndefined(buildPublicTrackingDoc(orderId, orderDoc));
+        await restSetDoc(COLLECTIONS.ORDER_TRACKING, trackingDoc.orderNumber, trackingDoc, token, true);
+      } catch (trackErr) {
+        console.warn('[AbandonedCarts convert] order_tracking sync warning:', trackErr);
+      }
+
+      // 3. Sync customer profile in `customers/{customerKey}`
+      const customerKey =
+        String(cartDoc.customerId || '').trim() ||
+        customerPhone.replace(/\D/g, '') ||
+        (customerEmail ? customerEmail.replace(/[@.]/g, '_') : '');
+      if (customerKey) {
+        try {
+          await restSetDoc(
+            COLLECTIONS.CUSTOMERS,
+            customerKey,
+            stripUndefined({
+              uid: String(cartDoc.customerId || customerKey),
+              displayName: customerName,
+              name: customerName,
+              email: customerEmail,
+              phone: customerPhone,
+              whatsappNumber: customerWhatsapp,
+              governorate: String(cartDoc.governorateName || ''),
+              city: String(cartDoc.cityName || ''),
+              lastOrderDate: nowIso,
+              lastActiveAt: nowIso,
+              updatedAt: nowIso,
+            }),
+            token,
+            true
+          );
+        } catch (custErr) {
+          console.warn('[AbandonedCarts convert] customer sync warning:', custErr);
+        }
+      }
+
+      // 4. Permanently remove the converted cart from `abandoned_carts`
+      await restDeleteDoc(COLLECTIONS.ABANDONED_CARTS, id, token);
+
+      return NextResponse.json({
+        success: true,
+        orderId,
+        orderNumber,
+        convertedCartId: id,
+      });
+    }
 
     // Admin status or note update
     if (body?.action === 'admin_update') {
