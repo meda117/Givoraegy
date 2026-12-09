@@ -6,6 +6,7 @@
 
 import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
+import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { EGYPTIAN_GOVERNORATES } from '@/lib/data/egyptian-locations';
 
@@ -140,11 +141,12 @@ export async function saveShippingConfig(payload: {
     freeShippingThreshold: payload.globalThreshold,
   };
 
-  // 1. Primary path: Authenticated server API (Admin SDK)
+  // 1. Primary path: Authenticated server API (Admin SDK / Firestore REST)
   try {
+    const authHeaders = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
     const res = await fetch('/api/admin/settings', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders,
       body: JSON.stringify({
         docId: 'shipping',
         data: cleanShipping,

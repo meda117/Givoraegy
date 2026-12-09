@@ -235,9 +235,188 @@ export function AdminOrdersClient({
   const [viewingImageTitle, setViewingImageTitle] = useState<string>('معاينة الصورة');
 
   const copyToClipboard = (text: string, key: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 2500);
+    const finish = () => {
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 2500);
+    };
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(text)
+        .then(finish)
+        .catch(() => {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            finish();
+          } catch {}
+        });
+      return;
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      finish();
+    } catch {}
+  };
+
+  const buildFullOrderSummary = (order: RealAdminOrder): string => {
+    const fmt = (n: number) => `${(Number.isFinite(n) ? n : 0).toLocaleString('en-US')} ج.م`;
+    const statusLabel = STATUS_CONFIG[order.status]?.labelAr || order.status;
+    const paymentLabel =
+      order.paymentMethod === 'cash_on_delivery'
+        ? order.advanceShippingRequired
+          ? 'الدفع عند الاستلام (مع تحويل مقدم الشحن)'
+          : 'الدفع عند الاستلام'
+        : order.paymentMethod === 'instapay'
+        ? 'إنستاباي (InstaPay)'
+        : order.paymentMethod === 'wallets'
+        ? 'محفظة إلكترونية'
+        : order.paymentMethod;
+
+    const isDigitalFull = order.paymentMethod !== 'cash_on_delivery';
+    const advanceAmt = Number(order.advanceShippingAmount) || Number(order.shippingAmount) || 0;
+
+    let paidAmount = 0;
+    let remainingAmount = Number(order.total) || 0;
+    let paidNote = 'لم يتم الدفع مسبقاً';
+
+    if (isDigitalFull) {
+      if (order.paymentStatus === 'paid' || order.paymentVerificationStatus === 'verified') {
+        paidAmount = Number(order.total) || 0;
+        remainingAmount = 0;
+        paidNote = 'مدفوع بالكامل ومؤكد ✓';
+      } else if (order.paymentReceipt?.url) {
+        paidAmount = Number(order.total) || 0;
+        remainingAmount = 0;
+        paidNote = 'تم رفع إيصال التحويل بالكامل (قيد المراجعة)';
+      } else {
+        paidAmount = 0;
+        remainingAmount = Number(order.total) || 0;
+        paidNote = 'بانتظار التحويل';
+      }
+    } else if (order.advanceShippingRequired && advanceAmt > 0) {
+      const rem = Math.max(
+        0,
+        order.remainingAmountDue !== undefined && order.remainingAmountDue !== null
+          ? Number(order.remainingAmountDue)
+          : (Number(order.total) || 0) - advanceAmt
+      );
+      if (order.paymentStatus === 'advance_paid' || order.paymentVerificationStatus === 'verified') {
+        paidAmount = advanceAmt;
+        remainingAmount = rem;
+        paidNote = 'مقدم شحن مؤكد ✓';
+      } else if (order.paymentReceipt?.url) {
+        paidAmount = advanceAmt;
+        remainingAmount = rem;
+        paidNote = 'مقدم شحن بإيصال مرفوع (قيد المراجعة)';
+      } else {
+        paidAmount = 0;
+        remainingAmount = Number(order.total) || 0;
+        paidNote = `مطلوب مقدم شحن ${fmt(advanceAmt)} — لم يُرفع إيصال بعد`;
+      }
+    }
+
+    const totalPieces = order.items.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0);
+    const createdStr = (() => {
+      try {
+        return new Date(order.createdAt).toLocaleString('ar-EG', {
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+      } catch {
+        return order.createdAt || '';
+      }
+    })();
+
+    const locationLine = [order.governorateName, order.cityName, order.districtName]
+      .filter(Boolean)
+      .join(' - ');
+    const streetDetails = [
+      order.street,
+      order.buildingNumber ? `عمارة ${order.buildingNumber}` : '',
+      order.floor ? `الدور ${order.floor}` : '',
+      order.apartmentNumber ? `شقة ${order.apartmentNumber}` : '',
+    ]
+      .filter(Boolean)
+      .join('، ');
+
+    const itemLines = order.items.map((item, idx) => {
+      const name = item.productName?.ar || item.productName?.en || 'منتج';
+      const qty = Number(item.quantity) || 1;
+      const unitTotal = (Number(item.unitPrice) || 0) + (Number(item.customizationPrice) || 0);
+      const lineTotal = unitTotal * qty;
+      const snap = item.customizationSnapshot as any;
+      const extras: string[] = [];
+      if (snap?.selectedAttributes && typeof snap.selectedAttributes === 'object') {
+        Object.entries(snap.selectedAttributes).forEach(([k, v]) => {
+          if (v) extras.push(`${k}: ${v}`);
+        });
+      } else {
+        if (snap?.selectedColor) extras.push(`اللون: ${snap.selectedColor}`);
+        if (snap?.selectedSize) extras.push(`المقاس: ${snap.selectedSize}`);
+        if (snap?.selectedMaterial) extras.push(`الخامة: ${snap.selectedMaterial}`);
+        if (snap?.selectedShape) extras.push(`الشكل: ${snap.selectedShape}`);
+      }
+      const engraveText = snap?.nameToEngrave || snap?.customerText || snap?.engravingText;
+      if (engraveText) extras.push(`النقش/التخصيص: ${engraveText}`);
+      if (snap?.engravingDate) extras.push(`التاريخ: ${snap.engravingDate}`);
+
+      const baseLine = `${idx + 1}. ${name} × ${qty} — ${fmt(lineTotal)}`;
+      return extras.length > 0 ? `${baseLine}\n   ↳ ${extras.join(' | ')}` : baseLine;
+    });
+
+    const lines: string[] = [
+      `📦 تفاصيل الطلب #${order.orderNumber}`,
+      `📅 التاريخ: ${createdStr}`,
+      `📌 الحالة: ${statusLabel}`,
+      '',
+      `👤 بيانات العميل:`,
+      `• الاسم: ${order.customerName || '—'}`,
+      `• الموبايل: ${order.phone || '—'}`,
+      ...(order.whatsappNumber && order.whatsappNumber !== order.phone
+        ? [`• واتساب: ${order.whatsappNumber}`]
+        : []),
+      ...(order.email ? [`• البريد الإلكتروني: ${order.email}`] : []),
+      ...(order.recipientName ? [`• اسم المستلم: ${order.recipientName}`] : []),
+      '',
+      `📍 عنوان التوصيل:`,
+      ...(locationLine ? [`• المنطقة: ${locationLine}`] : []),
+      ...(streetDetails ? [`• العنوان: ${streetDetails}`] : []),
+      ...(order.landmark ? [`• علامة مميزة: ${order.landmark}`] : []),
+      '',
+      `🛍️ المنتجات (${totalPieces} قطعة):`,
+      ...itemLines,
+      ...(order.giftMessage ? ['', `🎁 رسالة الإهداء: ${order.giftMessage}`] : []),
+      ...(order.orderNotes ? [`📝 ملاحظات العميل: ${order.orderNotes}`] : []),
+      '',
+      `💰 التفاصيل المالية:`,
+      `• طريقة الدفع: ${paymentLabel}`,
+      `• إجمالي المنتجات: ${fmt(order.subtotal)}`,
+      `• مصاريف الشحن: ${order.shippingAmount > 0 ? fmt(order.shippingAmount) : 'مجاني (0 ج.م)'}`,
+      ...(order.discountAmount > 0 ? [`• الخصم: -${fmt(order.discountAmount)}`] : []),
+      `• الإجمالي الكلي: ${fmt(order.total)}`,
+      `• المدفوع مسبقاً: ${fmt(paidAmount)} (${paidNote})`,
+      `• المتبقي عند الاستلام: ${remainingAmount > 0 ? fmt(remainingAmount) : '0 ج.م (مدفوع بالكامل)'}`,
+    ];
+
+    return lines.join('\n');
   };
 
   const normalizeOrderDoc = (id: string, data: any): RealAdminOrder => {
@@ -1081,41 +1260,66 @@ export function AdminOrdersClient({
                     </select>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-neutral-100 dark:border-neutral-800">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedOrder(order)}
-                      className="h-9 rounded-xs bg-neutral-900 text-white dark:bg-white dark:text-black text-[11px] font-bold inline-flex items-center justify-center gap-1"
-                    >
-                      <Eye className="h-3.5 w-3.5" />
-                      <span>التفاصيل</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => printShippingWaybill(order, storeInfo)}
-                      className="h-9 rounded-xs border border-neutral-300 dark:border-neutral-700 text-neutral-900 dark:text-white text-[11px] font-bold inline-flex items-center justify-center gap-1"
-                    >
-                      <Printer className="h-3.5 w-3.5" />
-                      <span>بوليصة</span>
-                    </button>
-                    <a
-                      href={getWhatsAppLink(order)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="h-9 rounded-xs bg-emerald-600 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1"
-                    >
-                      <MessageCircle className="h-3.5 w-3.5" />
-                      <span>واتساب</span>
-                    </a>
-                    <button
-                      type="button"
-                      disabled={deletingOrderId === order.id}
-                      onClick={() => handleDeleteOrder(order)}
-                      className="h-9 rounded-xs border border-red-300 dark:border-red-900 bg-red-500/10 text-red-600 dark:text-red-400 text-[11px] font-bold inline-flex items-center justify-center gap-1 disabled:opacity-50"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>حذف</span>
-                    </button>
+                  <div className="space-y-1.5 pt-2 border-t border-neutral-100 dark:border-neutral-800">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedOrder(order)}
+                        className="h-9 rounded-xs bg-neutral-900 text-white dark:bg-white dark:text-black text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        <span>التفاصيل</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(buildFullOrderSummary(order), `full_order_${order.id}`)}
+                        className={`h-9 rounded-xs border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                          copiedKey === `full_order_${order.id}`
+                            ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                            : 'border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white'
+                        }`}
+                      >
+                        {copiedKey === `full_order_${order.id}` ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            <span>تم نسخ الطلب ✓</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            <span>نسخ تفاصيل الطلب</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => printShippingWaybill(order, storeInfo)}
+                        className="h-9 rounded-xs border border-neutral-300 dark:border-neutral-700 text-neutral-900 dark:text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                        <span>بوليصة</span>
+                      </button>
+                      <a
+                        href={getWhatsAppLink(order)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-9 rounded-xs bg-emerald-600 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        <span>واتساب</span>
+                      </a>
+                      <button
+                        type="button"
+                        disabled={deletingOrderId === order.id}
+                        onClick={() => handleDeleteOrder(order)}
+                        className="h-9 rounded-xs border border-red-300 dark:border-red-900 bg-red-500/10 text-red-600 dark:text-red-400 text-[11px] font-bold inline-flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>حذف</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -1288,6 +1492,23 @@ export function AdminOrdersClient({
                           <div className="flex items-center justify-end gap-1.5">
                             <button
                               type="button"
+                              onClick={() => copyToClipboard(buildFullOrderSummary(order), `row_full_${order.id}`)}
+                              className={`p-1.5 rounded-xs border transition-colors cursor-pointer ${
+                                copiedKey === `row_full_${order.id}`
+                                  ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                  : 'border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-900 hover:text-white dark:hover:bg-white dark:hover:text-black'
+                              }`}
+                              title={isAr ? 'نسخ كل تفاصيل الطلب والعميل والحساب' : 'Copy full order summary'}
+                            >
+                              {copiedKey === `row_full_${order.id}` ? (
+                                <Check className="h-4 w-4" />
+                              ) : (
+                                <Copy className="h-4 w-4" />
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
                               onClick={() => printShippingWaybill(order, storeInfo)}
                               className="p-1.5 rounded-xs border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-900 hover:text-white dark:hover:bg-white dark:hover:text-black transition-colors cursor-pointer"
                               title={isAr ? 'طباعة بوليصة شحن' : 'Print Shipping Waybill'}
@@ -1396,6 +1617,28 @@ export function AdminOrdersClient({
 
                 {/* Primary Action Buttons */}
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(buildFullOrderSummary(selectedOrder), 'modal_full_order')}
+                    className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xs border font-extrabold text-xs transition-colors shadow-xs cursor-pointer ${
+                      copiedKey === 'modal_full_order'
+                        ? 'border-emerald-500 bg-emerald-600 text-white'
+                        : 'border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-950 dark:text-white hover:border-black dark:hover:border-white'
+                    }`}
+                  >
+                    {copiedKey === 'modal_full_order' ? (
+                      <>
+                        <Check className="h-4 w-4" />
+                        <span>{isAr ? 'تم نسخ كل التفاصيل ✓' : 'Full Order Copied ✓'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-4 w-4" />
+                        <span>{isAr ? 'نسخ كل تفاصيل الطلب' : 'Copy Full Order'}</span>
+                      </>
+                    )}
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => printShippingWaybill(selectedOrder, storeInfo)}

@@ -1,16 +1,48 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { Truck, Search, Edit2, Check, X, ShieldCheck, RefreshCw } from 'lucide-react';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { adminClientDb as db } from '@/lib/firebase/client';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { formatPrice } from '@/lib/utils';
-import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
+import { getCachedData, setCachedData } from '@/lib/cache/admin-cache';
 import { EGYPTIAN_GOVERNORATES } from '@/lib/data/egyptian-locations';
 import { saveShippingConfig } from '@/lib/shipping/config';
 import type { Locale } from '@/types';
+
+/**
+ * Converts Eastern Arabic (٠-٩) and Persian/Urdu (۰-۹) digits + Arabic decimal comma
+ * into standard Western ASCII digits (0-9) so numbers can be typed & edited smoothly
+ * on any Arabic or English keyboard across Android, iOS, and Desktop.
+ */
+function normalizeNumericInput(raw: string, allowDecimal = false): string {
+  const western = String(raw ?? '')
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[٫,]/g, '.');
+
+  if (!allowDecimal) {
+    return western.replace(/[^0-9]/g, '');
+  }
+
+  let out = '';
+  let dotSeen = false;
+  for (const ch of western) {
+    if (ch >= '0' && ch <= '9') {
+      out += ch;
+    } else if (ch === '.' && !dotSeen) {
+      out += '.';
+      dotSeen = true;
+    }
+  }
+  return out;
+}
+
+function formatWesternAmount(value: number): string {
+  const num = Number.isFinite(value) ? value : 0;
+  return `${num.toLocaleString('en-US')} ج.م`;
+}
 
 interface EditableGovernorateShipping {
   id: string;
@@ -46,12 +78,14 @@ export default function AdminShippingPage() {
   const cached = getCachedData<{ list: EditableGovernorateShipping[]; threshold: string; enabled?: boolean }>(CACHE_KEY);
   const [shippingList, setShippingList] = useState<EditableGovernorateShipping[]>(cached?.list || DEFAULT_SHIPPING);
   const [search, setSearch] = useState('');
-  const [globalThreshold, setGlobalThreshold] = useState(cached?.threshold || '1000');
+  const [globalThreshold, setGlobalThreshold] = useState(
+    normalizeNumericInput(cached?.threshold || '1000', true) || '1000'
+  );
   const [freeShippingEnabled, setFreeShippingEnabled] = useState(cached?.enabled ?? false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editFee, setEditFee] = useState<number>(50);
-  const [editMinDays, setEditMinDays] = useState<number>(1);
-  const [editMaxDays, setEditMaxDays] = useState<number>(2);
+  const [editFee, setEditFee] = useState<string>('50');
+  const [editMinDays, setEditMinDays] = useState<string>('1');
+  const [editMaxDays, setEditMaxDays] = useState<string>('2');
   const [isLoading, setIsLoading] = useState(!cached);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -99,7 +133,8 @@ export default function AdminShippingPage() {
   ) => {
     setIsSaving(true);
     setSaveError(null);
-    const parsedThreshold = parseFloat(threshold) || 1000;
+    const cleanThreshold = normalizeNumericInput(threshold, true);
+    const parsedThreshold = parseFloat(cleanThreshold) || 1000;
     try {
       await saveShippingConfig({
         freeShippingEnabled: enabled,
@@ -107,7 +142,7 @@ export default function AdminShippingPage() {
         governorates: updatedList,
       });
 
-      setCachedData(CACHE_KEY, { list: updatedList, threshold, enabled });
+      setCachedData(CACHE_KEY, { list: updatedList, threshold: String(parsedThreshold), enabled });
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2500);
     } catch (err: any) {
@@ -127,15 +162,22 @@ export default function AdminShippingPage() {
 
   const startEdit = (item: EditableGovernorateShipping) => {
     setEditingId(item.id);
-    setEditFee(item.fee);
-    setEditMinDays(item.deliveryMin);
-    setEditMaxDays(item.deliveryMax);
+    setEditFee(String(item.fee ?? 0));
+    setEditMinDays(String(item.deliveryMin ?? 1));
+    setEditMaxDays(String(item.deliveryMax ?? 2));
   };
 
   const saveEdit = async (id: string) => {
+    const parsedFee = parseFloat(normalizeNumericInput(editFee, true));
+    const safeFee = Number.isFinite(parsedFee) && parsedFee >= 0 ? parsedFee : 0;
+    const parsedMin = parseInt(normalizeNumericInput(editMinDays, false), 10);
+    const safeMin = Number.isFinite(parsedMin) && parsedMin > 0 ? parsedMin : 1;
+    const parsedMax = parseInt(normalizeNumericInput(editMaxDays, false), 10);
+    const safeMax = Number.isFinite(parsedMax) && parsedMax >= safeMin ? parsedMax : Math.max(safeMin, 2);
+
     const nextList = shippingList.map((item) =>
       item.id === id
-        ? { ...item, fee: editFee, deliveryMin: editMinDays, deliveryMax: editMaxDays }
+        ? { ...item, fee: safeFee, deliveryMin: safeMin, deliveryMax: safeMax }
         : item
     );
     setShippingList(nextList);
@@ -158,10 +200,12 @@ export default function AdminShippingPage() {
   };
 
   const applyGlobalThreshold = async () => {
-    const thresholdNum = parseFloat(globalThreshold) || 1000;
+    const clean = normalizeNumericInput(globalThreshold, true);
+    const thresholdNum = parseFloat(clean) || 1000;
+    setGlobalThreshold(String(thresholdNum));
     const nextList = shippingList.map((item) => ({ ...item, freeThreshold: thresholdNum }));
     setShippingList(nextList);
-    await persistToFirestore(nextList, globalThreshold, freeShippingEnabled);
+    await persistToFirestore(nextList, String(thresholdNum), freeShippingEnabled);
   };
 
   return (
@@ -252,10 +296,14 @@ export default function AdminShippingPage() {
           <div className="flex items-center gap-2">
             <div className="w-32">
               <Input
-                type="number"
+                type="text"
+                inputMode="decimal"
+                dir="ltr"
+                lang="en"
                 value={globalThreshold}
-                onChange={(e) => setGlobalThreshold(e.target.value)}
+                onChange={(e) => setGlobalThreshold(normalizeNumericInput(e.target.value, true))}
                 placeholder="1000"
+                className="font-mono text-center"
               />
             </div>
             <span className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">ج.م</span>
@@ -314,18 +362,27 @@ export default function AdminShippingPage() {
 
                     <td>
                       {isEditing ? (
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1.5">
                           <input
-                            type="number"
+                            type="text"
+                            inputMode="decimal"
+                            dir="ltr"
+                            lang="en"
                             value={editFee}
-                            onChange={(e) => setEditFee(parseFloat(e.target.value) || 0)}
-                            className="w-16 h-8 px-2 rounded-xs border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white font-mono text-xs"
+                            onChange={(e) => setEditFee(normalizeNumericInput(e.target.value, true))}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') saveEdit(gov.id);
+                              if (e.key === 'Escape') setEditingId(null);
+                            }}
+                            placeholder="0"
+                            className="w-24 h-9 px-2.5 rounded-xs border-2 border-neutral-900 dark:border-neutral-300 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white font-mono font-bold text-center text-sm"
+                            autoFocus
                           />
-                          <span className="text-[10px]">ج.م</span>
+                          <span className="text-[11px] font-bold">ج.م</span>
                         </div>
                       ) : (
-                        <span className="font-semibold text-xs text-neutral-900 dark:text-white">
-                          {formatPrice(gov.fee, 'EGP', locale)}
+                        <span className="font-mono font-bold text-xs text-neutral-900 dark:text-white" dir="ltr">
+                          {formatWesternAmount(gov.fee)}
                         </span>
                       )}
                     </td>
@@ -334,29 +391,43 @@ export default function AdminShippingPage() {
                       {isEditing ? (
                         <div className="flex items-center gap-1">
                           <input
-                            type="number"
+                            type="text"
+                            inputMode="numeric"
+                            dir="ltr"
+                            lang="en"
                             value={editMinDays}
-                            onChange={(e) => setEditMinDays(parseInt(e.target.value) || 1)}
-                            className="w-10 h-8 px-1.5 rounded-xs border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white font-mono text-center text-xs"
+                            onChange={(e) => setEditMinDays(normalizeNumericInput(e.target.value, false))}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') saveEdit(gov.id);
+                              if (e.key === 'Escape') setEditingId(null);
+                            }}
+                            className="w-12 h-9 px-1.5 rounded-xs border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white font-mono font-bold text-center text-xs"
                           />
                           <span>-</span>
                           <input
-                            type="number"
+                            type="text"
+                            inputMode="numeric"
+                            dir="ltr"
+                            lang="en"
                             value={editMaxDays}
-                            onChange={(e) => setEditMaxDays(parseInt(e.target.value) || 2)}
-                            className="w-10 h-8 px-1.5 rounded-xs border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white font-mono text-center text-xs"
+                            onChange={(e) => setEditMaxDays(normalizeNumericInput(e.target.value, false))}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') saveEdit(gov.id);
+                              if (e.key === 'Escape') setEditingId(null);
+                            }}
+                            className="w-12 h-9 px-1.5 rounded-xs border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white font-mono font-bold text-center text-xs"
                           />
                           <span className="text-[10px]">{isAr ? 'أيام' : 'days'}</span>
                         </div>
                       ) : (
-                        <span>
+                        <span className="font-mono">
                           {gov.deliveryMin} - {gov.deliveryMax} {isAr ? 'أيام عمل' : 'business days'}
                         </span>
                       )}
                     </td>
 
                     <td className="text-emerald-600 dark:text-emerald-400 font-semibold text-xs">
-                      {isAr ? `فوق ${gov.freeThreshold} ج.م` : `Over ${gov.freeThreshold} EGP`}
+                      {isAr ? `فوق ${Number(gov.freeThreshold || 0).toLocaleString('en-US')} ج.م` : `Over ${gov.freeThreshold} EGP`}
                     </td>
 
                     <td>
