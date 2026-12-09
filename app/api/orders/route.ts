@@ -6,6 +6,7 @@ import { COLLECTIONS } from '@/lib/firebase/collections';
 import { getAdminSession } from '@/lib/firebase/admin-auth';
 import { buildPublicTrackingDoc, normalizeOrderCode } from '@/lib/firebase/order-tracking';
 import { sendLuxuryPushNotification } from '@/lib/push/server';
+import { getGoogleServiceAccessToken } from '@/lib/push/fcm-v1';
 import {
   checkFreeShippingClaims,
   recordFreeShippingClaims,
@@ -239,6 +240,78 @@ export async function POST(request: NextRequest) {
       }
     } catch (trackErr) {
       console.warn('Failed to write order_tracking mirror (non-fatal):', trackErr);
+    }
+
+    // 1c. Clean up abandoned cart records immediately on the server so normal completed orders
+    // NEVER remain inside the Admin Abandoned Carts list!
+    // (Only carts that were truly contacted by admin or restored via ?recover= are kept as 'recovered'.)
+    try {
+      const sa = await getGoogleServiceAccessToken().catch(() => null);
+      const cleanupToken = sa?.accessToken;
+      if (cleanupToken) {
+        const submittedCartId = typeof body.abandonedCartId === 'string' ? body.abandonedCartId.trim() : '';
+        const wasRecoveredSession = Boolean(body.wasRecoveredSession);
+        const orderPhoneDigits = String(customerPhone || '').replace(/\D/g, '');
+        const orderWaDigits = String(customerWhatsapp || '').replace(/\D/g, '');
+        const orderUid = typeof body.customerId === 'string' ? body.customerId.trim() : '';
+
+        const handleCompletedCartDoc = async (cartDoc: Record<string, any>) => {
+          const cid = String(cartDoc.id || '').trim();
+          if (!cid) return;
+          const isTrueRecovery =
+            (submittedCartId && cid === submittedCartId && wasRecoveredSession) ||
+            cartDoc.status === 'contacted' ||
+            cartDoc.status === 'recovered';
+
+          if (isTrueRecovery) {
+            await restSetDoc(
+              COLLECTIONS.ABANDONED_CARTS,
+              cid,
+              {
+                status: 'recovered',
+                recoveredAt: nowIso,
+                recoveredOrderNumber: orderNumber,
+                updatedAt: nowIso,
+              },
+              cleanupToken,
+              true
+            ).catch(() => {});
+          } else {
+            await restDeleteDoc(COLLECTIONS.ABANDONED_CARTS, cid, cleanupToken).catch(() => {});
+          }
+        };
+
+        const handledIds = new Set<string>();
+        if (submittedCartId && submittedCartId.length >= 16) {
+          const exactDoc = await restGetDoc(COLLECTIONS.ABANDONED_CARTS, submittedCartId, cleanupToken).catch(() => null);
+          if (exactDoc) {
+            handledIds.add(submittedCartId);
+            await handleCompletedCartDoc(exactDoc);
+          }
+        }
+
+        // Also sweep any other uncontacted abandoned cart belonging to this same customer (same UID or phone)
+        if (orderPhoneDigits.length >= 8 || orderWaDigits.length >= 8 || orderUid) {
+          const allCarts = await restListCollection(COLLECTIONS.ABANDONED_CARTS, cleanupToken, 300).catch(() => []);
+          for (const c of allCarts) {
+            if (!c?.id || handledIds.has(c.id)) continue;
+            if (c.status && c.status !== 'abandoned' && c.status !== 'contacted') continue;
+            const cPhone = String(c.phone || '').replace(/\D/g, '');
+            const cWa = String(c.whatsapp || '').replace(/\D/g, '');
+            const cUid = String(c.customerId || '').trim();
+            const phoneMatches =
+              (orderPhoneDigits.length >= 8 && (cPhone === orderPhoneDigits || cWa === orderPhoneDigits)) ||
+              (orderWaDigits.length >= 8 && (cPhone === orderWaDigits || cWa === orderWaDigits));
+            const uidMatches = Boolean(orderUid && cUid && cUid === orderUid);
+            if (phoneMatches || uidMatches) {
+              handledIds.add(c.id);
+              await handleCompletedCartDoc(c);
+            }
+          }
+        }
+      }
+    } catch (cleanupErr) {
+      console.warn('Abandoned cart cleanup after order failed (non-fatal):', cleanupErr);
     }
 
     // 2. Synchronize customer profile in customers collection

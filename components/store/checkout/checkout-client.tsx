@@ -210,6 +210,9 @@ export function CheckoutClient({
 
   // Abandoned cart recovery & live capture state
   const abandonedCartIdRef = useRef<string>('');
+  const isRecoveredSessionRef = useRef<boolean>(false);
+  const orderSubmittedRef = useRef<boolean>(false);
+  const captureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingRecoveredCityRef = useRef<{ cityId?: string; districtId?: string } | null>(null);
   const lastCapturedHashRef = useRef<string>('');
   const latestPayloadRef = useRef<Record<string, any> | null>(null);
@@ -542,8 +545,9 @@ export function CheckoutClient({
 
     if (recoverId && recoverId.length >= 16) {
       abandonedCartIdRef.current = recoverId;
+      isRecoveredSessionRef.current = true;
       try {
-        localStorage.setItem('givora_abandoned_cart_id', recoverId);
+        localStorage.setItem(ABANDONED_CART_STORAGE_KEY, recoverId);
       } catch (_) {}
 
       setIsRecoveringCart(true);
@@ -630,8 +634,12 @@ export function CheckoutClient({
 
   // ── 2. Auto-Capture Abandoned Checkout Data (Debounced + Keepalive + SendBeacon on Tab Close) ──
   useEffect(() => {
-    if (orderSuccess || cartItems.length === 0) {
+    if (orderSuccess || orderSubmittedRef.current || cartItems.length === 0) {
       latestPayloadRef.current = null;
+      if (captureTimerRef.current) {
+        clearTimeout(captureTimerRef.current);
+        captureTimerRef.current = null;
+      }
       return;
     }
 
@@ -713,6 +721,7 @@ export function CheckoutClient({
     if (hash === lastCapturedHashRef.current) return;
 
     const timer = setTimeout(() => {
+      if (orderSubmittedRef.current) return;
       fetch('/api/abandoned-carts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -726,8 +735,12 @@ export function CheckoutClient({
         })
         .catch(() => {});
     }, 750);
+    captureTimerRef.current = timer;
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      if (captureTimerRef.current === timer) captureTimerRef.current = null;
+    };
   }, [
     orderSuccess,
     cartItems,
@@ -768,7 +781,7 @@ export function CheckoutClient({
   useEffect(() => {
     const flushOnLeave = () => {
       const payload = latestPayloadRef.current;
-      if (!payload || orderSuccess) return;
+      if (!payload || orderSuccess || orderSubmittedRef.current) return;
       const serialized = JSON.stringify(payload);
       if (serialized === lastCapturedHashRef.current) return;
       try {
@@ -797,11 +810,20 @@ export function CheckoutClient({
   const markAbandonedCartRecovered = (completedOrderNum: string) => {
     const id = abandonedCartIdRef.current;
     latestPayloadRef.current = null;
+    orderSubmittedRef.current = true;
+    if (captureTimerRef.current) {
+      clearTimeout(captureTimerRef.current);
+      captureTimerRef.current = null;
+    }
     if (id && id.length >= 16) {
       fetch('/api/abandoned-carts', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, recoveredOrderNumber: completedOrderNum }),
+        body: JSON.stringify({
+          id,
+          recoveredOrderNumber: completedOrderNum,
+          wasRecoveredSession: isRecoveredSessionRef.current,
+        }),
         keepalive: true,
       }).catch(() => {});
     }
@@ -974,6 +996,14 @@ export function CheckoutClient({
       return;
     }
 
+    // Freeze abandoned-cart auto-capture immediately as submission starts so no late POST re-creates it!
+    orderSubmittedRef.current = true;
+    latestPayloadRef.current = null;
+    if (captureTimerRef.current) {
+      clearTimeout(captureTimerRef.current);
+      captureTimerRef.current = null;
+    }
+
     // 1. Calculate and capture all snapshot values while cartItems is still populated!
     const currentSubtotal = subtotal;
     const currentShippingFee = shippingFee;
@@ -1143,6 +1173,8 @@ export function CheckoutClient({
         orderedFromApp: isStandalone,
         appFirstOrderFreeShippingApplied: isEligibleForAppFreeShipping,
         deviceId: deviceId || '',
+        abandonedCartId: abandonedCartIdRef.current || '',
+        wasRecoveredSession: isRecoveredSessionRef.current,
         paymentReceipt: receipt
           ? {
               url: receipt.url,
@@ -1167,6 +1199,7 @@ export function CheckoutClient({
 
       // STRICT RECEIPT REJECTION FROM SERVER: never bypass via client fallback!
       if (res.status === 400 && resData?.code === 'RECEIPT_REQUIRED') {
+        orderSubmittedRef.current = false;
         setPaymentMethodChosen(true);
         setCurrentStep(2);
         setReceiptError(
@@ -1179,6 +1212,7 @@ export function CheckoutClient({
       // STRICT ANTI-ABUSE REJECTION: If server detected repeat 1st-order free shipping attempt,
       // DO NOT bypass via Firestore fallback — immediately refresh real shipping fee & notify customer!
       if (res.status === 409 && resData?.code === 'APP_FREE_SHIPPING_ALREADY_USED') {
+        orderSubmittedRef.current = false;
         await recheckEligibility({
           phone: data.phone,
           whatsapp: useSameWhatsApp ? data.phone : (data.whatsappNumber || data.phone),
@@ -1341,6 +1375,7 @@ export function CheckoutClient({
       setOrderSuccess(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
+      orderSubmittedRef.current = false;
       console.error('Order submission failed completely:', err);
       alert(
         isAr

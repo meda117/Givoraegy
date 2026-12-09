@@ -276,12 +276,23 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ success: true, id, ...patch });
     }
 
-    // Shopper completed checkout -> mark recovered
+    // Shopper completed checkout:
+    // - If the cart was genuinely contacted by admin or opened via a recovery link (?recover=),
+    //   mark it as 'recovered' so the recovery KPI tracks real recovered revenue.
+    // - If it was a normal checkout session completed directly by the shopper, DELETE it so
+    //   completed orders never clutter the Abandoned Carts list!
     const recoveredOrderNumber = clampStr(body?.recoveredOrderNumber, 100);
+    const wasRecoveredSession = Boolean(body?.wasRecoveredSession);
     const token = await resolveWriteToken(request);
     const existing = await restGetDoc(COLLECTIONS.ABANDONED_CARTS, id, token).catch(() => null);
     if (!existing) {
       return NextResponse.json({ success: true, skipped: 'not_found' });
+    }
+
+    const isTrueRecovery = wasRecoveredSession || existing.status === 'contacted' || existing.status === 'recovered';
+    if (!isTrueRecovery) {
+      await restDeleteDoc(COLLECTIONS.ABANDONED_CARTS, id, token).catch(() => {});
+      return NextResponse.json({ success: true, id, status: 'deleted_completed_order' });
     }
 
     await restSetDoc(
