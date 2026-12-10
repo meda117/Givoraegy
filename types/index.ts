@@ -277,6 +277,7 @@ export interface Product {
   isFeatured: boolean;
   isNewArrival: boolean;
   isBestSeller: boolean;
+  showLiveViewers?: boolean;
   
   weight?: number;
   dimensions?: Dimensions;

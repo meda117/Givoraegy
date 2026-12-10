@@ -2,9 +2,10 @@
 import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Settings, Save, Check, ShieldAlert, RefreshCw, Upload, Trash2, Sun, Moon, Truck, ExternalLink } from 'lucide-react';
+import { Settings, Save, Check, ShieldAlert, RefreshCw, Upload, Trash2, Sun, Moon, Truck, ExternalLink, Sparkles, Eye } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { adminClientDb as db } from '@/lib/firebase/client';
+import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,6 +29,8 @@ interface GlobalSettingsData {
   freeShippingEnabled?: boolean;
   freeShippingThreshold?: number;
   appFirstOrderFreeShippingEnabled?: boolean;
+  socialProofEnabled?: boolean;
+  liveViewersEnabled?: boolean;
   logoLightUrl: string;
   logoDarkUrl: string;
 }
@@ -56,6 +59,8 @@ export default function AdminSettingsPage() {
   const [appFirstOrderFreeShippingEnabled, setAppFirstOrderFreeShippingEnabled] = useState(
     cached?.appFirstOrderFreeShippingEnabled ?? true
   );
+  const [socialProofEnabled, setSocialProofEnabled] = useState(cached?.socialProofEnabled ?? true);
+  const [liveViewersEnabled, setLiveViewersEnabled] = useState(cached?.liveViewersEnabled ?? true);
 
   // Logo States
   const [logoLightUrl, setLogoLightUrl] = useState(cached?.logoLightUrl || '');
@@ -95,6 +100,8 @@ export default function AdminSettingsPage() {
             data.appFirstOrderFreeShippingEnabled !== undefined
               ? Boolean(data.appFirstOrderFreeShippingEnabled)
               : true;
+          const spEnabled = data.socialProofEnabled !== undefined ? Boolean(data.socialProofEnabled) : true;
+          const lvEnabled = data.liveViewersEnabled !== undefined ? Boolean(data.liveViewersEnabled) : true;
           const lLight = data.logoLightUrl || '';
           const lDark = data.logoDarkUrl || '';
 
@@ -113,6 +120,8 @@ export default function AdminSettingsPage() {
           setFreeShippingEnabled(freeShip);
           setFreeShippingThreshold(freeThresh);
           setAppFirstOrderFreeShippingEnabled(appFirstOrderFree);
+          setSocialProofEnabled(spEnabled);
+          setLiveViewersEnabled(lvEnabled);
           setLogoLightUrl(lLight);
           setLogoDarkUrl(lDark);
 
@@ -132,6 +141,8 @@ export default function AdminSettingsPage() {
             freeShippingEnabled: freeShip,
             freeShippingThreshold: parseFloat(freeThresh) || 1000,
             appFirstOrderFreeShippingEnabled: appFirstOrderFree,
+            socialProofEnabled: spEnabled,
+            liveViewersEnabled: lvEnabled,
             logoLightUrl: lLight,
             logoDarkUrl: lDark,
           };
@@ -262,6 +273,8 @@ export default function AdminSettingsPage() {
         freeShippingEnabled,
         freeShippingThreshold: parsedThreshold,
         appFirstOrderFreeShippingEnabled,
+        socialProofEnabled,
+        liveViewersEnabled,
         logoLightUrl,
         logoDarkUrl,
         updatedAt: new Date().toISOString(),
@@ -269,9 +282,10 @@ export default function AdminSettingsPage() {
 
       let savedViaApi = false;
       try {
+        const authHeaders = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
         const res = await fetch('/api/admin/settings', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders,
           body: JSON.stringify({
             docId: 'global',
             data: payload,
@@ -732,6 +746,78 @@ export default function AdminSettingsPage() {
               dir="ltr"
               hint={isAr ? 'يتم تحويله تلقائياً لفتح محادثة واتساب مع المتجر' : 'Direct link to chat with your support on WhatsApp'}
             />
+          </div>
+        </div>
+
+        {/* Social Proof & Purchase Urgency Controls */}
+        <div className="bg-white dark:bg-[#1A1A1A] p-6 rounded-sm border border-neutral-200 dark:border-neutral-800 space-y-4">
+          <div className="flex items-center justify-between border-b border-neutral-100 dark:border-neutral-800 pb-3">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-900 dark:text-white flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-amber-500" />
+              <span>{isAr ? 'تحفيز الشراء وإشعارات المبيعات الفورية (Social Proof)' : 'Social Proof & Live Viewers'}</span>
+            </h2>
+            <span className="text-[11px] text-neutral-500">
+              {isAr ? 'يتطبق فوراً على الموقع والتطبيق' : 'Applies live across store & app'}
+            </span>
+          </div>
+
+          <div className="space-y-4">
+            <label className="flex items-start sm:items-center gap-3 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={socialProofEnabled}
+                onChange={(e) => setSocialProofEnabled(e.target.checked)}
+                className="accent-black dark:accent-white h-4 w-4 rounded-xs mt-0.5 sm:mt-0"
+              />
+              <div>
+                <p className="text-xs font-bold text-neutral-900 dark:text-white flex items-center gap-2">
+                  <span>{isAr ? 'إشعارات الشراء العشوائية الفورية للزوار' : 'Random Live Purchase Notifications'}</span>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                      socialProofEnabled
+                        ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
+                        : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border-neutral-300 dark:border-neutral-700'
+                    }`}
+                  >
+                    {socialProofEnabled ? (isAr ? 'مفعل' : 'Enabled') : (isAr ? 'معطل' : 'Disabled')}
+                  </span>
+                </p>
+                <p className="text-[11px] text-neutral-500 mt-0.5">
+                  {isAr
+                    ? 'يعرض إشعارات احترافية للعملاء (مثال: "قامت مريم محمد — الإسكندرية بشراء...") بصور وأسماء منتجاتك الحقيقية وأسماء عملاء مصرية لا تتكرر أبداً.'
+                    : 'Displays non-repeating realistic purchase popups with real product photos & names.'}
+                </p>
+              </div>
+            </label>
+
+            <label className="flex items-start sm:items-center gap-3 cursor-pointer select-none pt-3 border-t border-neutral-100 dark:border-neutral-800">
+              <input
+                type="checkbox"
+                checked={liveViewersEnabled}
+                onChange={(e) => setLiveViewersEnabled(e.target.checked)}
+                className="accent-black dark:accent-white h-4 w-4 rounded-xs mt-0.5 sm:mt-0"
+              />
+              <div>
+                <p className="text-xs font-bold text-neutral-900 dark:text-white flex items-center gap-2">
+                  <Eye className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>{isAr ? 'عداد "يشاهد هذا المنتج حالياً" في صفحات المنتجات' : 'Live Product Viewers Counter'}</span>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                      liveViewersEnabled
+                        ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
+                        : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border-neutral-300 dark:border-neutral-700'
+                    }`}
+                  >
+                    {liveViewersEnabled ? (isAr ? 'مفعل' : 'Enabled') : (isAr ? 'معطل' : 'Disabled')}
+                  </span>
+                </p>
+                <p className="text-[11px] text-neutral-500 mt-0.5">
+                  {isAr
+                    ? 'التحكم العام في ظهور عداد المشاهدين المباشر — كما يمكنك تفعيله أو تعطيله لكل منتج على حدة من صفحة إضافة/تعديل المنتج.'
+                    : 'Global toggle for live viewers counter (can also be toggled individually per product).'}
+                </p>
+              </div>
+            </label>
           </div>
         </div>
 

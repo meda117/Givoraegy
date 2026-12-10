@@ -35,6 +35,7 @@ import { cn, formatPrice, calculateDiscount, t } from '@/lib/utils';
 import { trackPixelViewContent } from '@/lib/marketing/pixels';
 import { ProductReviews } from './product-reviews';
 import { RelatedProducts } from './related-products';
+import { LiveViewersBadge } from './live-viewers-badge';
 import { getShortShareUrl } from '@/lib/utils/short-slug';
 import type { Locale, Product, OrderCustomizationSnapshot, ProductVariationItem, MainCategoryConfig } from '@/types';
 
@@ -712,6 +713,13 @@ function ProductDetailView({
               {isAr ? 'جودة مضمونة وتغليف شيك' : 'Guaranteed quality & stylish packaging'}
             </span>
           </div>
+
+          {/* Live Viewers Urgency Counter ("يشاهد هذا المنتج حالياً") */}
+          <LiveViewersBadge
+            productId={product.id}
+            productEnabled={product.showLiveViewers !== false}
+            locale={locale}
+          />
 
           {/* See Product in Real Life ("شوف المنتج على الطبيعة") */}
           {Array.isArray(product.socialVideos) && product.socialVideos.filter((v) => v?.url?.trim()).length > 0 && (

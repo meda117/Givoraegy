@@ -385,6 +385,7 @@ function ProductFormInner() {
   const [isBestSeller, setIsBestSeller] = useState(false);
   const [isNewArrival, setIsNewArrival] = useState(true);
   const [isFeaturedHome, setIsFeaturedHome] = useState(false);
+  const [showLiveViewers, setShowLiveViewers] = useState(true);
 
   // Media & Social Videos ("شوف المنتج على الطبيعة")
   const [uploadedMedia, setUploadedMedia] = useState<UploadedMedia[]>([]);
@@ -451,6 +452,7 @@ function ProductFormInner() {
     setIsBestSeller(false);
     setIsNewArrival(true);
     setIsFeaturedHome(false);
+    setShowLiveViewers(true);
     setUploadedMedia([]);
     setSocialVideos([]);
     setNewVideoPlatform('facebook');
@@ -530,6 +532,7 @@ function ProductFormInner() {
             setIsBestSeller(!!p.isBestSeller);
             setIsNewArrival(!!p.isNewArrival);
             setIsFeaturedHome(!!p.isFeatured);
+            setShowLiveViewers(p.showLiveViewers !== false);
 
             if (Array.isArray(p.images)) {
               setUploadedMedia(
@@ -884,6 +887,7 @@ function ProductFormInner() {
         isBestSeller,
         isNewArrival,
         isFeatured: isFeaturedHome,
+        showLiveViewers,
         badges,
         productType: selectedType,
         type: selectedType,
@@ -1474,6 +1478,23 @@ function ProductFormInner() {
                   className="accent-black dark:accent-white"
                 />
                 <span>مميز بالصفحة الرئيسية</span>
+              </label>
+              <label
+                className={cn(
+                  'inline-flex items-center gap-2 px-3 py-2 rounded-sm border text-xs font-bold cursor-pointer transition-colors',
+                  showLiveViewers
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+                    : 'border-[var(--border-color)] bg-[var(--bg-secondary)]/50 text-[var(--text-secondary)]'
+                )}
+              >
+                <input
+                  type="checkbox"
+                  checked={showLiveViewers}
+                  onChange={(e) => setShowLiveViewers(e.target.checked)}
+                  className="accent-emerald-600"
+                />
+                <Eye className="h-3.5 w-3.5" />
+                <span>عداد "يشاهد هذا المنتج حالياً"</span>
               </label>
             </div>
           </div>
