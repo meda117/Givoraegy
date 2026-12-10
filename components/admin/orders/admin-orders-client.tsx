@@ -287,7 +287,8 @@ export function AdminOrdersClient({
         ? 'محفظة إلكترونية'
         : order.paymentMethod;
 
-    const isDigitalFull = order.paymentMethod !== 'cash_on_delivery';
+    const isDigitalFull =
+      order.paymentMethod !== 'cash_on_delivery' && order.paymentStatus !== 'advance_paid';
     const advanceAmt = Number(order.advanceShippingAmount) || Number(order.shippingAmount) || 0;
 
     let paidAmount = 0;
@@ -1763,7 +1764,17 @@ export function AdminOrdersClient({
                         ? 'مجاني'
                         : formatPrice(selectedOrder.shippingAmount, 'EGP', locale)}
                     </strong>
-                    <span className="text-[11px] text-neutral-500">{selectedOrder.governorateName}</span>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                      <span className="text-[11px] text-neutral-500">{selectedOrder.governorateName}</span>
+                      {selectedOrder.advanceShippingRequired &&
+                        selectedOrder.shippingAmount > 0 &&
+                        (selectedOrder.paymentStatus === 'advance_paid' ||
+                          selectedOrder.paymentVerificationStatus === 'verified') && (
+                          <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-xs bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                            تم سداده مسبقاً ✓
+                          </span>
+                        )}
+                    </div>
                   </div>
 
                   <div className="p-3.5 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A]">

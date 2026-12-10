@@ -4,6 +4,7 @@ import { getAdminSession, verifyFirebaseIdToken } from '@/lib/firebase/admin-aut
 import { getGoogleServiceAccessToken } from '@/lib/push/fcm-v1';
 import { generateOrderNumber } from '@/lib/utils';
 import { buildPublicTrackingDoc } from '@/lib/firebase/order-tracking';
+import { resolveShippingConfig, type ShippingSettingsDoc } from '@/lib/shipping/config';
 import {
   extractBearerToken,
   restGetDoc,
@@ -308,18 +309,49 @@ export async function PATCH(request: NextRequest) {
 
       const computedSubtotal = orderItems.reduce((sum: number, i: any) => sum + (Number(i.totalPrice) || 0), 0);
       const subtotal = Number(cartDoc.subtotal) > 0 ? Number(cartDoc.subtotal) : computedSubtotal;
-      const shippingAmount = Math.max(0, Number(cartDoc.shippingFee) || 0);
       const discountAmount = Math.max(0, Number(cartDoc.discountAmount) || 0);
-      const total =
-        Number(cartDoc.total) > 0
-          ? Number(cartDoc.total)
-          : Math.max(0, subtotal + shippingAmount - discountAmount);
+
+      let shippingAmount = Math.max(0, Number(cartDoc.shippingFee) || 0);
+      if (shippingAmount === 0 && (cartDoc.governorateId || cartDoc.governorateName)) {
+        try {
+          const shippingDoc = (await restGetDoc(
+            COLLECTIONS.WEBSITE_SETTINGS,
+            'shipping',
+            token
+          ).catch(() => null)) as ShippingSettingsDoc | null;
+          const resolvedShipping = resolveShippingConfig(shippingDoc);
+          const qualifiesFree =
+            resolvedShipping.freeShippingEnabled && subtotal >= resolvedShipping.globalThreshold;
+          if (!qualifiesFree) {
+            const matchedGov = resolvedShipping.governorates.find(
+              (g) =>
+                (cartDoc.governorateId && g.id === cartDoc.governorateId) ||
+                (cartDoc.governorateName &&
+                  (g.name.ar === cartDoc.governorateName || g.name.en === cartDoc.governorateName))
+            );
+            if (matchedGov && matchedGov.shippingFee > 0) {
+              shippingAmount = matchedGov.shippingFee;
+            }
+          }
+        } catch {}
+      }
+
+      const expectedTotal = Math.max(0, subtotal + shippingAmount - discountAmount);
+      const storedTotal = Number(cartDoc.total) || 0;
+      const total = storedTotal >= expectedTotal && storedTotal > 0 ? storedTotal : expectedTotal;
+
+      // Confirming an abandoned cart into a real order means the customer confirmed & paid the shipping fee in advance
+      const hasAdvanceShippingPaid = shippingAmount > 0;
+      const advanceShippingAmount = hasAdvanceShippingPaid ? shippingAmount : 0;
+      const remainingAmountDue = Math.max(0, total - advanceShippingAmount);
 
       const customerName = String(cartDoc.customerName || 'عميل جيفورا').trim() || 'عميل جيفورا';
       const customerPhone = String(cartDoc.phone || cartDoc.whatsapp || '').trim();
       const customerWhatsapp = String(cartDoc.whatsapp || cartDoc.phone || '').trim();
       const customerEmail = String(cartDoc.email || '').trim();
-      const paymentMethod = String(cartDoc.paymentMethod || 'cash_on_delivery');
+      const paymentMethod = hasAdvanceShippingPaid
+        ? 'cash_on_delivery'
+        : String(cartDoc.paymentMethod || 'cash_on_delivery');
 
       const orderNumber = generateOrderNumber();
       const orderId = `order_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -374,11 +406,11 @@ export async function PATCH(request: NextRequest) {
         total,
         status: 'confirmed',
         paymentMethod,
-        paymentStatus: 'pending',
-        paymentVerificationStatus: 'pending',
-        advanceShippingRequired: false,
-        advanceShippingAmount: 0,
-        remainingAmountDue: total,
+        paymentStatus: hasAdvanceShippingPaid ? 'advance_paid' : 'pending',
+        paymentVerificationStatus: hasAdvanceShippingPaid ? 'verified' : 'pending',
+        advanceShippingRequired: hasAdvanceShippingPaid,
+        advanceShippingAmount,
+        remainingAmountDue,
         paymentReceipt: null,
         source: 'abandoned_cart_conversion',
         convertedFromAbandonedCartId: id,
@@ -386,7 +418,9 @@ export async function PATCH(request: NextRequest) {
           {
             id: `evt_${Date.now()}`,
             status: 'confirmed',
-            note: 'تم تأكيد الطلب وتحويله من السلات غير المكتملة بواسطة الإدارة',
+            note: hasAdvanceShippingPaid
+              ? `تم تأكيد الطلب وسداد رسوم الشحن (${shippingAmount} ج.م) وتحويله من السلات غير المكتملة — المتبقي عند الاستلام ${remainingAmountDue} ج.م`
+              : 'تم تأكيد الطلب وتحويله من السلات غير المكتملة بواسطة الإدارة',
             isInternal: false,
             createdAt: nowIso,
             createdBy: session.email || 'admin',
