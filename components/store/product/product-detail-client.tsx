@@ -157,8 +157,11 @@ export function ProductDetailClient({
   );
 }
 
+type VariantKey = 'color' | 'size' | 'material' | 'shape' | 'custom';
+type PieceSelection = Partial<Record<VariantKey, string>>;
+
 interface VariantSectionConfig {
-  key: 'color' | 'size' | 'material' | 'shape' | 'custom';
+  key: VariantKey;
   label: string;
   attributeKey: string;
   icon: any;
@@ -227,6 +230,29 @@ function ProductDetailView({
   );
   const [customSelectedImage, setCustomSelectedImage] = useState<string | null>(null);
   const [missingKeys, setMissingKeys] = useState<string[]>([]);
+  const [pieceSelections, setPieceSelections] = useState<PieceSelection[]>([]);
+  const [missingPieceErrors, setMissingPieceErrors] = useState<Record<number, VariantKey[]>>({});
+
+  // Helper: build default auto-selected single-option values for a new piece
+  const getSingleOptionDefaults = (): PieceSelection => {
+    const defaults: PieceSelection = {};
+    if (product.hasColors && Array.isArray(product.colors) && product.colors.length === 1) {
+      defaults.color = product.colors[0].name;
+    }
+    if (product.hasSizes && Array.isArray(product.sizes) && product.sizes.length === 1) {
+      defaults.size = product.sizes[0].name;
+    }
+    if (product.hasMaterials && Array.isArray(product.materials) && product.materials.length === 1) {
+      defaults.material = product.materials[0].name;
+    }
+    if (product.hasShapes && Array.isArray(product.shapes) && product.shapes.length === 1) {
+      defaults.shape = product.shapes[0].name;
+    }
+    if (product.hasCustomOptions && Array.isArray(product.customOptions) && product.customOptions.length === 1) {
+      defaults.custom = product.customOptions[0].name;
+    }
+    return defaults;
+  };
 
   useEffect(() => {
     setSelectedColor(
@@ -255,6 +281,9 @@ function ProductDetailView({
         : ''
     );
     setMissingKeys([]);
+    setMissingPieceErrors({});
+    setPieceSelections([]);
+    setQuantity(1);
     setCustomSelectedImage(null);
   }, [product.id]);
 
@@ -363,7 +392,7 @@ function ProductDetailView({
     selectedOption,
   ]);
 
-  // Dynamic unit price: if any selected variant has an explicit price > 0, use it; else keep basePriceToUse
+  // Dynamic unit price for single selection
   const unitPrice = useMemo(() => {
     for (const sec of variantSections) {
       if (sec.selectedValue) {
@@ -375,6 +404,124 @@ function ProductDetailView({
     }
     return basePriceToUse;
   }, [variantSections, basePriceToUse]);
+
+  // Multi-option variant groups (groups where customer chooses between 2+ options)
+  const multiOptionSections = useMemo(
+    () => variantSections.filter((s) => s.items.length > 1),
+    [variantSections]
+  );
+  const isPerPieceMode = quantity > 1 && multiOptionSections.length > 0;
+
+  // Keep pieceSelections array synced with quantity whenever quantity > 1
+  useEffect(() => {
+    if (!isPerPieceMode) {
+      setMissingPieceErrors({});
+      return;
+    }
+    const defaults = getSingleOptionDefaults();
+    setPieceSelections((prev) => {
+      const next: PieceSelection[] = [];
+      for (let i = 0; i < quantity; i++) {
+        if (prev[i]) {
+          next.push({ ...defaults, ...prev[i] });
+        } else if (i === 0) {
+          // Piece #1 inherits whatever customer already selected in the single selector
+          next.push({
+            ...defaults,
+            ...(selectedColor ? { color: selectedColor } : {}),
+            ...(selectedSize ? { size: selectedSize } : {}),
+            ...(selectedMaterial ? { material: selectedMaterial } : {}),
+            ...(selectedShape ? { shape: selectedShape } : {}),
+            ...(selectedOption ? { custom: selectedOption } : {}),
+          });
+        } else {
+          // Pieces #2..N require explicit selection for multi-option groups
+          next.push({ ...defaults });
+        }
+      }
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quantity, isPerPieceMode]);
+
+  const getPieceUnitPrice = (sel: PieceSelection): number => {
+    for (const sec of variantSections) {
+      const val = sel[sec.key];
+      if (val) {
+        const chosen = sec.items.find((i) => i.name === val);
+        if (chosen?.price && chosen.price > 0) {
+          return chosen.price;
+        }
+      }
+    }
+    return basePriceToUse;
+  };
+
+  const getPieceImage = (sel: PieceSelection): string | undefined => {
+    for (const sec of variantSections) {
+      const val = sel[sec.key];
+      if (val) {
+        const chosen = sec.items.find((i) => i.name === val);
+        if (chosen?.imageUrl) return chosen.imageUrl;
+      }
+    }
+    return undefined;
+  };
+
+  const handleSelectPieceOption = (pieceIndex: number, key: VariantKey, item: ProductVariationItem) => {
+    setPieceSelections((prev) => {
+      const next = [...prev];
+      while (next.length < quantity) next.push(getSingleOptionDefaults());
+      next[pieceIndex] = { ...(next[pieceIndex] || getSingleOptionDefaults()), [key]: item.name };
+      return next;
+    });
+    setMissingPieceErrors((prev) => {
+      const existing = prev[pieceIndex];
+      if (!existing) return prev;
+      const filtered = existing.filter((k) => k !== key);
+      const copy = { ...prev };
+      if (filtered.length === 0) delete copy[pieceIndex];
+      else copy[pieceIndex] = filtered;
+      return copy;
+    });
+    if (item.imageUrl) setCustomSelectedImage(item.imageUrl);
+    if (pieceIndex === 0) {
+      if (key === 'color') setSelectedColor(item.name);
+      if (key === 'size') setSelectedSize(item.name);
+      if (key === 'material') setSelectedMaterial(item.name);
+      if (key === 'shape') setSelectedShape(item.name);
+      if (key === 'custom') setSelectedOption(item.name);
+    }
+  };
+
+  const applyFirstPieceToAll = () => {
+    const first = pieceSelections[0];
+    if (!first) return;
+    setPieceSelections(Array.from({ length: quantity }, () => ({ ...first })));
+    setMissingPieceErrors({});
+  };
+
+  // Grouped live summary of selected pieces (e.g. "2 × أحمر • 1 × أبيض")
+  const perPieceSummaryGroups = useMemo(() => {
+    if (!isPerPieceMode || pieceSelections.length === 0) return [];
+    const map = new Map<string, { label: string; count: number; unitPrice: number }>();
+    for (let i = 0; i < quantity; i++) {
+      const sel = pieceSelections[i] || {};
+      const chosenParts = multiOptionSections
+        .map((sec) => sel[sec.key])
+        .filter(Boolean) as string[];
+      if (chosenParts.length !== multiOptionSections.length) continue;
+      const label = chosenParts.join(' / ');
+      const existing = map.get(label);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(label, { label, count: 1, unitPrice: getPieceUnitPrice(sel) });
+      }
+    }
+    return Array.from(map.values());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPerPieceMode, pieceSelections, quantity, multiOptionSections, basePriceToUse]);
 
   // Images list
   const imagesList: string[] = useMemo(() => {
@@ -391,7 +538,17 @@ function ProductDetailView({
   const maxPhotosAllowed = product.maxPhotos || (product as any).maxPhotos || 1;
   const isEngravable = !!(product.isEngravable || product.type === 'engraved' || (product as any).engravedConfig);
   const hasBoxContents = Array.isArray(product.boxContents) && product.boxContents.length > 0;
-  const totalPrice = unitPrice * quantity;
+  const totalPrice = useMemo(() => {
+    if (isPerPieceMode && pieceSelections.length > 0) {
+      let sum = 0;
+      for (let i = 0; i < quantity; i++) {
+        sum += getPieceUnitPrice(pieceSelections[i] || {});
+      }
+      return sum;
+    }
+    return unitPrice * quantity;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPerPieceMode, pieceSelections, quantity, unitPrice, basePriceToUse]);
 
   // Track product view for customer profile
   useEffect(() => {
@@ -430,8 +587,89 @@ function ProductDetailView({
     } catch (_) {}
   }, [product.id, imagesList, basePriceToUse, product.basePrice, product.name]);
 
-  // Validate required variant selections (ONLY required when a group has MORE than 1 option)
+  // Validate required variant selections (supports both single piece and multi-piece selection!)
   const validateAndAdd = (): boolean => {
+    if (isPerPieceMode) {
+      const defaults = getSingleOptionDefaults();
+      const errorsByPiece: Record<number, VariantKey[]> = {};
+      let firstBadIdx = -1;
+
+      for (let i = 0; i < quantity; i++) {
+        const sel = { ...defaults, ...(pieceSelections[i] || {}) };
+        const missingForPiece = multiOptionSections
+          .filter((s) => !sel[s.key])
+          .map((s) => s.key);
+        if (missingForPiece.length > 0) {
+          errorsByPiece[i] = missingForPiece;
+          if (firstBadIdx === -1) firstBadIdx = i;
+        }
+      }
+
+      if (firstBadIdx !== -1) {
+        setMissingPieceErrors(errorsByPiece);
+        const el = document.getElementById(`piece-card-${firstBadIdx}`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return false;
+      }
+
+      // Group identical piece selections cleanly into cart lines (e.g. 2 × Red + 1 × White)
+      type GroupedLine = {
+        sel: PieceSelection;
+        count: number;
+      };
+      const grouped = new Map<string, GroupedLine>();
+
+      for (let i = 0; i < quantity; i++) {
+        const sel: PieceSelection = { ...defaults, ...(pieceSelections[i] || {}) };
+        const sig = variantSections.map((sec) => `${sec.key}:${sel[sec.key] || ''}`).join('|');
+        const existing = grouped.get(sig);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          grouped.set(sig, { sel, count: 1 });
+        }
+      }
+
+      const cartStore = useCartStore.getState();
+      let lineIdx = 0;
+      for (const { sel, count } of grouped.values()) {
+        lineIdx += 1;
+        const selectedAttributes: Record<string, string> = {};
+        for (const sec of variantSections) {
+          const val = sel[sec.key] || (sec.items.length === 1 ? sec.items[0].name : '');
+          if (val) selectedAttributes[sec.attributeKey] = val;
+        }
+
+        const snapshot: OrderCustomizationSnapshot = {
+          productType: product.type,
+          isPrintable,
+          maxPhotos: isPrintable ? maxPhotosAllowed : undefined,
+          isEngravable,
+          selectedColor: sel.color || undefined,
+          selectedSize: sel.size || undefined,
+          selectedShape: sel.shape || undefined,
+          selectedMaterial: sel.material || undefined,
+          selectedAttributes: Object.keys(selectedAttributes).length > 0 ? selectedAttributes : undefined,
+        };
+
+        cartStore.addItem({
+          id: `cart_${Date.now()}_${lineIdx}_${Math.random().toString(36).substring(2, 6)}`,
+          productId: product.id,
+          productName: product.name,
+          productSlug: product.slug,
+          productImage: getPieceImage(sel) || activeImageSrc || undefined,
+          productType: product.type,
+          unitPrice: getPieceUnitPrice(sel),
+          customizationPrice: 0,
+          quantity: count,
+          customizationSnapshot: snapshot,
+        });
+      }
+
+      setMissingPieceErrors({});
+      return true;
+    }
+
     const missing = variantSections.filter((s) => s.items.length > 1 && !s.selectedValue);
     if (missing.length > 0) {
       setMissingKeys(missing.map((m) => m.key));
@@ -824,8 +1062,8 @@ function ProductDetailView({
             </div>
           )}
 
-          {/* DYNAMIC MANDATORY VARIANT SECTIONS */}
-          {variantSections.length > 0 && (
+          {/* DYNAMIC MANDATORY VARIANT SECTIONS (Single-piece mode) */}
+          {variantSections.length > 0 && !isPerPieceMode && (
             <div className="space-y-5">
               {variantSections.map((sec) => {
                 const Icon = sec.icon;
@@ -1005,33 +1243,258 @@ function ProductDetailView({
             </div>
           )}
 
-          {/* Quantity + Premium Ordering CTAs */}
-          <div className="space-y-3 pt-2">
-            <div className="flex items-center gap-3">
+          {/* Quantity + Per-Piece Multi-Variant Selector + Premium Ordering CTAs */}
+          <div className="space-y-3.5 pt-2">
+            {/* Quantity Selector Bar (prominent when variants exist so customer can pick multiple pieces cleanly) */}
+            <div className="flex items-center justify-between gap-3 p-3 rounded-md border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-[#151515]">
+              <div>
+                <span className="text-xs sm:text-sm font-black text-neutral-950 dark:text-white block">
+                  {isAr ? 'الكمية المطلوبة' : 'Quantity'}
+                </span>
+                {multiOptionSections.length > 0 && (
+                  <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                    {isPerPieceMode
+                      ? isAr
+                        ? `يمكنك تحديد مواصفات كل قطعة على حدة بالأسفل (${quantity} قطع)`
+                        : `Choose options for each of your ${quantity} pieces below`
+                      : isAr
+                      ? 'لو طلبت أكثر من قطعة تقدر تحدد لون/شكل كل قطعة لوحدها'
+                      : 'Order 2+ pieces to pick different options per piece'}
+                  </span>
+                )}
+              </div>
+
               {/* Qty Counter */}
-              <div className="flex items-center border border-neutral-300 dark:border-neutral-700 rounded-sm bg-white dark:bg-[#1A1A1A] h-12">
+              <div className="flex items-center border border-neutral-300 dark:border-neutral-700 rounded-sm bg-white dark:bg-[#1A1A1A] h-10 flex-shrink-0">
                 <button
                   type="button"
                   onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                  className="w-10 h-full flex items-center justify-center text-base font-bold text-neutral-800 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
+                  className="w-9 h-full flex items-center justify-center text-base font-bold text-neutral-800 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
                   aria-label="تقليل الكمية"
                 >
                   −
                 </button>
-                <span className="w-10 text-center text-sm font-black text-neutral-900 dark:text-white">
+                <span className="w-10 text-center text-sm font-black text-neutral-900 dark:text-white tabular-nums">
                   {quantity}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setQuantity((q) => q + 1)}
-                  className="w-10 h-full flex items-center justify-center text-base font-bold text-neutral-800 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
+                  onClick={() => setQuantity((q) => Math.min(20, q + 1))}
+                  className="w-9 h-full flex items-center justify-center text-base font-bold text-neutral-800 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
                   aria-label="زيادة الكمية"
                 >
                   +
                 </button>
               </div>
+            </div>
 
-              {/* Add to Cart */}
+            {/* PER-PIECE VARIANT SELECTOR (Appears automatically when quantity > 1 and product has options) */}
+            {isPerPieceMode && (
+              <div className="rounded-xl border-2 border-neutral-900/15 dark:border-white/15 bg-white dark:bg-[#141416] p-4 space-y-4 shadow-sm animate-in fade-in">
+                {/* Header + 1-Tap "Apply Piece 1 to All" shortcut */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-neutral-200 dark:border-neutral-800">
+                  <div>
+                    <h3 className="text-xs sm:text-sm font-black text-neutral-950 dark:text-white flex items-center gap-2">
+                      <span>
+                        {isAr
+                          ? `حدد مواصفات كل قطعة (${quantity} قطع)`
+                          : `Select options for each piece (${quantity})`}
+                      </span>
+                    </h3>
+                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
+                      {isAr
+                        ? 'مثال: اختر لون أو شكل مختلف لكل قطعة براحتك'
+                        : 'Pick the color, shape, or option for each piece individually'}
+                    </p>
+                  </div>
+
+                  {pieceSelections[0] &&
+                    multiOptionSections.every((sec) => Boolean(pieceSelections[0]?.[sec.key])) && (
+                      <button
+                        type="button"
+                        onClick={applyFirstPieceToAll}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 hover:border-black dark:hover:border-white text-[11px] font-extrabold text-neutral-900 dark:text-white transition-colors cursor-pointer"
+                      >
+                        <Check className="h-3 w-3 text-emerald-600" />
+                        <span>{isAr ? 'تطبيق اختيار القطعة 1 على الكل' : 'Apply Piece 1 to all'}</span>
+                      </button>
+                    )}
+                </div>
+
+                {/* Error Alert if user tried to order with incomplete pieces */}
+                {Object.keys(missingPieceErrors).length > 0 && (
+                  <div className="p-3 rounded-md bg-red-50 dark:bg-red-950/30 border border-red-300 dark:border-red-800 flex items-start gap-2">
+                    <AlertCircle className="h-4 w-4 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" />
+                    <p className="text-xs font-bold text-red-700 dark:text-red-300 leading-relaxed">
+                      {isAr
+                        ? `من فضلك حدد خيارات (${Object.keys(missingPieceErrors)
+                            .map((i) => `القطعة ${Number(i) + 1}`)
+                            .join('، ')}) أولاً عشان نجهزلك طلبك مظبوط!`
+                        : `Please complete selections for (${Object.keys(missingPieceErrors)
+                            .map((i) => `Piece #${Number(i) + 1}`)
+                            .join(', ')}) before ordering.`}
+                    </p>
+                  </div>
+                )}
+
+                {/* Individual Piece Cards */}
+                <div className="space-y-3">
+                  {Array.from({ length: quantity }).map((_, pieceIdx) => {
+                    const sel = pieceSelections[pieceIdx] || {};
+                    const pieceMissing = missingPieceErrors[pieceIdx] || [];
+                    const isPieceComplete = multiOptionSections.every((sec) => Boolean(sel[sec.key]));
+                    const piecePrice = getPieceUnitPrice(sel);
+
+                    return (
+                      <div
+                        key={pieceIdx}
+                        id={`piece-card-${pieceIdx}`}
+                        className={cn(
+                          'p-3.5 rounded-lg border transition-all space-y-3',
+                          pieceMissing.length > 0
+                            ? 'border-red-500 bg-red-50/40 dark:bg-red-950/15 ring-1 ring-red-500/30'
+                            : isPieceComplete
+                            ? 'border-emerald-500/35 bg-emerald-50/20 dark:bg-emerald-950/10'
+                            : 'border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-[#19191C]'
+                        )}
+                      >
+                        {/* Piece Header */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-black tabular-nums">
+                              {pieceIdx + 1}
+                            </span>
+                            <span className="text-xs sm:text-sm font-black text-neutral-950 dark:text-white">
+                              {isAr ? `القطعة رقم ${pieceIdx + 1}` : `Piece #${pieceIdx + 1}`}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-extrabold text-neutral-600 dark:text-neutral-300 tabular-nums">
+                              {formatPrice(piecePrice, 'EGP', locale)}
+                            </span>
+                            {isPieceComplete ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-400 bg-emerald-500/15 px-2 py-0.5 rounded-full">
+                                <Check className="h-3 w-3" />
+                                <span>{isAr ? 'تم التحديد' : 'Ready'}</span>
+                              </span>
+                            ) : (
+                              <span
+                                className={cn(
+                                  'text-[10px] font-bold px-2 py-0.5 rounded-full',
+                                  pieceMissing.length > 0
+                                    ? 'bg-red-600 text-white'
+                                    : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                )}
+                              >
+                                {isAr ? 'اختر المواصفات *' : 'Required *'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Multi-option groups inside this piece */}
+                        <div className="space-y-2.5">
+                          {multiOptionSections.map((sec) => {
+                            const Icon = sec.icon;
+                            const chosenVal = sel[sec.key] || '';
+                            const isSecMissing = pieceMissing.includes(sec.key);
+
+                            return (
+                              <div key={sec.key} className="space-y-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span
+                                    className={cn(
+                                      'text-[11px] font-extrabold flex items-center gap-1.5',
+                                      isSecMissing
+                                        ? 'text-red-600 dark:text-red-400'
+                                        : 'text-neutral-600 dark:text-neutral-300'
+                                    )}
+                                  >
+                                    <Icon className="h-3.5 w-3.5" />
+                                    <span>{sec.attributeKey}:</span>
+                                    {chosenVal && (
+                                      <strong className="text-neutral-950 dark:text-white">
+                                        {chosenVal}
+                                      </strong>
+                                    )}
+                                  </span>
+                                </div>
+
+                                <div className="flex flex-wrap gap-1.5">
+                                  {sec.items.map((item, optIdx) => {
+                                    const isSelected = chosenVal === item.name;
+                                    const hasCustomPrice = !!(item.price && item.price > 0);
+                                    return (
+                                      <button
+                                        key={item.id || optIdx}
+                                        type="button"
+                                        onClick={() => handleSelectPieceOption(pieceIdx, sec.key, item)}
+                                        className={cn(
+                                          'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm border-2 text-xs font-extrabold transition-all cursor-pointer active:scale-[0.97]',
+                                          isSelected
+                                            ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black shadow-2xs'
+                                            : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-800 dark:text-neutral-200 hover:border-neutral-500'
+                                        )}
+                                      >
+                                        {item.imageUrl && (
+                                          <span className="relative w-5 h-5 rounded-xs overflow-hidden flex-shrink-0 border border-black/10">
+                                            <Image src={item.imageUrl} alt={item.name} fill className="object-cover" />
+                                          </span>
+                                        )}
+                                        <span>{item.name}</span>
+                                        {hasCustomPrice && (
+                                          <span
+                                            className={cn(
+                                              'text-[10px] font-bold px-1 rounded-xs',
+                                              isSelected
+                                                ? 'bg-white/20 text-white dark:bg-black/15 dark:text-black'
+                                                : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500'
+                                            )}
+                                          >
+                                            {formatPrice(item.price!, 'EGP', locale)}
+                                          </span>
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Live Grouped Summary Strip (e.g. "2 × أحمر • 1 × أبيض") */}
+                {perPieceSummaryGroups.length > 0 && (
+                  <div className="p-3 rounded-lg bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-bold opacity-75">
+                        {isAr ? 'ملخص اختيارك:' : 'Your selection:'}
+                      </span>
+                      {perPieceSummaryGroups.map((g) => (
+                        <span
+                          key={g.label}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 dark:bg-black/10 font-black"
+                        >
+                          <span>{g.count} ×</span>
+                          <span>{g.label}</span>
+                        </span>
+                      ))}
+                    </div>
+                    <span className="font-mono font-black tabular-nums">
+                      {formatPrice(totalPrice, 'EGP', locale)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Add to Cart + Direct Order Now CTAs */}
+            <div className="space-y-2.5">
               <Button
                 variant="primary"
                 size="lg"
@@ -1039,7 +1502,7 @@ function ProductDetailView({
                 onClick={handleAddToCart}
                 leftIcon={addedToCart ? <Check className="h-4 w-4" /> : <ShoppingBag className="h-4 w-4" />}
                 className={cn(
-                  'h-12 flex-1 font-extrabold text-sm transition-all',
+                  'h-12 font-extrabold text-sm transition-all',
                   addedToCart && 'bg-emerald-600 hover:bg-emerald-700 text-white'
                 )}
               >
@@ -1049,19 +1512,18 @@ function ProductDetailView({
                   ? `ضيف للسلة (${formatPrice(totalPrice, 'EGP', locale)})`
                   : `Add to Cart (${formatPrice(totalPrice, 'EGP', locale)})`}
               </Button>
-            </div>
 
-            {/* Direct Order Now CTA */}
-            <Button
-              variant="outline"
-              size="lg"
-              fullWidth
-              onClick={handleBuyNow}
-              leftIcon={<Zap className="h-4 w-4" />}
-              className="h-12 font-extrabold border-2 border-neutral-900 dark:border-white text-neutral-950 dark:text-white hover:bg-neutral-900 hover:text-white dark:hover:bg-white dark:hover:text-black transition-all"
-            >
-              {isAr ? 'اطلب دلوقتي على طول' : 'Order Now'}
-            </Button>
+              <Button
+                variant="outline"
+                size="lg"
+                fullWidth
+                onClick={handleBuyNow}
+                leftIcon={<Zap className="h-4 w-4" />}
+                className="h-12 font-extrabold border-2 border-neutral-900 dark:border-white text-neutral-950 dark:text-white hover:bg-neutral-900 hover:text-white dark:hover:bg-white dark:hover:text-black transition-all"
+              >
+                {isAr ? 'اطلب دلوقتي على طول' : 'Order Now'}
+              </Button>
+            </div>
 
             {/* Post-Add Quick Go To Cart Banner */}
             {addedToCart && (
