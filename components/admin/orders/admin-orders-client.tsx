@@ -32,6 +32,7 @@ import {
   Gift,
   X,
   Trash2,
+  Tag,
 } from 'lucide-react';
 import { collection, getDocs, getDoc, updateDoc, setDoc, deleteDoc, doc, query, orderBy } from 'firebase/firestore';
 import { adminClientDb, adminAuth, db } from '@/lib/firebase/client';
@@ -76,6 +77,7 @@ export interface RealAdminOrder {
   subtotal: number;
   shippingAmount: number;
   discountAmount: number;
+  adminDiscountNote?: string;
   total: number;
   status: OrderStatus;
   paymentMethod: string;
@@ -229,6 +231,135 @@ export function AdminOrdersClient({
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('المبلغ المحول لا يطابق المطلوب');
   const [isUpdatingPayment, setIsUpdatingPayment] = useState(false);
+
+  // Admin Custom Order Discount (EGP) state
+  const [discountInput, setDiscountInput] = useState('');
+  const [discountNoteInput, setDiscountNoteInput] = useState('');
+  const [isApplyingDiscount, setIsApplyingDiscount] = useState(false);
+  const [discountFeedback, setDiscountFeedback] = useState<string | null>(null);
+
+  const normalizeDiscountDigits = (raw: string): string => {
+    const western = String(raw ?? '')
+      .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+      .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+      .replace(/[٫,]/g, '.');
+    let out = '';
+    let dotSeen = false;
+    for (const ch of western) {
+      if (ch >= '0' && ch <= '9') out += ch;
+      else if (ch === '.' && !dotSeen) {
+        out += '.';
+        dotSeen = true;
+      }
+    }
+    return out;
+  };
+
+  useEffect(() => {
+    if (selectedOrder) {
+      setDiscountInput(selectedOrder.discountAmount > 0 ? String(selectedOrder.discountAmount) : '');
+      setDiscountNoteInput(selectedOrder.adminDiscountNote || '');
+      setDiscountFeedback(null);
+    }
+  }, [selectedOrder?.id, selectedOrder?.discountAmount, selectedOrder?.adminDiscountNote]);
+
+  const handleApplyOrderDiscount = async (
+    order: RealAdminOrder,
+    rawAmount: string | number,
+    rawNote?: string
+  ) => {
+    const normalized =
+      typeof rawAmount === 'number'
+        ? rawAmount
+        : parseFloat(normalizeDiscountDigits(rawAmount));
+    const maxDiscount = Math.max(0, (Number(order.subtotal) || 0) + (Number(order.shippingAmount) || 0));
+    const cleanDiscount = Number.isFinite(normalized)
+      ? Math.min(maxDiscount, Math.max(0, Math.round(normalized * 100) / 100))
+      : 0;
+    const cleanNote = (rawNote ?? discountNoteInput).trim();
+
+    const newTotal = Math.max(
+      0,
+      Math.round(((Number(order.subtotal) || 0) + (Number(order.shippingAmount) || 0) - cleanDiscount) * 100) / 100
+    );
+    const isPaidFull =
+      order.paymentStatus === 'paid' && order.paymentMethod !== 'cash_on_delivery';
+    const advancePaid = order.advanceShippingRequired
+      ? Number(order.advanceShippingAmount) || Number(order.shippingAmount) || 0
+      : 0;
+    const newRemaining = isPaidFull ? 0 : Math.max(0, Math.round((newTotal - advancePaid) * 100) / 100);
+
+    setIsApplyingDiscount(true);
+    setDiscountFeedback(null);
+    try {
+      const updates = {
+        discountAmount: cleanDiscount,
+        adminDiscountNote: cleanDiscount > 0 ? cleanNote || 'خصم خاص من الإدارة' : '',
+        total: newTotal,
+        remainingAmountDue: newRemaining,
+      };
+
+      const authHeaders = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/orders', {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          updates,
+        }),
+      });
+
+      if (!res.ok) {
+        const writeDb = adminAuth.currentUser ? adminClientDb : db;
+        await updateDoc(doc(writeDb, COLLECTIONS.ORDERS, order.id), {
+          ...updates,
+          updatedAt: new Date().toISOString(),
+        });
+        try {
+          const code = normalizeOrderCode(order.orderNumber);
+          await setDoc(
+            doc(writeDb, COLLECTIONS.ORDER_TRACKING, code),
+            {
+              discountAmount: cleanDiscount,
+              total: newTotal,
+              remainingAmountDue: newRemaining,
+              updatedAt: new Date().toISOString(),
+            },
+            { merge: true }
+          );
+        } catch {}
+      }
+
+      const updatedOrder: RealAdminOrder = {
+        ...order,
+        discountAmount: cleanDiscount,
+        adminDiscountNote: updates.adminDiscountNote,
+        total: newTotal,
+        remainingAmountDue: newRemaining,
+      };
+
+      setOrders((prev) => {
+        const next = prev.map((o) => (o.id === order.id ? updatedOrder : o));
+        setCachedData(CACHE_KEY, next);
+        return next;
+      });
+      setSelectedOrder(updatedOrder);
+      setDiscountInput(cleanDiscount > 0 ? String(cleanDiscount) : '');
+      setDiscountNoteInput(updates.adminDiscountNote);
+      setDiscountFeedback(
+        cleanDiscount > 0
+          ? `تم تطبيق خصم ${cleanDiscount.toLocaleString('en-US')} ج.م بنجاح — الإجمالي الجديد ${newTotal.toLocaleString('en-US')} ج.م ✓`
+          : 'تم إلغاء الخصم وإرجاع السعر الأصلي ✓'
+      );
+      setTimeout(() => setDiscountFeedback(null), 4000);
+    } catch (err: any) {
+      console.error('Failed to apply discount to order:', err);
+      alert(`تعذر تطبيق الخصم: ${err?.message || ''}`);
+    } finally {
+      setIsApplyingDiscount(false);
+    }
+  };
 
   // Full-size image modal (receipts or print photos)
   const [viewingReceiptUrl, setViewingReceiptUrl] = useState<string | null>(null);
@@ -411,7 +542,13 @@ export function AdminOrdersClient({
       `• طريقة الدفع: ${paymentLabel}`,
       `• إجمالي المنتجات: ${fmt(order.subtotal)}`,
       `• مصاريف الشحن: ${order.shippingAmount > 0 ? fmt(order.shippingAmount) : 'مجاني (0 ج.م)'}`,
-      ...(order.discountAmount > 0 ? [`• الخصم: -${fmt(order.discountAmount)}`] : []),
+      ...(order.discountAmount > 0
+        ? [
+            `• الخصم: -${fmt(order.discountAmount)}${
+              order.adminDiscountNote ? ` (${order.adminDiscountNote})` : ''
+            }`,
+          ]
+        : []),
       `• الإجمالي الكلي: ${fmt(order.total)}`,
       `• المدفوع مسبقاً: ${fmt(paidAmount)} (${paidNote})`,
       `• المتبقي عند الاستلام: ${remainingAmount > 0 ? fmt(remainingAmount) : '0 ج.م (مدفوع بالكامل)'}`,
@@ -445,6 +582,7 @@ export function AdminOrdersClient({
       subtotal: Number(data.subtotal) || Number(data.total) || 0,
       shippingAmount: Number(data.shippingAmount) || Number(data.shippingFee) || 0,
       discountAmount: Number(data.discountAmount) || 0,
+      adminDiscountNote: data.adminDiscountNote || '',
       total: Number(data.total) || 0,
       status: (data.status as OrderStatus) || 'new',
       paymentMethod: data.paymentMethod || 'cash_on_delivery',
@@ -1240,6 +1378,11 @@ export function AdminOrdersClient({
                       <span className="font-extrabold text-sm text-neutral-900 dark:text-white block">
                         {formatPrice(order.total, 'EGP', locale)}
                       </span>
+                      {order.discountAmount > 0 && (
+                        <span className="text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400 block">
+                          خصم -{order.discountAmount.toLocaleString('en-US')} ج.م
+                        </span>
+                      )}
                       <span className="text-[11px] text-neutral-400">
                         {order.items.length} {isAr ? 'منتج' : 'items'}
                       </span>
@@ -1422,6 +1565,11 @@ export function AdminOrdersClient({
 
                       <td className="font-bold text-sm text-neutral-900 dark:text-white">
                         {formatPrice(order.total, 'EGP', locale)}
+                        {order.discountAmount > 0 && (
+                          <span className="block text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                            خصم: -{order.discountAmount.toLocaleString('en-US')} ج.م
+                          </span>
+                        )}
                         {order.advanceShippingRequired && (
                           <span className="block text-[11px] font-normal text-amber-700 dark:text-amber-400 mt-0.5">
                             مقدم: {formatPrice(order.shippingAmount, 'EGP', locale)}
@@ -1751,8 +1899,9 @@ export function AdminOrdersClient({
                       {formatPrice(selectedOrder.subtotal, 'EGP', locale)}
                     </strong>
                     {selectedOrder.discountAmount > 0 && (
-                      <span className="text-[11px] text-emerald-600 font-bold">
+                      <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-extrabold block mt-0.5">
                         خصم: -{formatPrice(selectedOrder.discountAmount, 'EGP', locale)}
+                        {selectedOrder.adminDiscountNote ? ` (${selectedOrder.adminDiscountNote})` : ''}
                       </span>
                     )}
                   </div>
@@ -1806,6 +1955,147 @@ export function AdminOrdersClient({
                         : 'تحصيل كاش للمندوب'}
                     </span>
                   </div>
+                </div>
+              );
+            })()}
+
+            {/* ADMIN CUSTOM ORDER DISCOUNT CONTROL (EGP) */}
+            {(() => {
+              const maxAllowed = Math.max(
+                0,
+                (Number(selectedOrder.subtotal) || 0) + (Number(selectedOrder.shippingAmount) || 0)
+              );
+              const draftNum = parseFloat(normalizeDiscountDigits(discountInput)) || 0;
+              const safeDraft = Math.min(maxAllowed, Math.max(0, draftNum));
+              const previewTotal = Math.max(0, maxAllowed - safeDraft);
+              const isPaidFull =
+                selectedOrder.paymentStatus === 'paid' &&
+                selectedOrder.paymentMethod !== 'cash_on_delivery';
+              const advancePaid = selectedOrder.advanceShippingRequired
+                ? Number(selectedOrder.advanceShippingAmount) || Number(selectedOrder.shippingAmount) || 0
+                : 0;
+              const previewRemaining = isPaidFull ? 0 : Math.max(0, previewTotal - advancePaid);
+
+              return (
+                <div className="p-4 rounded-sm border border-emerald-300/70 dark:border-emerald-900/70 bg-emerald-50/40 dark:bg-emerald-950/15 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Tag className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+                      <h4 className="font-extrabold text-xs sm:text-sm text-neutral-950 dark:text-white">
+                        {isAr ? 'عمل خصم خاص للعميل على هذا الطلب (بالجنيه)' : 'Apply Custom Order Discount (EGP)'}
+                      </h4>
+                    </div>
+                    {selectedOrder.discountAmount > 0 && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-emerald-600 text-white">
+                          خصم حالي: -{selectedOrder.discountAmount.toLocaleString('en-US')} ج.م
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isApplyingDiscount}
+                          onClick={() => handleApplyOrderDiscount(selectedOrder, 0, '')}
+                          className="text-[11px] font-bold text-red-600 dark:text-red-400 hover:underline cursor-pointer disabled:opacity-50"
+                        >
+                          إلغاء الخصم
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                    <div className="sm:col-span-4">
+                      <label className="text-[11px] font-bold text-neutral-600 dark:text-neutral-400 block mb-1">
+                        قيمة الخصم (بالجنيه المصري)
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          dir="ltr"
+                          lang="en"
+                          value={discountInput}
+                          onChange={(e) => setDiscountInput(normalizeDiscountDigits(e.target.value))}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleApplyOrderDiscount(selectedOrder, discountInput, discountNoteInput);
+                            }
+                          }}
+                          placeholder="0"
+                          className="w-full h-9 px-3 pe-10 rounded-xs border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-950 dark:text-white font-mono font-extrabold text-sm"
+                        />
+                        <span className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-neutral-500">
+                          ج.م
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="sm:col-span-5">
+                      <label className="text-[11px] font-bold text-neutral-600 dark:text-neutral-400 block mb-1">
+                        وصف / سبب الخصم (اختياري — يظهر في التفاصيل)
+                      </label>
+                      <input
+                        type="text"
+                        value={discountNoteInput}
+                        onChange={(e) => setDiscountNoteInput(e.target.value)}
+                        placeholder="مثال: خصم خاص للعميل / عميل مميز"
+                        className="w-full h-9 px-3 rounded-xs border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-950 dark:text-white text-xs font-semibold"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-3">
+                      <Button
+                        type="button"
+                        size="sm"
+                        fullWidth
+                        isLoading={isApplyingDiscount}
+                        onClick={() => handleApplyOrderDiscount(selectedOrder, discountInput, discountNoteInput)}
+                        className="h-9 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold"
+                      >
+                        <Check className="h-3.5 w-3.5 me-1" />
+                        <span>تطبيق الخصم</span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Quick EGP Preset Buttons + Live Total Preview */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-neutral-500 font-bold">خصم سريع:</span>
+                      {[20, 30, 50, 100].map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setDiscountInput(String(Math.min(maxAllowed, amt)))}
+                          className="px-2 py-0.5 rounded-xs border border-emerald-500/35 bg-white dark:bg-neutral-900 hover:bg-emerald-600 hover:text-white text-emerald-700 dark:text-emerald-300 font-mono font-bold transition-colors cursor-pointer"
+                        >
+                          {amt} ج.م
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 font-bold text-neutral-700 dark:text-neutral-300">
+                      <span>
+                        الإجمالي بعد الخصم:{' '}
+                        <strong className="font-mono text-neutral-950 dark:text-white">
+                          {previewTotal.toLocaleString('en-US')} ج.م
+                        </strong>
+                      </span>
+                      <span>
+                        المتبقي عند الاستلام:{' '}
+                        <strong className="font-mono text-emerald-700 dark:text-emerald-400">
+                          {previewRemaining.toLocaleString('en-US')} ج.م
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+
+                  {discountFeedback && (
+                    <div className="p-2 rounded-xs bg-emerald-600 text-white text-xs font-extrabold flex items-center gap-1.5">
+                      <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
+                      <span>{discountFeedback}</span>
+                    </div>
+                  )}
                 </div>
               );
             })()}

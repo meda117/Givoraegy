@@ -426,6 +426,10 @@ export async function PATCH(request: NextRequest) {
 
     const adminDb = await tryGetAdminDb();
     const idToken = extractBearerToken(request);
+    const saToken = !adminDb && !idToken
+      ? (await getGoogleServiceAccessToken().catch(() => null))?.accessToken
+      : undefined;
+    const restToken = idToken || saToken;
     let trackingSynced = false;
 
     if (adminDb) {
@@ -503,13 +507,13 @@ export async function PATCH(request: NextRequest) {
       } catch (syncErr) {
         console.warn('order_tracking sync on PATCH warning:', syncErr);
       }
-    } else if (idToken) {
-      await restSetDoc(COLLECTIONS.ORDERS, orderId, cleanUpdates, idToken, true);
+    } else if (restToken) {
+      await restSetDoc(COLLECTIONS.ORDERS, orderId, cleanUpdates, restToken, true);
       try {
-        const orderData = await restGetDoc(COLLECTIONS.ORDERS, orderId, idToken);
+        const orderData = await restGetDoc(COLLECTIONS.ORDERS, orderId, restToken);
         if (orderData) {
           const trackingDoc = stripUndefinedDeep(buildPublicTrackingDoc(orderId, orderData));
-          await restSetDoc(COLLECTIONS.ORDER_TRACKING, trackingDoc.orderNumber, trackingDoc, idToken, true);
+          await restSetDoc(COLLECTIONS.ORDER_TRACKING, trackingDoc.orderNumber, trackingDoc, restToken, true);
           trackingSynced = true;
 
           if (updates.status) {
