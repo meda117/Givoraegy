@@ -76,24 +76,34 @@ export function printShippingWaybill(
   const storeWebsite = storeInfo.website || 'www.givoraegy.com';
 
   const hidePrices = (order.orderNotes || '').includes('إخفاء الأسعار');
-  const isPaidFull =
-    order.paymentStatus === 'paid' && order.paymentMethod !== 'cash_on_delivery';
+  const isPaidFull = order.paymentStatus === 'paid';
+  const paidDeposit = isPaidFull
+    ? Number(order.total) || 0
+    : order.advanceShippingRequired || order.paymentStatus === 'advance_paid'
+    ? Number(order.advanceShippingAmount) || Number(order.shippingAmount) || 0
+    : 0;
 
   const cashToCollect = isPaidFull
     ? 0
-    : order.advanceShippingRequired
+    : paidDeposit > 0
     ? Math.max(
         0,
-        order.remainingAmountDue ?? order.total - (order.advanceShippingAmount || order.shippingAmount || 0)
+        order.remainingAmountDue !== undefined && order.remainingAmountDue !== null
+          ? Number(order.remainingAmountDue)
+          : order.total - paidDeposit
       )
     : order.total;
 
   const totalPieces = order.items.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0);
 
   const paymentMethodAr =
-    order.paymentMethod === 'cash_on_delivery'
-      ? order.advanceShippingRequired
-        ? 'الدفع عند الاستلام (مقدم شحن محول)'
+    isPaidFull
+      ? 'مدفوع بالكامل مسبقاً'
+      : order.paymentMethod === 'cash_on_delivery'
+      ? paidDeposit > 0
+        ? paidDeposit > (Number(order.shippingAmount) || 0)
+          ? 'الدفع عند الاستلام (ديبوزت محوّل مسبقاً)'
+          : 'الدفع عند الاستلام (مقدم شحن محوّل)'
         : 'الدفع كاش عند الاستلام'
       : order.paymentMethod === 'instapay'
       ? 'إنستاباي (InstaPay)'
@@ -522,9 +532,9 @@ export function printShippingWaybill(
           cashToCollect === 0
             ? `<div style="font-size:13px;font-weight:900;">الشحنة مدفوعة بالكامل مسبقاً</div>
                <div style="color:#444;">لا يتم تحصيل أي مبالغ نقدية من العميل عند التسليم.</div>`
-            : order.advanceShippingRequired
+            : paidDeposit > 0
             ? `<div style="font-size:12.5px;font-weight:900;">تحصيل كاش عند الاستلام (COD)</div>
-               <div style="color:#333;">الإجمالي: ${order.total.toLocaleString('en-US')} ج.م — تم تحويل مقدم الشحن (${(order.advanceShippingAmount || order.shippingAmount).toLocaleString('en-US')} ج.م) مسبقاً</div>`
+               <div style="color:#333;">الإجمالي: ${order.total.toLocaleString('en-US')} ج.م${order.discountAmount > 0 ? ` (بعد خصم ${order.discountAmount.toLocaleString('en-US')} ج.م)` : ''} — تم تحويل ${paidDeposit > (Number(order.shippingAmount) || 0) ? 'ديبوزت / مقدم' : 'مقدم الشحن'} (${paidDeposit.toLocaleString('en-US')} ج.م) مسبقاً</div>`
             : `<div style="font-size:12.5px;font-weight:900;">تحصيل كاش عند الاستلام (COD)</div>
                <div style="color:#333;">يشمل قيمة المنتجات (${order.subtotal.toLocaleString('en-US')} ج.م) + الشحن (${order.shippingAmount.toLocaleString('en-US')} ج.م)${order.discountAmount > 0 ? ` - خصم (${order.discountAmount.toLocaleString('en-US')} ج.م)` : ''}</div>`
         }

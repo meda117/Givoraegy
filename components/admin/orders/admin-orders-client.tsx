@@ -238,6 +238,11 @@ export function AdminOrdersClient({
   const [isApplyingDiscount, setIsApplyingDiscount] = useState(false);
   const [discountFeedback, setDiscountFeedback] = useState<string | null>(null);
 
+  // Admin Custom Transferred Deposit / Paid Amount (EGP) state
+  const [depositInput, setDepositInput] = useState('');
+  const [isApplyingDeposit, setIsApplyingDeposit] = useState(false);
+  const [depositFeedback, setDepositFeedback] = useState<string | null>(null);
+
   const normalizeDiscountDigits = (raw: string): string => {
     const western = String(raw ?? '')
       .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
@@ -260,8 +265,124 @@ export function AdminOrdersClient({
       setDiscountInput(selectedOrder.discountAmount > 0 ? String(selectedOrder.discountAmount) : '');
       setDiscountNoteInput(selectedOrder.adminDiscountNote || '');
       setDiscountFeedback(null);
+
+      const currentPaid =
+        selectedOrder.paymentStatus === 'paid'
+          ? Number(selectedOrder.total) || 0
+          : selectedOrder.advanceShippingRequired || selectedOrder.paymentStatus === 'advance_paid'
+          ? Number(selectedOrder.advanceShippingAmount) || Number(selectedOrder.shippingAmount) || 0
+          : 0;
+      setDepositInput(currentPaid > 0 ? String(currentPaid) : '');
+      setDepositFeedback(null);
     }
-  }, [selectedOrder?.id, selectedOrder?.discountAmount, selectedOrder?.adminDiscountNote]);
+  }, [
+    selectedOrder?.id,
+    selectedOrder?.discountAmount,
+    selectedOrder?.adminDiscountNote,
+    selectedOrder?.advanceShippingAmount,
+    selectedOrder?.paymentStatus,
+  ]);
+
+  const handleApplyTransferredDeposit = async (order: RealAdminOrder, rawAmount: string | number) => {
+    const normalized =
+      typeof rawAmount === 'number'
+        ? rawAmount
+        : parseFloat(normalizeDiscountDigits(rawAmount));
+    const orderTotal = Math.max(0, Number(order.total) || 0);
+    const cleanPaid = Number.isFinite(normalized)
+      ? Math.min(orderTotal, Math.max(0, Math.round(normalized * 100) / 100))
+      : 0;
+    const newRemaining = Math.max(0, Math.round((orderTotal - cleanPaid) * 100) / 100);
+
+    const isFullPaid = cleanPaid >= orderTotal && orderTotal > 0;
+    const nextPaymentStatus: 'pending' | 'paid' | 'advance_paid' = isFullPaid
+      ? 'paid'
+      : cleanPaid > 0
+      ? 'advance_paid'
+      : 'pending';
+    const nextVerificationStatus: PaymentVerificationStatus | undefined =
+      cleanPaid > 0
+        ? 'verified'
+        : order.paymentReceipt?.url
+        ? 'receipt_submitted'
+        : undefined;
+
+    setIsApplyingDeposit(true);
+    setDepositFeedback(null);
+    try {
+      const updates: Record<string, any> = {
+        advanceShippingRequired: cleanPaid > 0,
+        advanceShippingAmount: cleanPaid,
+        remainingAmountDue: newRemaining,
+        paymentStatus: nextPaymentStatus,
+        ...(nextVerificationStatus ? { paymentVerificationStatus: nextVerificationStatus } : {}),
+      };
+
+      const authHeaders = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/orders', {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          updates,
+        }),
+      });
+
+      if (!res.ok) {
+        const writeDb = adminAuth.currentUser ? adminClientDb : db;
+        await updateDoc(doc(writeDb, COLLECTIONS.ORDERS, order.id), {
+          ...updates,
+          updatedAt: new Date().toISOString(),
+        });
+        try {
+          const code = normalizeOrderCode(order.orderNumber);
+          await setDoc(
+            doc(writeDb, COLLECTIONS.ORDER_TRACKING, code),
+            {
+              advanceShippingRequired: updates.advanceShippingRequired,
+              advanceShippingAmount: updates.advanceShippingAmount,
+              remainingAmountDue: updates.remainingAmountDue,
+              paymentStatus: updates.paymentStatus,
+              ...(nextVerificationStatus ? { paymentVerificationStatus: nextVerificationStatus } : {}),
+              updatedAt: new Date().toISOString(),
+            },
+            { merge: true }
+          );
+        } catch {}
+      }
+
+      const updatedOrder: RealAdminOrder = {
+        ...order,
+        advanceShippingRequired: cleanPaid > 0,
+        advanceShippingAmount: cleanPaid,
+        remainingAmountDue: newRemaining,
+        paymentStatus: nextPaymentStatus,
+        paymentVerificationStatus: nextVerificationStatus ?? order.paymentVerificationStatus,
+      };
+
+      setOrders((prev) => {
+        const next = prev.map((o) => (o.id === order.id ? updatedOrder : o));
+        setCachedData(CACHE_KEY, next);
+        return next;
+      });
+      setSelectedOrder(updatedOrder);
+      setDepositInput(cleanPaid > 0 ? String(cleanPaid) : '');
+      setDepositFeedback(
+        isFullPaid
+          ? `تم تسجيل سداد الطلب بالكامل (${cleanPaid.toLocaleString('en-US')} ج.م) — المتبقي عند الاستلام 0 ج.م ✓`
+          : cleanPaid > 0
+          ? `تم تعديل المبلغ المحوّل إلى ${cleanPaid.toLocaleString('en-US')} ج.م — المتبقي عند الاستلام ${newRemaining.toLocaleString('en-US')} ج.م ✓`
+          : `تم تصفير المبلغ المحوّل — المتبقي عند الاستلام ${orderTotal.toLocaleString('en-US')} ج.م ✓`
+      );
+      setTimeout(() => setDepositFeedback(null), 4000);
+    } catch (err: any) {
+      console.error('Failed to update transferred deposit amount:', err);
+      alert(`تعذر تعديل المبلغ المحوّل: ${err?.message || ''}`);
+    } finally {
+      setIsApplyingDeposit(false);
+    }
+  };
 
   const handleApplyOrderDiscount = async (
     order: RealAdminOrder,
@@ -418,6 +539,7 @@ export function AdminOrdersClient({
         ? 'محفظة إلكترونية'
         : order.paymentMethod;
 
+    const isPaidFullStatus = order.paymentStatus === 'paid';
     const isDigitalFull =
       order.paymentMethod !== 'cash_on_delivery' && order.paymentStatus !== 'advance_paid';
     const advanceAmt = Number(order.advanceShippingAmount) || Number(order.shippingAmount) || 0;
@@ -426,8 +548,12 @@ export function AdminOrdersClient({
     let remainingAmount = Number(order.total) || 0;
     let paidNote = 'لم يتم الدفع مسبقاً';
 
-    if (isDigitalFull) {
-      if (order.paymentStatus === 'paid' || order.paymentVerificationStatus === 'verified') {
+    if (isPaidFullStatus) {
+      paidAmount = Number(order.total) || 0;
+      remainingAmount = 0;
+      paidNote = 'مدفوع بالكامل ومؤكد ✓';
+    } else if (isDigitalFull) {
+      if (order.paymentVerificationStatus === 'verified') {
         paidAmount = Number(order.total) || 0;
         remainingAmount = 0;
         paidNote = 'مدفوع بالكامل ومؤكد ✓';
@@ -440,25 +566,28 @@ export function AdminOrdersClient({
         remainingAmount = Number(order.total) || 0;
         paidNote = 'بانتظار التحويل';
       }
-    } else if (order.advanceShippingRequired && advanceAmt > 0) {
+    } else if ((order.advanceShippingRequired || order.paymentStatus === 'advance_paid') && advanceAmt > 0) {
       const rem = Math.max(
         0,
         order.remainingAmountDue !== undefined && order.remainingAmountDue !== null
           ? Number(order.remainingAmountDue)
           : (Number(order.total) || 0) - advanceAmt
       );
+      const isLargerDeposit = advanceAmt > (Number(order.shippingAmount) || 0);
       if (order.paymentStatus === 'advance_paid' || order.paymentVerificationStatus === 'verified') {
         paidAmount = advanceAmt;
         remainingAmount = rem;
-        paidNote = 'مقدم شحن مؤكد ✓';
+        paidNote = isLargerDeposit ? 'ديبوزت / مقدم محوّل ومؤكد ✓' : 'مقدم شحن مؤكد ✓';
       } else if (order.paymentReceipt?.url) {
         paidAmount = advanceAmt;
         remainingAmount = rem;
-        paidNote = 'مقدم شحن بإيصال مرفوع (قيد المراجعة)';
+        paidNote = isLargerDeposit
+          ? 'ديبوزت / مقدم بإيصال مرفوع (قيد المراجعة)'
+          : 'مقدم شحن بإيصال مرفوع (قيد المراجعة)';
       } else {
         paidAmount = 0;
         remainingAmount = Number(order.total) || 0;
-        paidNote = `مطلوب مقدم شحن ${fmt(advanceAmt)} — لم يُرفع إيصال بعد`;
+        paidNote = `مطلوب مقدم ${fmt(advanceAmt)} — لم يُرفع إيصال بعد`;
       }
     }
 
@@ -1572,7 +1701,7 @@ export function AdminOrdersClient({
                         )}
                         {order.advanceShippingRequired && (
                           <span className="block text-[11px] font-normal text-amber-700 dark:text-amber-400 mt-0.5">
-                            مقدم: {formatPrice(order.shippingAmount, 'EGP', locale)}
+                            محوّل: {formatPrice(order.advanceShippingAmount || order.shippingAmount, 'EGP', locale)}
                           </span>
                         )}
                       </td>
@@ -1878,16 +2007,20 @@ export function AdminOrdersClient({
 
             {/* FULL EXECUTIVE FINANCIAL SUMMARY (ALWAYS VISIBLE) */}
             {(() => {
-              const isPaidFull =
-                selectedOrder.paymentStatus === 'paid' &&
-                selectedOrder.paymentMethod !== 'cash_on_delivery';
+              const isPaidFull = selectedOrder.paymentStatus === 'paid';
+              const paidDeposit = isPaidFull
+                ? Number(selectedOrder.total) || 0
+                : selectedOrder.advanceShippingRequired || selectedOrder.paymentStatus === 'advance_paid'
+                ? Number(selectedOrder.advanceShippingAmount) || Number(selectedOrder.shippingAmount) || 0
+                : 0;
               const codCollect = isPaidFull
                 ? 0
-                : selectedOrder.advanceShippingRequired
+                : paidDeposit > 0
                 ? Math.max(
                     0,
-                    selectedOrder.remainingAmountDue ??
-                      selectedOrder.total - (selectedOrder.advanceShippingAmount || selectedOrder.shippingAmount || 0)
+                    selectedOrder.remainingAmountDue !== undefined && selectedOrder.remainingAmountDue !== null
+                      ? Number(selectedOrder.remainingAmountDue)
+                      : selectedOrder.total - paidDeposit
                   )
                 : selectedOrder.total;
               const totalPieces = selectedOrder.items.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0);
@@ -1950,8 +2083,8 @@ export function AdminOrdersClient({
                     <span className="text-[10px] opacity-80 block">
                       {codCollect === 0
                         ? 'مدفوع بالكامل مسبقاً'
-                        : selectedOrder.advanceShippingRequired
-                        ? 'بعد خصم مقدم الشحن'
+                        : paidDeposit > 0
+                        ? `بعد خصم المحوّل (${paidDeposit.toLocaleString('en-US')} ج.م)`
                         : 'تحصيل كاش للمندوب'}
                     </span>
                   </div>
@@ -2100,6 +2233,150 @@ export function AdminOrdersClient({
               );
             })()}
 
+            {/* ADMIN CUSTOM TRANSFERRED DEPOSIT / PAID AMOUNT CONTROL (EGP) */}
+            {(() => {
+              const orderTotal = Math.max(0, Number(selectedOrder.total) || 0);
+              const currentPaid =
+                selectedOrder.paymentStatus === 'paid'
+                  ? orderTotal
+                  : selectedOrder.advanceShippingRequired || selectedOrder.paymentStatus === 'advance_paid'
+                  ? Number(selectedOrder.advanceShippingAmount) || Number(selectedOrder.shippingAmount) || 0
+                  : 0;
+              const draftPaidNum = parseFloat(normalizeDiscountDigits(depositInput)) || 0;
+              const safeDraftPaid = Math.min(orderTotal, Math.max(0, draftPaidNum));
+              const previewRemaining = Math.max(0, Math.round((orderTotal - safeDraftPaid) * 100) / 100);
+              const halfOrder = Math.round(orderTotal / 2);
+
+              return (
+                <div className="p-4 rounded-sm border border-amber-300/80 dark:border-amber-900/70 bg-amber-50/40 dark:bg-amber-950/15 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+                      <h4 className="font-extrabold text-xs sm:text-sm text-neutral-950 dark:text-white">
+                        {isAr
+                          ? 'تعديل المبلغ المحوّل / الديبوزت المدفوع مسبقاً (ج.م)'
+                          : 'Edit Customer Transferred Deposit (EGP)'}
+                      </h4>
+                    </div>
+                    {currentPaid > 0 && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-600 text-white">
+                          المحوّل حالياً: {currentPaid.toLocaleString('en-US')} ج.م
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isApplyingDeposit}
+                          onClick={() => handleApplyTransferredDeposit(selectedOrder, 0)}
+                          className="text-[11px] font-bold text-red-600 dark:text-red-400 hover:underline cursor-pointer disabled:opacity-50"
+                        >
+                          تصفير
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                    <div className="sm:col-span-5">
+                      <label className="text-[11px] font-bold text-neutral-600 dark:text-neutral-400 block mb-1">
+                        المبلغ الفعلي اللي العميل حوله (ديبوزت / مقدم)
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          dir="ltr"
+                          lang="en"
+                          value={depositInput}
+                          onChange={(e) => setDepositInput(normalizeDiscountDigits(e.target.value))}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleApplyTransferredDeposit(selectedOrder, depositInput);
+                            }
+                          }}
+                          placeholder="0"
+                          className="w-full h-9 px-3 pe-10 rounded-xs border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-950 dark:text-white font-mono font-extrabold text-sm"
+                        />
+                        <span className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-neutral-500">
+                          ج.م
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="sm:col-span-4 text-[11px] font-bold text-neutral-700 dark:text-neutral-300 pb-1.5 space-y-0.5">
+                      <div>
+                        إجمالي الطلب:{' '}
+                        <strong className="font-mono text-neutral-950 dark:text-white">
+                          {orderTotal.toLocaleString('en-US')} ج.م
+                        </strong>
+                      </div>
+                      <div>
+                        المتبقي عند الاستلام:{' '}
+                        <strong className="font-mono text-amber-800 dark:text-amber-300">
+                          {previewRemaining > 0
+                            ? `${previewRemaining.toLocaleString('en-US')} ج.م`
+                            : '0 ج.م (مدفوع بالكامل)'}
+                        </strong>
+                      </div>
+                    </div>
+
+                    <div className="sm:col-span-3">
+                      <Button
+                        type="button"
+                        size="sm"
+                        fullWidth
+                        isLoading={isApplyingDeposit}
+                        onClick={() => handleApplyTransferredDeposit(selectedOrder, depositInput)}
+                        className="h-9 bg-amber-600 hover:bg-amber-700 text-white font-extrabold"
+                      >
+                        <Check className="h-3.5 w-3.5 me-1" />
+                        <span>حفظ المبلغ المحوّل</span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Quick Deposit Presets */}
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
+                    <span className="text-neutral-500 font-bold">اختيار سريع:</span>
+                    {selectedOrder.shippingAmount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setDepositInput(String(selectedOrder.shippingAmount))}
+                        className="px-2 py-0.5 rounded-xs border border-amber-500/35 bg-white dark:bg-neutral-900 hover:bg-amber-600 hover:text-white text-amber-800 dark:text-amber-300 font-bold transition-colors cursor-pointer"
+                      >
+                        سعر الشحن ({selectedOrder.shippingAmount.toLocaleString('en-US')} ج.م)
+                      </button>
+                    )}
+                    {halfOrder > 0 && halfOrder < orderTotal && (
+                      <button
+                        type="button"
+                        onClick={() => setDepositInput(String(halfOrder))}
+                        className="px-2 py-0.5 rounded-xs border border-amber-500/35 bg-white dark:bg-neutral-900 hover:bg-amber-600 hover:text-white text-amber-800 dark:text-amber-300 font-bold transition-colors cursor-pointer"
+                      >
+                        نصف المبلغ ({halfOrder.toLocaleString('en-US')} ج.م)
+                      </button>
+                    )}
+                    {orderTotal > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setDepositInput(String(orderTotal))}
+                        className="px-2 py-0.5 rounded-xs border border-emerald-500/40 bg-white dark:bg-neutral-900 hover:bg-emerald-600 hover:text-white text-emerald-700 dark:text-emerald-300 font-bold transition-colors cursor-pointer"
+                      >
+                        مدفوع بالكامل ({orderTotal.toLocaleString('en-US')} ج.م)
+                      </button>
+                    )}
+                  </div>
+
+                  {depositFeedback && (
+                    <div className="p-2 rounded-xs bg-amber-600 text-white text-xs font-extrabold flex items-center gap-1.5">
+                      <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
+                      <span>{depositFeedback}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* PAYMENT VERIFICATION DEDICATED PANEL */}
             {selectedOrder.paymentReceipt?.url ? (
               <div className="p-4 rounded-sm border-2 border-amber-300 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20 space-y-4">
@@ -2157,12 +2434,34 @@ export function AdminOrdersClient({
                         <strong className="font-bold">{formatPrice(selectedOrder.total, 'EGP', locale)}</strong>
                       </div>
                       <div className="flex justify-between text-amber-800 dark:text-amber-300">
-                        <span>مقدم الشحن المحول:</span>
-                        <strong>{formatPrice(selectedOrder.shippingAmount, 'EGP', locale)}</strong>
+                        <span>المبلغ المحوّل / الديبوزت:</span>
+                        <strong>
+                          {formatPrice(
+                            selectedOrder.paymentStatus === 'paid'
+                              ? selectedOrder.total
+                              : Number(selectedOrder.advanceShippingAmount) || Number(selectedOrder.shippingAmount) || 0,
+                            'EGP',
+                            locale
+                          )}
+                        </strong>
                       </div>
                       <div className="flex justify-between pt-1 border-t border-neutral-100 dark:border-neutral-800 font-bold">
                         <span>المتبقي كاش عند الاستلام:</span>
-                        <strong>{formatPrice(selectedOrder.remainingAmountDue || (selectedOrder.total - selectedOrder.shippingAmount), 'EGP', locale)}</strong>
+                        <strong>
+                          {formatPrice(
+                            selectedOrder.paymentStatus === 'paid'
+                              ? 0
+                              : selectedOrder.remainingAmountDue !== undefined && selectedOrder.remainingAmountDue !== null
+                              ? selectedOrder.remainingAmountDue
+                              : Math.max(
+                                  0,
+                                  selectedOrder.total -
+                                    (Number(selectedOrder.advanceShippingAmount) || Number(selectedOrder.shippingAmount) || 0)
+                                ),
+                            'EGP',
+                            locale
+                          )}
+                        </strong>
                       </div>
                     </div>
 
