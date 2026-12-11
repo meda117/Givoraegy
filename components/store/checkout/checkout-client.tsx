@@ -118,7 +118,7 @@ export interface PlacedOrderSnapshot {
     cityName: string;
     districtName?: string;
     street: string;
-    buildingNumber: string;
+    buildingNumber?: string;
     floor?: string;
     apartmentNumber?: string;
     landmark?: string;
@@ -146,7 +146,7 @@ const checkoutSchema = z.object({
   cityId: z.string().min(1, 'اختار المدينة أو المركز'),
   districtId: z.string().optional(),
   street: z.string().min(5, 'اكتب اسم الشارع بالتفصيل'),
-  buildingNumber: z.string().min(1, 'رقم العمارة مطلوب'),
+  buildingNumber: z.string().optional(),
   floor: z.string().optional(),
   apartmentNumber: z.string().optional(),
   landmark: z.string().optional(),
@@ -938,7 +938,6 @@ export function CheckoutClient({
       'governorateId',
       'cityId',
       'street',
-      'buildingNumber',
       ...(useSameWhatsApp ? [] : (['whatsappNumber'] as const)),
     ]);
     if (valid) {
@@ -1154,7 +1153,7 @@ export function CheckoutClient({
           cityName: activeCityName,
           districtId: data.districtId || '',
           street: data.street,
-          buildingNumber: data.buildingNumber,
+          buildingNumber: data.buildingNumber || '',
           apartmentNumber: data.apartmentNumber || '',
           floor: data.floor || '',
           landmark: data.landmark || '',
@@ -1303,7 +1302,7 @@ export function CheckoutClient({
           cityName: activeCityName,
           districtName: activeDistrictName,
           street: data.street,
-          buildingNumber: data.buildingNumber,
+          buildingNumber: data.buildingNumber || undefined,
           apartmentNumber: data.apartmentNumber || undefined,
           floor: data.floor || undefined,
           landmark: data.landmark || undefined,
@@ -1429,7 +1428,13 @@ I would like to follow up on order status and delivery.`
       placedOrder.customerEmail ? `البريد: ${placedOrder.customerEmail}` : '',
       `📍 *عنوان التوصيل:*`,
       `${placedOrder.shippingAddress.governorateName} - ${placedOrder.shippingAddress.cityName} - ${placedOrder.shippingAddress.street}`,
-      `عمارة رقم: ${placedOrder.shippingAddress.buildingNumber}${placedOrder.shippingAddress.floor ? ` - الدور: ${placedOrder.shippingAddress.floor}` : ''}${placedOrder.shippingAddress.apartmentNumber ? ` - شقة: ${placedOrder.shippingAddress.apartmentNumber}` : ''}`,
+      [
+        placedOrder.shippingAddress.buildingNumber ? `عمارة رقم: ${placedOrder.shippingAddress.buildingNumber}` : '',
+        placedOrder.shippingAddress.floor ? `الدور: ${placedOrder.shippingAddress.floor}` : '',
+        placedOrder.shippingAddress.apartmentNumber ? `شقة: ${placedOrder.shippingAddress.apartmentNumber}` : '',
+      ]
+        .filter(Boolean)
+        .join(' - '),
       placedOrder.shippingAddress.landmark ? `علامة مميزة: ${placedOrder.shippingAddress.landmark}` : '',
       placedOrder.recipientName ? `🎁 اسم المستلم: ${placedOrder.recipientName}` : '',
       placedOrder.giftMessage ? `💌 رسالة الهدية: "${placedOrder.giftMessage}"` : '',
@@ -2065,7 +2070,7 @@ I would like to follow up on order status and delivery.`
               </p>
               <p className="text-[var(--text-secondary)]">
                 {placedOrder.shippingAddress.street}
-                {`، عمارة ${placedOrder.shippingAddress.buildingNumber}`}
+                {placedOrder.shippingAddress.buildingNumber ? `، عمارة ${placedOrder.shippingAddress.buildingNumber}` : ''}
                 {placedOrder.shippingAddress.floor ? `، الدور ${placedOrder.shippingAddress.floor}` : ''}
                 {placedOrder.shippingAddress.apartmentNumber ? `، شقة ${placedOrder.shippingAddress.apartmentNumber}` : ''}
               </p>
@@ -2688,14 +2693,13 @@ I would like to follow up on order status and delivery.`
                     />
                   </div>
 
-                  {/* Row 4: Building, Floor, Apartment in clean compact 3-column row */}
+                  {/* Row 4: Building, Floor, Apartment in clean compact 3-column row (all optional) */}
                   <div className="grid grid-cols-3 gap-2.5 sm:gap-5">
                     <Input
                       label={isAr ? 'العمارة' : 'Building'}
                       {...register('buildingNumber')}
                       error={errors.buildingNumber?.message}
-                      placeholder={isAr ? '14' : '14'}
-                      required
+                      placeholder={isAr ? 'اختياري' : 'Opt'}
                     />
                     <Input
                       label={isAr ? 'الدور' : 'Floor'}
