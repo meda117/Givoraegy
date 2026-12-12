@@ -27,6 +27,7 @@ export interface StoredGovernorateOverride {
 
 export interface ShippingSettingsDoc {
   freeShippingEnabled?: boolean;
+  appFirstOrderFreeShippingEnabled?: boolean;
   globalThreshold?: number | string;
   governorates?: StoredGovernorateOverride[];
   updatedAt?: string;
@@ -124,22 +125,29 @@ export function listenShippingConfig(callback: (config: ResolvedShippingConfig) 
 
 export async function saveShippingConfig(payload: {
   freeShippingEnabled: boolean;
+  appFirstOrderFreeShippingEnabled?: boolean;
   globalThreshold: number;
   governorates: StoredGovernorateOverride[];
 }): Promise<void> {
   const cleanShipping = JSON.parse(
     JSON.stringify({
       freeShippingEnabled: payload.freeShippingEnabled,
+      ...(typeof payload.appFirstOrderFreeShippingEnabled === 'boolean'
+        ? { appFirstOrderFreeShippingEnabled: payload.appFirstOrderFreeShippingEnabled }
+        : {}),
       globalThreshold: payload.globalThreshold,
       governorates: payload.governorates,
       updatedAt: new Date().toISOString(),
     })
   );
 
-  const syncGlobal = {
+  const syncGlobal: Record<string, any> = {
     freeShippingEnabled: payload.freeShippingEnabled,
     freeShippingThreshold: payload.globalThreshold,
   };
+  if (typeof payload.appFirstOrderFreeShippingEnabled === 'boolean') {
+    syncGlobal.appFirstOrderFreeShippingEnabled = payload.appFirstOrderFreeShippingEnabled;
+  }
 
   // 1. Primary path: Authenticated server API (Admin SDK / Firestore REST)
   try {

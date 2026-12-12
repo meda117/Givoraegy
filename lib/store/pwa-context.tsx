@@ -58,6 +58,8 @@ interface PwaContextValue {
   hasZeroPriorOrders: boolean;
   /** Re-check eligibility (e.g. when customer enters phone/WhatsApp/address in checkout) */
   recheckEligibility: (extra?: string | EligibilityExtraSignals) => Promise<void>;
+  /** Synchronously mark 1st-order free shipping as consumed right after order placement */
+  markAppFreeShippingUsed: () => void;
   /** Triggers native install prompt on Android/Desktop, or opens iOS/manual guide modal */
   triggerInstall: (mode?: 'store' | 'admin') => Promise<'accepted' | 'dismissed' | 'guide'>;
   /** Install Guide Modal state */
@@ -77,11 +79,12 @@ const PwaContext = createContext<PwaContextValue>({
   isAppInstalled: false,
   deviceId: '',
   eligibilityDenialReason: null,
-  appFirstOrderPromoEnabled: true,
+  appFirstOrderPromoEnabled: false,
   isEligibleForAppFreeShipping: false,
   checkingEligibility: false,
   hasZeroPriorOrders: false,
   recheckEligibility: async () => {},
+  markAppFreeShippingUsed: () => {},
   triggerInstall: async () => 'guide',
   installGuideMode: null,
   openInstallGuide: () => {},
@@ -121,7 +124,9 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
   const [isAppInstalled, setIsAppInstalled] = useState(false);
   const [deviceId, setDeviceId] = useState('');
   const [eligibilityDenialReason, setEligibilityDenialReason] = useState<string | null>(null);
-  const [appFirstOrderPromoEnabled, setAppFirstOrderPromoEnabled] = useState(true);
+  const [globalAppPromoEnabled, setGlobalAppPromoEnabled] = useState(false);
+  const [shippingAppPromoDisabled, setShippingAppPromoDisabled] = useState(false);
+  const appFirstOrderPromoEnabled = globalAppPromoEnabled && !shippingAppPromoDisabled;
   const [hasZeroPriorOrders, setHasZeroPriorOrders] = useState(false);
   const [checkingEligibility, setCheckingEligibility] = useState(false);
   const [installGuideMode, setInstallGuideMode] = useState<'store' | 'admin' | null>(null);
@@ -222,28 +227,69 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // 2. Listen to Admin setting: appFirstOrderFreeShippingEnabled
+  // 2. Listen to BOTH Admin settings docs (`global` + `shipping`) — strictly fail CLOSED (false) unless explicitly true!
   useEffect(() => {
-    const unsub = onSnapshot(
+    const unsubGlobal = onSnapshot(
       doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'),
       (snap) => {
         if (snap.exists()) {
           const data = snap.data();
-          if (typeof data.appFirstOrderFreeShippingEnabled === 'boolean') {
-            setAppFirstOrderPromoEnabled(data.appFirstOrderFreeShippingEnabled);
-          } else {
-            setAppFirstOrderPromoEnabled(true);
-          }
+          setGlobalAppPromoEnabled(data.appFirstOrderFreeShippingEnabled === true);
+        } else {
+          setGlobalAppPromoEnabled(false);
+        }
+      },
+      () => {
+        setGlobalAppPromoEnabled(false);
+      }
+    );
+    const unsubShipping = onSnapshot(
+      doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'shipping'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          setShippingAppPromoDisabled(data.appFirstOrderFreeShippingEnabled === false);
+        } else {
+          setShippingAppPromoDisabled(false);
         }
       },
       () => {}
     );
-    return () => unsub();
+    return () => {
+      unsubGlobal();
+      unsubShipping();
+    };
   }, []);
+
+  // Immediately clear eligibility whenever Admin turns the promo OFF
+  useEffect(() => {
+    if (!appFirstOrderPromoEnabled) {
+      setHasZeroPriorOrders(false);
+      setEligibilityDenialReason(null);
+    }
+  }, [appFirstOrderPromoEnabled]);
+
+  const markAppFreeShippingUsed = useCallback(() => {
+    setHasZeroPriorOrders(false);
+    setEligibilityDenialReason('تم استخدام عرض الشحن المجاني لأول طلب من التطبيق مسبقاً على هذا الحساب أو الجهاز.');
+    try {
+      if (customer?.uid) {
+        localStorage.setItem(`givora_app_first_order_used_${customer.uid}`, '1');
+        sessionStorage.removeItem(`givora_elig_cache_${customer.uid}`);
+      }
+      localStorage.setItem('givora_app_first_order_used_device', '1');
+    } catch {}
+  }, [customer?.uid]);
 
   // 3. Check signed-in customer's first-order eligibility strictly across ALL 6 anti-abuse signals
   const recheckEligibility = useCallback(
     async (extra?: string | EligibilityExtraSignals) => {
+      if (!appFirstOrderPromoEnabled) {
+        setHasZeroPriorOrders(false);
+        setEligibilityDenialReason(null);
+        return;
+      }
+
       if (!customer?.uid) {
         setHasZeroPriorOrders(false);
         setEligibilityDenialReason(null);
@@ -276,25 +322,8 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
 
       const extraObj: EligibilityExtraSignals =
         typeof extra === 'string' ? { phone: extra } : extra || {};
-      const hasExtraSignals = Boolean(
-        extraObj.phone || extraObj.whatsapp || extraObj.street || extraObj.governorateId
-      );
 
-      // Avoid redundant eligibility API calls on every page navigation when already checked recently in this session
-      if (!hasExtraSignals) {
-        try {
-          const cachedRaw = sessionStorage.getItem(`givora_elig_cache_${customer.uid}`);
-          if (cachedRaw) {
-            const parsed = JSON.parse(cachedRaw);
-            if (parsed && Date.now() - parsed.ts < 180_000) {
-              setHasZeroPriorOrders(Boolean(parsed.eligible));
-              setEligibilityDenialReason(parsed.reason || null);
-              return;
-            }
-          }
-        } catch {}
-      }
-
+      // NEVER cache `eligible: true` across orders! Always verify live with the server.
       setCheckingEligibility(true);
       try {
         // A. Direct authenticated Firestore check on customer's own orders
@@ -317,11 +346,12 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
           setEligibilityDenialReason('لديك طلب سابق مسجل على هذا الحساب — عرض الشحن المجاني لأول طلب فقط.');
           try {
             localStorage.setItem(`givora_app_first_order_used_${customer.uid}`, '1');
+            localStorage.setItem('givora_app_first_order_used_device', '1');
           } catch {}
           return;
         }
 
-        // B. Server API 6-signal cryptographic anti-abuse verification (UID + Email + Phone + WhatsApp + Address + Device)
+        // B. Server API authoritative check (Live Admin Promo Flag + 6-Signal Claims + Orders History)
         const params = new URLSearchParams();
         params.set('uid', customer.uid);
         const emailToCheck = extraObj.email || customer.email || '';
@@ -348,21 +378,21 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
         });
         if (res.ok) {
           const json = await res.json();
-          const isEligible = Boolean(json?.eligible);
+          if (json?.promoEnabled === false) {
+            setGlobalAppPromoEnabled(false);
+            setHasZeroPriorOrders(false);
+            setEligibilityDenialReason(null);
+            return;
+          }
+          const isEligible = Boolean(json?.eligible) && json?.promoEnabled === true;
           setHasZeroPriorOrders(isEligible);
           if (!isEligible) {
             const reason =
               json?.messageAr || 'تم استخدام عرض الشحن المجاني لأول طلب مسبقاً لهذه البيانات.';
             setEligibilityDenialReason(reason);
-            try {
-              sessionStorage.setItem(
-                `givora_elig_cache_${customer.uid}`,
-                JSON.stringify({ eligible: false, reason, ts: Date.now() })
-              );
-            } catch {}
-            if (json?.matchedBy === 'uid' || json?.matchedBy === 'device') {
+            if (json?.matchedBy === 'uid' || json?.matchedBy === 'device' || json?.reason === 'previous_orders') {
               try {
-                if (json?.matchedBy === 'uid') {
+                if (customer?.uid) {
                   localStorage.setItem(`givora_app_first_order_used_${customer.uid}`, '1');
                 }
                 if (json?.matchedBy === 'device') {
@@ -372,12 +402,6 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
             }
           } else {
             setEligibilityDenialReason(null);
-            try {
-              sessionStorage.setItem(
-                `givora_elig_cache_${customer.uid}`,
-                JSON.stringify({ eligible: true, reason: null, ts: Date.now() })
-              );
-            } catch {}
           }
         } else {
           setHasZeroPriorOrders(false);
@@ -389,6 +413,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [
+      appFirstOrderPromoEnabled,
       customer?.uid,
       customer?.email,
       customer?.phone,
@@ -507,6 +532,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
         checkingEligibility,
         hasZeroPriorOrders,
         recheckEligibility,
+        markAppFreeShippingUsed,
         triggerInstall,
         installGuideMode,
         openInstallGuide: (mode = 'store') => setInstallGuideMode(mode),

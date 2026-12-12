@@ -10,9 +10,11 @@ import { getGoogleServiceAccessToken } from '@/lib/push/fcm-v1';
 import { dispatchServerConversionEvent } from '@/lib/marketing/server-capi';
 import { getPurchaseEventId } from '@/lib/marketing/pixels';
 import {
-  checkFreeShippingClaims,
+  getLiveFreeShippingSettingsServer,
   recordFreeShippingClaims,
+  verifyAppFreeShippingEligibilityServer,
 } from '@/lib/orders/free-shipping-claims';
+import { resolveShippingConfig } from '@/lib/shipping/config';
 import {
   extractBearerToken,
   restListCollection,
@@ -153,17 +155,48 @@ export async function POST(request: NextRequest) {
       buildingNumber: body.shippingAddress?.buildingNumber || '',
     };
 
-    // STRICT SERVER-SIDE ANTI-ABUSE GUARD:
-    // If client claims App 1st-Order Free Shipping, verify all 6 identity signals server-side BEFORE saving!
-    if (body.appFirstOrderFreeShippingApplied === true) {
-      const existingClaim = await checkFreeShippingClaims(claimIdentity);
-      if (existingClaim.claimed) {
+    // STRICT SERVER-SIDE SHIPPING & ANTI-ABUSE ENFORCEMENT:
+    // Never trust client-submitted `shippingAmount: 0` or `appFirstOrderFreeShippingApplied: true`!
+    // Always verify live Admin settings (`freeShippingEnabled` & `appFirstOrderFreeShippingEnabled`)
+    // AND all 6 identity signals + full order history on the server BEFORE saving.
+    const liveShippingSettings = await getLiveFreeShippingSettingsServer();
+    const resolvedShipping = resolveShippingConfig(liveShippingSettings.shippingDoc);
+    const reqGovId = String(body.shippingAddress?.governorateId || '').trim();
+    const matchedGov = resolvedShipping.governorates.find((g) => g.id === reqGovId);
+    const expectedGovFee = matchedGov ? matchedGov.shippingFee : resolvedShipping.defaultShippingFee;
+    const orderSubtotalNum = Number(body.subtotal) || 0;
+    const thresholdFreeApplies =
+      liveShippingSettings.freeShippingEnabled && orderSubtotalNum >= liveShippingSettings.globalThreshold;
+
+    const clientClaimedAppFree = body.appFirstOrderFreeShippingApplied === true;
+    const clientSentZeroShipping = Number(body.shippingAmount || 0) <= 0;
+
+    if (clientClaimedAppFree || (clientSentZeroShipping && !thresholdFreeApplies && expectedGovFee > 0)) {
+      const callerToken = extractBearerToken(request);
+      const elig = await verifyAppFreeShippingEligibilityServer(claimIdentity, callerToken);
+
+      if (!elig.promoEnabled) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'APP_FREE_SHIPPING_DISABLED',
+            expectedShippingFee: expectedGovFee,
+            error:
+              'عذراً، عرض الشحن المجاني للتطبيق غير مفعل حالياً — سيتم احتساب رسوم الشحن الطبيعية للمحافظة.',
+          },
+          { status: 409 }
+        );
+      }
+
+      if (!elig.eligible) {
         return NextResponse.json(
           {
             success: false,
             code: 'APP_FREE_SHIPPING_ALREADY_USED',
-            matchedBy: existingClaim.matchedBy,
+            matchedBy: elig.matchedBy,
+            expectedShippingFee: expectedGovFee,
             error:
+              elig.messageAr ||
               'عذراً، تم استخدام عرض الشحن المجاني لأول طلب من التطبيق مسبقاً لهذا الحساب أو رقم الموبايل أو العنوان أو الجهاز — سيتم احتساب رسوم الشحن الطبيعية.',
           },
           { status: 409 }
@@ -335,7 +368,7 @@ export async function POST(request: NextRequest) {
       console.warn('Abandoned cart cleanup after order failed (non-fatal):', cleanupErr);
     }
 
-    // 2. Synchronize customer profile in customers collection
+    // 2. Synchronize customer profile in customers collection (using privileged token so it NEVER fails!)
     const customerKey =
       body.customerId ||
       customerPhone?.replace(/\D/g, '') ||
@@ -343,6 +376,23 @@ export async function POST(request: NextRequest) {
 
     if (customerKey) {
       try {
+        const saForCustomer = adminDb ? null : await getGoogleServiceAccessToken().catch(() => null);
+        const custToken = saForCustomer?.accessToken;
+
+        let existingOrdersCount = 0;
+        if (adminDb) {
+          const existingSnap = await adminDb.collection(COLLECTIONS.CUSTOMERS).doc(customerKey).get().catch(() => null);
+          if (existingSnap?.exists) {
+            existingOrdersCount = Number(existingSnap.data()?.ordersCount || existingSnap.data()?.totalOrders || 0) || 0;
+          }
+        } else if (custToken) {
+          const existingDoc = await restGetDoc(COLLECTIONS.CUSTOMERS, customerKey, custToken).catch(() => null);
+          if (existingDoc) {
+            existingOrdersCount = Number(existingDoc.ordersCount || existingDoc.totalOrders || 0) || 0;
+          }
+        }
+
+        const nextOrdersCount = existingOrdersCount + 1;
         const customerPayload = stripUndefinedDeep({
           uid: body.customerId || customerKey,
           displayName: customerName,
@@ -358,6 +408,9 @@ export async function POST(request: NextRequest) {
               ? 'عمارة ' + body.shippingAddress.buildingNumber
               : ''
           }`.trim(),
+          hasUsedAppFreeShipping: true,
+          ordersCount: nextOrdersCount,
+          totalOrders: nextOrdersCount,
           lastOrderDate: nowIso,
           lastActiveAt: nowIso,
           ...(Array.isArray(body.viewedProducts) && body.viewedProducts.length > 0
@@ -370,6 +423,8 @@ export async function POST(request: NextRequest) {
             .collection(COLLECTIONS.CUSTOMERS)
             .doc(customerKey)
             .set(customerPayload, { merge: true });
+        } else if (custToken) {
+          await restSetDoc(COLLECTIONS.CUSTOMERS, customerKey, customerPayload, custToken, true);
         } else {
           await setDoc(doc(db, COLLECTIONS.CUSTOMERS, customerKey), customerPayload, {
             merge: true,

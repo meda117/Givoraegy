@@ -58,7 +58,7 @@ export default function AdminSettingsPage() {
   const [freeShippingEnabled, setFreeShippingEnabled] = useState(cached?.freeShippingEnabled ?? false);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(String(cached?.freeShippingThreshold || 1000));
   const [appFirstOrderFreeShippingEnabled, setAppFirstOrderFreeShippingEnabled] = useState(
-    cached?.appFirstOrderFreeShippingEnabled ?? true
+    cached?.appFirstOrderFreeShippingEnabled ?? false
   );
   const [socialProofEnabled, setSocialProofEnabled] = useState(cached?.socialProofEnabled ?? true);
   const [liveViewersEnabled, setLiveViewersEnabled] = useState(cached?.liveViewersEnabled ?? true);
@@ -97,10 +97,7 @@ export default function AdminSettingsPage() {
           const guest = data.allowGuestCheckout !== undefined ? data.allowGuestCheckout : true;
           const freeShip = data.freeShippingEnabled !== undefined ? Boolean(data.freeShippingEnabled) : false;
           const freeThresh = data.freeShippingThreshold !== undefined ? String(data.freeShippingThreshold) : '1000';
-          const appFirstOrderFree =
-            data.appFirstOrderFreeShippingEnabled !== undefined
-              ? Boolean(data.appFirstOrderFreeShippingEnabled)
-              : true;
+          const appFirstOrderFree = data.appFirstOrderFreeShippingEnabled === true;
           const spEnabled = data.socialProofEnabled !== undefined ? Boolean(data.socialProofEnabled) : true;
           const lvEnabled = data.liveViewersEnabled !== undefined ? Boolean(data.liveViewersEnabled) : true;
           const lLight = data.logoLightUrl || '';
@@ -295,6 +292,7 @@ export default function AdminSettingsPage() {
               docId: 'shipping',
               data: {
                 freeShippingEnabled,
+                appFirstOrderFreeShippingEnabled,
                 globalThreshold: parsedThreshold,
               },
             },
@@ -314,6 +312,7 @@ export default function AdminSettingsPage() {
           doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'shipping'),
           {
             freeShippingEnabled,
+            appFirstOrderFreeShippingEnabled,
             globalThreshold: parsedThreshold,
             updatedAt: new Date().toISOString(),
           },

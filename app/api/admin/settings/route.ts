@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { getAdminSession } from '@/lib/firebase/admin-auth';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { extractBearerToken, restSetDoc } from '@/lib/firebase/server-firestore';
+import { getGoogleServiceAccessToken } from '@/lib/push/fcm-v1';
 
 export const runtime = 'nodejs';
 
@@ -96,14 +97,15 @@ export async function POST(req: NextRequest) {
         }
       }
     } else {
-      const idToken = extractBearerToken(req);
-      if (!idToken) {
+      const sa = await getGoogleServiceAccessToken().catch(() => null);
+      const authToken = sa?.accessToken || extractBearerToken(req);
+      if (!authToken) {
         return NextResponse.json(
           { success: false, error: 'Missing admin auth token' },
           { status: 401 }
         );
       }
-      await restSetDoc(COLLECTIONS.WEBSITE_SETTINGS, docId, cleanData, idToken, merge);
+      await restSetDoc(COLLECTIONS.WEBSITE_SETTINGS, docId, cleanData, authToken, merge);
 
       if (body?.syncDoc && typeof body.syncDoc === 'object') {
         const syncDocId = typeof body.syncDoc.docId === 'string' ? body.syncDoc.docId.trim() : '';
@@ -113,7 +115,7 @@ export async function POST(req: NextRequest) {
             COLLECTIONS.WEBSITE_SETTINGS,
             syncDocId,
             stripUndefinedDeep({ ...syncData, updatedAt: new Date().toISOString() }),
-            idToken,
+            authToken,
             true
           );
         }

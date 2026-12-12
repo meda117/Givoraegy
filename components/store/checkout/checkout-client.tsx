@@ -191,7 +191,7 @@ export function CheckoutClient({
   initialGlobalDoc,
 }: CheckoutClientProps) {
   const isAr = locale === 'ar';
-  const { customer, openAuthModal, updateProfile } = useCustomerAuth();
+  const { customer, firebaseUser, openAuthModal, updateProfile } = useCustomerAuth();
   const {
     isStandalone,
     deviceId,
@@ -199,6 +199,7 @@ export function CheckoutClient({
     isEligibleForAppFreeShipping,
     appFirstOrderPromoEnabled,
     recheckEligibility,
+    markAppFreeShippingUsed,
     triggerInstall,
   } = usePwa();
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
@@ -1238,9 +1239,15 @@ export function CheckoutClient({
           : null,
       };
 
+      const orderHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (firebaseUser) {
+        const idToken = await firebaseUser.getIdToken().catch(() => '');
+        if (idToken) orderHeaders.Authorization = `Bearer ${idToken}`;
+      }
+
       const res = await fetch('/api/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: orderHeaders,
         body: JSON.stringify(payload),
       });
 
@@ -1259,10 +1266,17 @@ export function CheckoutClient({
         return;
       }
 
-      // STRICT ANTI-ABUSE REJECTION: If server detected repeat 1st-order free shipping attempt,
-      // DO NOT bypass via Firestore fallback — immediately refresh real shipping fee & notify customer!
-      if (res.status === 409 && resData?.code === 'APP_FREE_SHIPPING_ALREADY_USED') {
+      // STRICT ANTI-ABUSE / PROMO-DISABLED REJECTION:
+      // NEVER bypass via Firestore fallback — immediately lock out free shipping, refresh real fee & move to payment step!
+      if (
+        res.status === 409 &&
+        (resData?.code === 'APP_FREE_SHIPPING_ALREADY_USED' ||
+          resData?.code === 'APP_FREE_SHIPPING_DISABLED')
+      ) {
         orderSubmittedRef.current = false;
+        if (resData?.code === 'APP_FREE_SHIPPING_ALREADY_USED') {
+          markAppFreeShippingUsed();
+        }
         await recheckEligibility({
           phone: data.phone,
           whatsapp: useSameWhatsApp ? data.phone : (data.whatsappNumber || data.phone),
@@ -1272,10 +1286,15 @@ export function CheckoutClient({
           street: data.street,
           buildingNumber: data.buildingNumber,
         });
+        setCurrentStep(2);
         alert(
           resData?.error ||
-            (isAr
-              ? 'تم استخدام عرض الشحن المجاني لأول طلب من التطبيق مسبقاً لهذا الحساب أو رقم الموبايل أو العنوان — تم تحديث الطلب برسوم الشحن الطبيعية، اضغط تأكيد الطلب للمتابعة.'
+            (resData?.code === 'APP_FREE_SHIPPING_DISABLED'
+              ? isAr
+                ? 'عرض الشحن المجاني للتطبيق غير مفعل حالياً — تم تحديث الطلب برسوم الشحن الطبيعية للمحافظة.'
+                : 'The App free shipping offer is currently disabled. Standard shipping fee now applies.'
+              : isAr
+              ? 'تم استخدام عرض الشحن المجاني لأول طلب من التطبيق مسبقاً لهذا الحساب أو رقم الموبايل أو العنوان — تم تحديث الطلب برسوم الشحن الطبيعية.'
               : 'App first-order free shipping has already been claimed for this account, phone, or address. Standard shipping fee now applies.')
         );
         return;
@@ -1389,11 +1408,12 @@ export function CheckoutClient({
         localStorage.setItem('givora_recent_order_codes', JSON.stringify(updatedCodes));
         if (customer?.uid) {
           localStorage.setItem(`givora_app_first_order_used_${customer.uid}`, '1');
+          sessionStorage.removeItem(`givora_elig_cache_${customer.uid}`);
         }
-        if (isStandalone) {
-          localStorage.setItem('givora_app_first_order_used_device', '1');
-        }
+        localStorage.setItem('givora_app_first_order_used_device', '1');
       } catch {}
+      // Synchronously lock out 1st-order free shipping right away before any second order can be started!
+      markAppFreeShippingUsed();
       // Permanently mark 1st-order free shipping as consumed on customer profile so 2nd order charges normal shipping!
       if (customer?.uid) {
         updateProfile({

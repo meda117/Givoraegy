@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { useLocale } from 'next-intl';
-import { Truck, Search, Edit2, Check, X, ShieldCheck, RefreshCw } from 'lucide-react';
+import { Truck, Search, Edit2, Check, X, ShieldCheck, RefreshCw, Smartphone } from 'lucide-react';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
@@ -76,13 +76,21 @@ const CACHE_KEY = 'admin_shipping_config';
 export default function AdminShippingPage() {
   const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
   const isAr = locale === 'ar';
-  const cached = getCachedData<{ list: EditableGovernorateShipping[]; threshold: string; enabled?: boolean }>(CACHE_KEY);
+  const cached = getCachedData<{
+    list: EditableGovernorateShipping[];
+    threshold: string;
+    enabled?: boolean;
+    appFirstOrderEnabled?: boolean;
+  }>(CACHE_KEY);
   const [shippingList, setShippingList] = useState<EditableGovernorateShipping[]>(cached?.list || DEFAULT_SHIPPING);
   const [search, setSearch] = useState('');
   const [globalThreshold, setGlobalThreshold] = useState(
     normalizeNumericInput(cached?.threshold || '1000', true) || '1000'
   );
   const [freeShippingEnabled, setFreeShippingEnabled] = useState(cached?.enabled ?? false);
+  const [appFirstOrderFreeShippingEnabled, setAppFirstOrderFreeShippingEnabled] = useState(
+    cached?.appFirstOrderEnabled ?? false
+  );
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editFee, setEditFee] = useState<string>('50');
   const [editMinDays, setEditMinDays] = useState<string>('1');
@@ -97,27 +105,46 @@ export default function AdminShippingPage() {
     const fetchShipping = async (isBackground = false) => {
       if (!isBackground && !cached) setIsLoading(true);
       try {
-        const snap = await getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'shipping'));
-        if (snap.exists()) {
-          const data = snap.data();
-          let finalThreshold = globalThreshold;
-          let finalList = shippingList;
-          let finalEnabled = freeShippingEnabled;
+        const [snap, globalSnap] = await Promise.all([
+          getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'shipping')),
+          getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global')),
+        ]);
+        const data = snap.exists() ? snap.data() : {};
+        const globalData = globalSnap.exists() ? globalSnap.data() : {};
 
-          if (data.freeShippingEnabled !== undefined) {
-            finalEnabled = Boolean(data.freeShippingEnabled);
-            setFreeShippingEnabled(finalEnabled);
-          }
-          if (data.globalThreshold) {
-            finalThreshold = String(data.globalThreshold);
-            setGlobalThreshold(finalThreshold);
-          }
-          if (Array.isArray(data.governorates) && data.governorates.length > 0) {
-            finalList = data.governorates;
-            setShippingList(finalList);
-          }
-          setCachedData(CACHE_KEY, { list: finalList, threshold: finalThreshold, enabled: finalEnabled });
+        let finalThreshold = globalThreshold;
+        let finalList = shippingList;
+        let finalEnabled = freeShippingEnabled;
+        let finalAppFirstOrder = appFirstOrderFreeShippingEnabled;
+
+        if (data.freeShippingEnabled !== undefined) {
+          finalEnabled = Boolean(data.freeShippingEnabled);
+          setFreeShippingEnabled(finalEnabled);
+        } else if (globalData.freeShippingEnabled !== undefined) {
+          finalEnabled = Boolean(globalData.freeShippingEnabled);
+          setFreeShippingEnabled(finalEnabled);
         }
+
+        // Strict opt-in: ONLY true if explicitly enabled and not disabled on either doc
+        finalAppFirstOrder =
+          globalData.appFirstOrderFreeShippingEnabled === true &&
+          data.appFirstOrderFreeShippingEnabled !== false;
+        setAppFirstOrderFreeShippingEnabled(finalAppFirstOrder);
+
+        if (data.globalThreshold) {
+          finalThreshold = String(data.globalThreshold);
+          setGlobalThreshold(finalThreshold);
+        }
+        if (Array.isArray(data.governorates) && data.governorates.length > 0) {
+          finalList = data.governorates;
+          setShippingList(finalList);
+        }
+        setCachedData(CACHE_KEY, {
+          list: finalList,
+          threshold: finalThreshold,
+          enabled: finalEnabled,
+          appFirstOrderEnabled: finalAppFirstOrder,
+        });
       } catch (err) {
         console.error('Failed to load shipping settings from Firestore:', err);
       } finally {
@@ -130,7 +157,8 @@ export default function AdminShippingPage() {
   const persistToFirestore = async (
     updatedList: EditableGovernorateShipping[],
     threshold: string,
-    enabled: boolean = freeShippingEnabled
+    enabled: boolean = freeShippingEnabled,
+    appFirstOrderEnabled: boolean = appFirstOrderFreeShippingEnabled
   ) => {
     setIsSaving(true);
     setSaveError(null);
@@ -139,11 +167,17 @@ export default function AdminShippingPage() {
     try {
       await saveShippingConfig({
         freeShippingEnabled: enabled,
+        appFirstOrderFreeShippingEnabled: appFirstOrderEnabled,
         globalThreshold: parsedThreshold,
         governorates: updatedList,
       });
 
-      setCachedData(CACHE_KEY, { list: updatedList, threshold: String(parsedThreshold), enabled });
+      setCachedData(CACHE_KEY, {
+        list: updatedList,
+        threshold: String(parsedThreshold),
+        enabled,
+        appFirstOrderEnabled,
+      });
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2500);
     } catch (err: any) {
@@ -202,7 +236,13 @@ export default function AdminShippingPage() {
   const handleToggleFreeShipping = async () => {
     const nextEnabled = !freeShippingEnabled;
     setFreeShippingEnabled(nextEnabled);
-    await persistToFirestore(shippingList, globalThreshold, nextEnabled);
+    await persistToFirestore(shippingList, globalThreshold, nextEnabled, appFirstOrderFreeShippingEnabled);
+  };
+
+  const handleToggleAppFirstOrderFreeShipping = async () => {
+    const nextEnabled = !appFirstOrderFreeShippingEnabled;
+    setAppFirstOrderFreeShippingEnabled(nextEnabled);
+    await persistToFirestore(shippingList, globalThreshold, freeShippingEnabled, nextEnabled);
   };
 
   const applyGlobalThreshold = async () => {
@@ -319,6 +359,52 @@ export default function AdminShippingPage() {
               {isAr ? 'حفظ وتطبيق الحد الأدنى' : 'Save & Apply'}
             </Button>
           </div>
+        </div>
+
+        {/* App 1st-Order Free Shipping Promo Toggle */}
+        <div className="pt-4 border-t border-neutral-100 dark:border-neutral-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3.5">
+            <div className={`p-3 rounded-sm border shrink-0 ${appFirstOrderFreeShippingEnabled ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400' : 'bg-neutral-100 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700 text-neutral-500'}`}>
+              <Smartphone className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h3 className="text-sm font-bold text-neutral-900 dark:text-white">
+                  {isAr ? 'عرض تطبيق GIVORA: شحن مجاني لأول أوردر فقط' : 'GIVORA App Offer: Free Shipping on 1st Order Only'}
+                </h3>
+                <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${appFirstOrderFreeShippingEnabled ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border-neutral-300 dark:border-neutral-700'}`}>
+                  {appFirstOrderFreeShippingEnabled ? (isAr ? 'مفعل حالياً' : 'Enabled') : (isAr ? 'معطل حالياً' : 'Disabled')}
+                </span>
+              </div>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+                {appFirstOrderFreeShippingEnabled
+                  ? (isAr
+                      ? 'عند التفعيل: يحصل عميل التطبيق المسجل على شحن مجاني لأول طلب فقط، ويُمنع تكراره تلقائياً عبر السيرفر (الحساب + الموبايل + الواتساب + الإيميل + العنوان + الجهاز).'
+                      : 'Enabled: Signed-in App customers get free shipping on their 1st order only, strictly enforced server-side across account, phone, WhatsApp, email, address & device.')
+                  : (isAr
+                      ? 'معطل الآن: لن يحصل أي عميل في التطبيق على شحن مجاني لأول طلب، وتُحتسب مصاريف الشحن الطبيعية فوراً.'
+                      : 'Disabled: No App first-order free shipping is applied; standard governorate shipping fees apply immediately.')}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleToggleAppFirstOrderFreeShipping}
+            disabled={isSaving}
+            className={`px-4 py-2 text-xs font-bold rounded-sm transition-all border shrink-0 flex items-center gap-2 cursor-pointer ${
+              appFirstOrderFreeShippingEnabled
+                ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-xs'
+                : 'bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 border-neutral-300 dark:border-neutral-700'
+            }`}
+          >
+            <span className={`w-2 h-2 rounded-full ${appFirstOrderFreeShippingEnabled ? 'bg-white animate-pulse' : 'bg-neutral-400'}`} />
+            <span>
+              {appFirstOrderFreeShippingEnabled
+                ? (isAr ? 'العرض مفعل (اضغط للتعطيل)' : 'Active (Click to Disable)')
+                : (isAr ? 'تفعيل عرض شحن التطبيق' : 'Enable App Free Shipping')}
+            </span>
+          </button>
         </div>
       </div>
 
