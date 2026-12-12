@@ -5,6 +5,10 @@ const intlMiddleware = createMiddleware({
   locales: ['ar', 'en'],
   defaultLocale: 'ar',
   localePrefix: 'always',
+  // ALWAYS default to Arabic (/ar) regardless of Accept-Language header so Egyptian users
+  // with English phone UI and all external platforms (Google, Meta, WhatsApp, TikTok, PageSpeed)
+  // always land on Arabic first, while /en remains fully accessible via the language switcher.
+  localeDetection: false,
 });
 
 export function middleware(request: NextRequest) {

@@ -37,6 +37,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 1.0,
     alternates: {
       languages: {
+        'x-default': `${SITE_URL}/ar`,
         ar: `${SITE_URL}/ar`,
         en: `${SITE_URL}/en`,
       },
@@ -49,6 +50,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.9,
     alternates: {
       languages: {
+        'x-default': `${SITE_URL}/ar`,
         ar: `${SITE_URL}/ar`,
         en: `${SITE_URL}/en`,
       },

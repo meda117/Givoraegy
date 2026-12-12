@@ -123,6 +123,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     },
     alternates: {
       languages: {
+        'x-default': '/ar',
         'ar': '/ar',
         'en': '/en',
       },
