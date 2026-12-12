@@ -56,6 +56,8 @@ function normalizeImageUrl(raw?: string): string {
 
 interface FeedProductItem {
   id: string;
+  sku: string;
+  itemGroupId: string;
   title: string;
   description: string;
   availability: 'in stock' | 'out of stock';
@@ -68,6 +70,9 @@ interface FeedProductItem {
   imageLink: string;
   additionalImageLinks: string[];
   brand: string;
+  color: string;
+  size: string;
+  material: string;
   googleProductCategory: string;
   productType: string;
   stockQuantity: number;
@@ -107,13 +112,18 @@ export async function GET(req: NextRequest) {
       'Arts & Entertainment > Party & Celebration > Gift Giving';
 
     const items: FeedProductItem[] = [];
+    const seenProductIds = new Set<string>();
 
     for (const p of rawProducts) {
       if (!p || !p.id) continue;
+      if (seenProductIds.has(p.id)) continue;
+      seenProductIds.add(p.id);
       if (p.status && p.status !== 'published') continue;
 
       const stockQty =
-        typeof (p as any).stockQuantity === 'number'
+        typeof p.inventory === 'number'
+          ? p.inventory
+          : typeof (p as any).stockQuantity === 'number'
           ? (p as any).stockQuantity
           : typeof (p as any).stock === 'number'
           ? (p as any).stock
@@ -161,11 +171,25 @@ export async function GET(req: NextRequest) {
       const productType =
         (p as any).categoryNameAr ||
         (p as any).categoryName ||
+        (p as any).mainCategory ||
         (p as any).categoryId ||
         'GIVORA';
 
+      const colorNames = Array.isArray((p as any).colors)
+        ? (p as any).colors.map((c: any) => String(c?.name || '').trim()).filter(Boolean).slice(0, 3).join('/')
+        : '';
+      const sizeNames = Array.isArray((p as any).sizes)
+        ? (p as any).sizes.map((s: any) => String(s?.name || '').trim()).filter(Boolean).slice(0, 3).join('/')
+        : '';
+      const materialNames = Array.isArray((p as any).materials)
+        ? (p as any).materials.map((m: any) => String(m?.name || '').trim()).filter(Boolean).slice(0, 2).join('/')
+        : '';
+      const sku = String((p as any).sku || (p as any).shortCode || p.id).trim();
+
       items.push({
         id: p.id,
+        sku,
+        itemGroupId: p.id,
         title: title.slice(0, 150),
         description,
         availability: inStock ? 'in stock' : 'out of stock',
@@ -178,6 +202,9 @@ export async function GET(req: NextRequest) {
         imageLink,
         additionalImageLinks,
         brand: brandName,
+        color: colorNames,
+        size: sizeNames,
+        material: materialNames,
         googleProductCategory: defaultCategory,
         productType: String(productType),
         stockQuantity: Math.max(0, stockQty),
@@ -205,7 +232,9 @@ export async function GET(req: NextRequest) {
     // 2. CSV Feed (TikTok Ads Manager Catalog & Meta Commerce CSV — UTF-8 with BOM for Arabic!)
     if (format === 'csv') {
       const headers = [
+        'sku_id',
         'id',
+        'item_group_id',
         'title',
         'description',
         'availability',
@@ -216,6 +245,9 @@ export async function GET(req: NextRequest) {
         'image_link',
         'additional_image_link',
         'brand',
+        'color',
+        'size',
+        'material',
         'google_product_category',
         'product_type',
       ];
@@ -223,7 +255,9 @@ export async function GET(req: NextRequest) {
       for (const item of items) {
         rows.push(
           [
+            item.sku,
             item.id,
+            item.itemGroupId,
             item.title,
             item.description,
             item.availability,
@@ -234,6 +268,9 @@ export async function GET(req: NextRequest) {
             item.imageLink,
             item.additionalImageLinks.join(','),
             item.brand,
+            item.color,
+            item.size,
+            item.material,
             item.googleProductCategory,
             item.productType,
           ]
@@ -261,8 +298,13 @@ export async function GET(req: NextRequest) {
         const saleLine = item.salePrice
           ? `\n      <g:sale_price>${escapeXml(item.salePrice)}</g:sale_price>`
           : '';
+        const colorLine = item.color ? `\n      <g:color>${escapeXml(item.color)}</g:color>` : '';
+        const sizeLine = item.size ? `\n      <g:size>${escapeXml(item.size)}</g:size>` : '';
+        const materialLine = item.material ? `\n      <g:material>${escapeXml(item.material)}</g:material>` : '';
         return `    <item>
       <g:id>${escapeXml(item.id)}</g:id>
+      <g:mpn>${escapeXml(item.sku)}</g:mpn>
+      <g:item_group_id>${escapeXml(item.itemGroupId)}</g:item_group_id>
       <g:title>${escapeXml(item.title)}</g:title>
       <g:description>${escapeXml(item.description)}</g:description>
       <g:link>${escapeXml(item.link)}</g:link>
@@ -270,7 +312,7 @@ export async function GET(req: NextRequest) {
 ${extraImgs ? extraImgs + '\n' : ''}      <g:condition>${item.condition}</g:condition>
       <g:availability>${item.availability}</g:availability>
       <g:price>${escapeXml(item.price)}</g:price>${saleLine}
-      <g:brand>${escapeXml(item.brand)}</g:brand>
+      <g:brand>${escapeXml(item.brand)}</g:brand>${colorLine}${sizeLine}${materialLine}
       <g:google_product_category>${escapeXml(item.googleProductCategory)}</g:google_product_category>
       <g:product_type>${escapeXml(item.productType)}</g:product_type>
     </item>`;

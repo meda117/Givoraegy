@@ -7,6 +7,8 @@ import { getAdminSession } from '@/lib/firebase/admin-auth';
 import { buildPublicTrackingDoc, normalizeOrderCode } from '@/lib/firebase/order-tracking';
 import { sendLuxuryPushNotification } from '@/lib/push/server';
 import { getGoogleServiceAccessToken } from '@/lib/push/fcm-v1';
+import { dispatchServerConversionEvent } from '@/lib/marketing/server-capi';
+import { getPurchaseEventId } from '@/lib/marketing/pixels';
 import {
   checkFreeShippingClaims,
   recordFreeShippingClaims,
@@ -172,11 +174,30 @@ export async function POST(request: NextRequest) {
     const orderNumber = generateOrderNumber();
     const orderId = `order_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const nowIso = new Date().toISOString();
+    const purchaseEventId = getPurchaseEventId(orderNumber);
+
+    const rawAttribution = body.attribution && typeof body.attribution === 'object' ? body.attribution : null;
+    const cleanAttribution = rawAttribution
+      ? stripUndefinedDeep({
+          utm_source: typeof rawAttribution.utm_source === 'string' ? rawAttribution.utm_source.slice(0, 120) : undefined,
+          utm_medium: typeof rawAttribution.utm_medium === 'string' ? rawAttribution.utm_medium.slice(0, 120) : undefined,
+          utm_campaign: typeof rawAttribution.utm_campaign === 'string' ? rawAttribution.utm_campaign.slice(0, 180) : undefined,
+          utm_content: typeof rawAttribution.utm_content === 'string' ? rawAttribution.utm_content.slice(0, 180) : undefined,
+          utm_term: typeof rawAttribution.utm_term === 'string' ? rawAttribution.utm_term.slice(0, 180) : undefined,
+          fbclid: typeof rawAttribution.fbclid === 'string' ? rawAttribution.fbclid.slice(0, 220) : undefined,
+          gclid: typeof rawAttribution.gclid === 'string' ? rawAttribution.gclid.slice(0, 220) : undefined,
+          ttclid: typeof rawAttribution.ttclid === 'string' ? rawAttribution.ttclid.slice(0, 220) : undefined,
+          landingPage: typeof rawAttribution.landingPage === 'string' ? rawAttribution.landingPage.slice(0, 300) : undefined,
+          referrer: typeof rawAttribution.referrer === 'string' ? rawAttribution.referrer.slice(0, 300) : undefined,
+          firstTouchAt: typeof rawAttribution.firstTouchAt === 'string' ? rawAttribution.firstTouchAt.slice(0, 64) : undefined,
+        })
+      : undefined;
 
     const order = stripUndefinedDeep({
       id: orderId,
       orderNumber,
       ...body,
+      ...(cleanAttribution && Object.keys(cleanAttribution).length > 0 ? { attribution: cleanAttribution } : {}),
       customerName,
       customerEmail: effectiveEmail,
       email: effectiveEmail,
@@ -369,20 +390,71 @@ export async function POST(request: NextRequest) {
       body.shippingAddress?.governorateName || body.governorateName || '';
     const sourceBadge = body.orderedFromApp ? ' • من التطبيق' : '';
 
-    // Await push delivery (with 4.5s guard) BEFORE returning response so Vercel Serverless never kills it early!
+    // Split customer name safely for hashed Advanced Matching (never logged)
+    const nameParts = String(customerName || '').trim().split(/\s+/);
+    const clientIp =
+      (request.headers.get('x-forwarded-for') || '').split(',')[0]?.trim() ||
+      request.headers.get('x-real-ip')?.trim() ||
+      '';
+    const userAgent = (request.headers.get('user-agent') || '').slice(0, 400);
+
+    // Run Admin Push + Authoritative Server-Side Purchase (Meta CAPI + TikTok Events API 2.0) in parallel!
     await Promise.race([
-      sendLuxuryPushNotification({
-        type: 'admin_new_order',
-        target: 'admins',
-        title: `طلب جديد في GIVORA — #${orderNumber}`,
-        body: `${body.customerName || body.shippingAddress?.fullName || 'عميل جديد'}${orderGovName ? ` (${orderGovName})` : ''} • ${orderItemsCount} منتج • الإجمالي ${order.total} ج.م${sourceBadge}`,
-        image: firstItemImage,
-        url: `/ar/admin/orders?tab=today&order=${encodeURIComponent(orderNumber)}`,
-        tag: `givora-admin-order-${orderNumber}`,
-        logToHistory: false,
-      }).catch((err) => {
-        console.warn('[API /orders POST] Admin push warning:', err);
-      }),
+      Promise.allSettled([
+        sendLuxuryPushNotification({
+          type: 'admin_new_order',
+          target: 'admins',
+          title: `طلب جديد في GIVORA — #${orderNumber}`,
+          body: `${body.customerName || body.shippingAddress?.fullName || 'عميل جديد'}${orderGovName ? ` (${orderGovName})` : ''} • ${orderItemsCount} منتج • الإجمالي ${order.total} ج.م${sourceBadge}`,
+          image: firstItemImage,
+          url: `/ar/admin/orders?tab=today&order=${encodeURIComponent(orderNumber)}`,
+          tag: `givora-admin-order-${orderNumber}`,
+          logToHistory: false,
+        }).catch((err) => {
+          console.warn('[API /orders POST] Admin push warning:', err);
+        }),
+        dispatchServerConversionEvent({
+          eventName: 'Purchase',
+          eventId: purchaseEventId,
+          eventSourceUrl:
+            typeof body.eventSourceUrl === 'string' && /^https?:\/\//i.test(body.eventSourceUrl)
+              ? body.eventSourceUrl
+              : 'https://www.givoraegy.com/ar/checkout',
+          currency: 'EGP',
+          value: Number(order.total) || 0,
+          orderId: orderNumber,
+          items: Array.isArray(order.items)
+            ? order.items.map((it: any) => ({
+                id: String(it?.productId || it?.id || ''),
+                name:
+                  typeof it?.name === 'object'
+                    ? it.name?.ar || it.name?.en || 'منتج جيفورا'
+                    : String(it?.name || it?.productName || 'منتج جيفورا'),
+                price: (Number(it?.unitPrice) || 0) + (Number(it?.customizationPrice) || 0),
+                quantity: Math.max(1, Number(it?.quantity) || 1),
+              }))
+            : [],
+          customer: {
+            email: effectiveEmail,
+            phone: customerPhone,
+            firstName: nameParts[0] || '',
+            lastName: nameParts.slice(1).join(' '),
+            city: body.shippingAddress?.cityName || orderGovName || '',
+            externalId: body.customerId || '',
+          },
+          attribution: rawAttribution
+            ? {
+                fbp: typeof rawAttribution.fbp === 'string' ? rawAttribution.fbp : undefined,
+                fbc: typeof rawAttribution.fbc === 'string' ? rawAttribution.fbc : undefined,
+                ttp: typeof rawAttribution.ttp === 'string' ? rawAttribution.ttp : undefined,
+                ttclid: typeof rawAttribution.ttclid === 'string' ? rawAttribution.ttclid : undefined,
+                referrer: typeof rawAttribution.referrer === 'string' ? rawAttribution.referrer : undefined,
+              }
+            : undefined,
+          clientIp,
+          userAgent,
+        }).catch(() => {}),
+      ]),
       new Promise((resolve) => setTimeout(resolve, 4500)),
     ]);
 
@@ -390,6 +462,7 @@ export async function POST(request: NextRequest) {
       success: true,
       orderId,
       orderNumber,
+      purchaseEventId,
       order,
     });
   } catch (error: any) {

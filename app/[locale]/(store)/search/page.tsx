@@ -1,11 +1,12 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Search as SearchIcon } from 'lucide-react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { Input } from '@/components/ui/input';
 import { ProductCard } from '@/components/store/product/product-card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { trackPixelSearch, trackPixelViewItemList } from '@/lib/marketing/pixels';
 import type { Locale, Product } from '@/types';
 
 export default function SearchPage() {
@@ -14,6 +15,14 @@ export default function SearchPage() {
   const [query, setQuery] = useState('');
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const lastTrackedQueryRef = useRef('');
+
+  // Support deep links from WebSite SearchAction (?q=...)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const qParam = new URLSearchParams(window.location.search).get('q')?.trim();
+    if (qParam) setQuery(qParam);
+  }, []);
 
   useEffect(() => {
     setIsLoading(true);
@@ -52,6 +61,32 @@ export default function SearchPage() {
         );
       })
     : allProducts;
+
+  // Debounced Search + ViewItemList tracking across Meta, TikTok & GA4
+  useEffect(() => {
+    if (isLoading || cleanQuery.length < 2) return;
+    if (lastTrackedQueryRef.current === cleanQuery) return;
+    const timer = setTimeout(() => {
+      lastTrackedQueryRef.current = cleanQuery;
+      trackPixelSearch(cleanQuery, filtered.length);
+      if (filtered.length > 0) {
+        trackPixelViewItemList(
+          `Search: ${cleanQuery}`,
+          filtered.slice(0, 12).map((p, idx) => ({
+            id: p.id,
+            name: p.name?.ar || p.name?.en || 'منتج جيفورا',
+            price:
+              p.discountedPrice && p.discountedPrice < p.basePrice
+                ? p.discountedPrice
+                : p.basePrice,
+            category: p.mainCategory || '',
+            index: idx,
+          }))
+        );
+      }
+    }, 650);
+    return () => clearTimeout(timer);
+  }, [cleanQuery, filtered, isLoading]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">

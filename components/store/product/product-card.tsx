@@ -6,6 +6,7 @@ import { Heart, ShoppingBag, Eye, Gift, Package, ArrowRight } from 'lucide-react
 import { cn, formatPrice, calculateDiscount, t } from '@/lib/utils';
 import { getPreferredProductSlug } from '@/lib/utils/short-slug';
 import { imagekitPresets } from '@/lib/imagekit/service';
+import { trackPixelSelectItem } from '@/lib/marketing/pixels';
 import type { Locale, Product } from '@/types';
 
 interface ProductCardProps {
@@ -41,6 +42,14 @@ export function ProductCard({ product, locale }: ProductCardProps) {
           <Link
             href={`/${locale}/products/${slug}`}
             prefetch={false}
+            onClick={() =>
+              trackPixelSelectItem(product.mainCategory || 'Catalog', {
+                id: product.id,
+                name,
+                price: hasDiscount ? product.discountedPrice! : product.basePrice,
+                category: product.mainCategory || '',
+              })
+            }
             className="absolute inset-0 z-0 block"
             aria-label={name}
           >

@@ -8,6 +8,7 @@ import { AppAuthGate } from '@/components/store/pwa/app-auth-gate';
 import { PushOptInBanner } from '@/components/store/pwa/push-opt-in-banner';
 import { MobileBottomNav } from '@/components/store/pwa/mobile-bottom-nav';
 import { MarketingPixelScripts } from '@/components/store/marketing/pixel-scripts';
+import { ConsentBanner } from '@/components/store/marketing/consent-banner';
 import { SocialProofToast, type SocialProofProductItem } from '@/components/store/marketing/social-proof-toast';
 import { TrafficTracker } from '@/components/store/analytics/traffic-tracker';
 import { AbandonedCartTracker } from '@/components/store/analytics/abandoned-cart-tracker';
@@ -78,9 +79,50 @@ export default async function StoreLayout({ children }: { children: React.ReactN
     );
   }
 
+  const siteOrigin = (
+    process.env.NEXT_PUBLIC_APP_URL && !process.env.NEXT_PUBLIC_APP_URL.includes('localhost')
+      ? process.env.NEXT_PUBLIC_APP_URL
+      : 'https://www.givoraegy.com'
+  ).replace(/\/$/, '');
+
+  const orgSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: initialGlobal?.siteNameEn || 'GIVORA',
+    alternateName: initialGlobal?.siteNameAr || 'جيفورا',
+    url: siteOrigin,
+    logo: `${siteOrigin}/icon-512.png`,
+    sameAs: [
+      initialGlobal?.facebookUrl,
+      initialGlobal?.instagramUrl,
+      initialGlobal?.tiktokUrl,
+    ].filter(Boolean),
+  };
+
+  const websiteSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name: 'GIVORA',
+    url: siteOrigin,
+    potentialAction: {
+      '@type': 'SearchAction',
+      target: `${siteOrigin}/ar/search?q={search_term_string}`,
+      'query-input': 'required name=search_term_string',
+    },
+  };
+
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(orgSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteSchema) }}
+      />
       <MarketingPixelScripts initialPixels={initialPixels} />
+      <ConsentBanner requireExplicitConsent={Boolean(initialPixels?.requireExplicitConsent)} />
       <Suspense fallback={null}>
         <TrafficTracker />
         <AbandonedCartTracker />

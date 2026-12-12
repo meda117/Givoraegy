@@ -13,6 +13,7 @@ import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { listenShippingConfig } from '@/lib/shipping/config';
 import { useCartStore } from '@/lib/store/cart';
+import { trackPixelViewCart } from '@/lib/marketing/pixels';
 import { useCustomerAuth } from '@/lib/store/customer-auth-context';
 import { usePwa } from '@/lib/store/pwa-context';
 import type { Locale, CartItem } from '@/types';
@@ -54,6 +55,21 @@ export function CartPageClient({ locale }: CartPageClientProps) {
 
   useEffect(() => {
     setMounted(true);
+    const store = useCartStore.getState();
+    if (store.items.length > 0) {
+      trackPixelViewCart(
+        store.items.map((it) => ({
+          id: it.productId,
+          name:
+            typeof it.productName === 'object'
+              ? it.productName?.ar || it.productName?.en || 'منتج جيفورا'
+              : String(it.productName || 'منتج جيفورا'),
+          price: (Number(it.unitPrice) || 0) + (Number(it.customizationPrice) || 0),
+          quantity: Number(it.quantity) || 1,
+        })),
+        store.getSubtotal()
+      );
+    }
     const unsub = listenShippingConfig((cfg) => {
       setShippingConfig({
         freeShippingEnabled: cfg.freeShippingEnabled,

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { trackPixelAddToCart } from '@/lib/marketing/pixels';
+import { trackPixelAddToCart, trackPixelRemoveFromCart } from '@/lib/marketing/pixels';
 import type { CartItem } from '@/types';
 
 interface CartState {
@@ -70,9 +70,24 @@ export const useCartStore = create<CartState>()(
       },
 
       removeItem: (id) => {
+        const target = get().items.find((item) => item.id === id);
         set((state) => ({
           items: state.items.filter((item) => item.id !== id),
         }));
+        if (target) {
+          try {
+            const itemName =
+              typeof target.productName === 'object'
+                ? target.productName?.ar || target.productName?.en || 'منتج جيفورا'
+                : String(target.productName || 'منتج جيفورا');
+            trackPixelRemoveFromCart({
+              id: target.productId,
+              name: itemName,
+              price: (Number(target.unitPrice) || 0) + (Number(target.customizationPrice) || 0),
+              quantity: Number(target.quantity) || 1,
+            });
+          } catch {}
+        }
       },
 
       updateQuantity: (id, delta) => {

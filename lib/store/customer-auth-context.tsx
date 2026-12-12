@@ -15,6 +15,7 @@ import {
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { trackPixelCompleteRegistration } from '@/lib/marketing/pixels';
 
 export interface CustomerAddress {
   id: string;
@@ -730,6 +731,13 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
 
       setCustomer(finalProfile);
       localStorage.setItem('givora_customer_session', JSON.stringify(finalProfile));
+      trackPixelCompleteRegistration('email', {
+        email,
+        phone,
+        firstName,
+        lastName,
+        externalId: user.uid,
+      });
       closeAuthModal();
       return { success: true };
     } catch (err: any) {

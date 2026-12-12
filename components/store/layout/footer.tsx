@@ -398,19 +398,44 @@ export function StoreFooter({ initialGlobal }: StoreFooterProps = {}) {
           </div>
         </div>
 
-        {/* Bottom Rights */}
+        {/* Bottom Rights & Authentic Payment Methods */}
         <div className="border-t border-neutral-900 mt-12 pt-8 pb-20 md:pb-0 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-neutral-500">
-          <p>
-            &copy; {new Date().getFullYear()} Givora. {isAr ? 'جميع الحقوق محفوظة' : 'All rights reserved'}.
-          </p>
-          <div className="flex items-center gap-3 text-[11px] text-neutral-600">
+          <div className="flex flex-col sm:flex-row items-center gap-3">
+            <p>
+              &copy; {new Date().getFullYear()} Givora. {isAr ? 'جميع الحقوق محفوظة' : 'All rights reserved'}.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-bold">
+              <span className="px-2 py-0.5 rounded-xs border border-neutral-800 bg-neutral-950 text-neutral-300">
+                InstaPay
+              </span>
+              <span className="px-2 py-0.5 rounded-xs border border-neutral-800 bg-neutral-950 text-neutral-300">
+                {isAr ? 'المحافظ الإلكترونية' : 'E-Wallets'}
+              </span>
+              <span className="px-2 py-0.5 rounded-xs border border-neutral-800 bg-neutral-950 text-neutral-300">
+                {isAr ? 'الدفع عند الاستلام' : 'Cash on Delivery'}
+              </span>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] text-neutral-500">
             <span>{isAr ? 'صُنع بكل حب في مصر 🇪🇬' : 'Crafted with love in Egypt'}</span>
             <span>•</span>
-            <Link href={`/${locale}/privacy-policy`} className="hover:text-neutral-400">
+            <Link href={`/${locale}/privacy-policy`} className="hover:text-neutral-300">
               {isAr ? 'الخصوصية' : 'Privacy'}
             </Link>
             <span>•</span>
-            <Link href={`/${locale}/terms-and-conditions`} className="hover:text-neutral-400">
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new Event('givora-open-consent'));
+                }
+              }}
+              className="hover:text-neutral-300 cursor-pointer"
+            >
+              {isAr ? 'إعدادات الكوكيز' : 'Cookie Preferences'}
+            </button>
+            <span>•</span>
+            <Link href={`/${locale}/terms-and-conditions`} className="hover:text-neutral-300">
               {isAr ? 'الشروط' : 'Terms'}
             </Link>
           </div>

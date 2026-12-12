@@ -16,7 +16,9 @@ function resolveLocalized(val: any, locale: Locale): string {
 }
 
 function getBaseUrl(): string {
-  return (process.env.NEXT_PUBLIC_APP_URL || 'https://givora.vercel.app').replace(/\/$/, '');
+  const raw = process.env.NEXT_PUBLIC_APP_URL;
+  if (raw && !raw.includes('localhost')) return raw.replace(/\/$/, '');
+  return 'https://www.givoraegy.com';
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -134,12 +136,51 @@ function buildProductJsonLd(product: Product, locale: Locale, slug: string) {
   return schema;
 }
 
+function buildBreadcrumbJsonLd(product: Product, locale: Locale) {
+  const baseUrl = getBaseUrl();
+  const name = t(product.name, locale);
+  const canonicalSlug = getPreferredProductSlug(product);
+  const mainCatSlug =
+    product.mainCategory ||
+    (product.type === 'gift_box' || product.type === 'gift-box' ? 'gift-boxes' : 'trending-gifts');
+  const mainCatLabel =
+    mainCatSlug === 'gift-boxes'
+      ? locale === 'ar' ? 'بوكسات الهدايا' : 'Gift Boxes'
+      : locale === 'ar' ? 'منتجات تريندي' : 'Trending Products';
+
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      {
+        '@type': 'ListItem',
+        position: 1,
+        name: locale === 'ar' ? 'الرئيسية' : 'Home',
+        item: `${baseUrl}/${locale}`,
+      },
+      {
+        '@type': 'ListItem',
+        position: 2,
+        name: mainCatLabel,
+        item: `${baseUrl}/${locale}/${encodeURIComponent(mainCatSlug)}`,
+      },
+      {
+        '@type': 'ListItem',
+        position: 3,
+        name,
+        item: `${baseUrl}/${locale}/products/${encodeURIComponent(canonicalSlug)}`,
+      },
+    ],
+  };
+}
+
 export default async function ProductDetailPage({ params }: Props) {
   const { locale, slug } = await params;
   const loc = locale as Locale;
   const product = await getProductBySlugRest(slug);
   const relatedProducts = product ? await getRelatedProductsRest(product, 4) : [];
   const jsonLd = product ? buildProductJsonLd(product, loc, slug) : null;
+  const breadcrumbJsonLd = product ? buildBreadcrumbJsonLd(product, loc) : null;
 
   return (
     <>
@@ -147,6 +188,12 @@ export default async function ProductDetailPage({ params }: Props) {
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
+      )}
+      {breadcrumbJsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
         />
       )}
       <ProductDetailClient

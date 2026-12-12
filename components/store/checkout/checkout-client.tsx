@@ -47,7 +47,14 @@ import { Button } from '@/components/ui/button';
 import { ReceiptUploader } from './receipt-uploader';
 import { OrderStatusTracker } from '@/components/store/track/order-status-tracker';
 import { generateOrderNumber, formatPrice, isValidEgyptianPhone } from '@/lib/utils';
-import { trackPixelInitiateCheckout, trackPixelPurchase } from '@/lib/marketing/pixels';
+import {
+  trackPixelInitiateCheckout,
+  trackPixelAddShippingInfo,
+  trackPixelAddPaymentInfo,
+  trackPixelPurchase,
+  getPurchaseEventId,
+} from '@/lib/marketing/pixels';
+import { getAttributionSnapshot } from '@/lib/marketing/attribution';
 import {
   ABANDONED_CART_STORAGE_KEY,
   getOrCreateAbandonedCartId,
@@ -941,6 +948,22 @@ export function CheckoutClient({
       ...(useSameWhatsApp ? [] : (['whatsappNumber'] as const)),
     ]);
     if (valid) {
+      try {
+        trackPixelAddShippingInfo(
+          cartItems.map((it) => ({
+            id: it.productId,
+            name:
+              typeof it.productName === 'object'
+                ? it.productName?.ar || it.productName?.en || 'منتج جيفورا'
+                : String(it.productName || 'منتج جيفورا'),
+            price: (Number(it.unitPrice) || 0) + (Number(it.customizationPrice) || 0),
+            quantity: Number(it.quantity) || 1,
+          })),
+          total,
+          activeGovernorate?.name?.ar || selectedGovId || 'standard',
+          couponCode || undefined
+        );
+      } catch {}
       setPaymentMethodChosen(false);
       setCurrentStep(2);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -962,6 +985,22 @@ export function CheckoutClient({
       }, 60);
       return;
     }
+    try {
+      trackPixelAddPaymentInfo(
+        cartItems.map((it) => ({
+          id: it.productId,
+          name:
+            typeof it.productName === 'object'
+              ? it.productName?.ar || it.productName?.en || 'منتج جيفورا'
+              : String(it.productName || 'منتج جيفورا'),
+          price: (Number(it.unitPrice) || 0) + (Number(it.customizationPrice) || 0),
+          quantity: Number(it.quantity) || 1,
+        })),
+        total,
+        selectedPaymentMethod || 'cash_on_delivery',
+        couponCode || undefined
+      );
+    } catch {}
     setReceiptError(null);
     setCurrentStep(3);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1174,6 +1213,8 @@ export function CheckoutClient({
         deviceId: deviceId || '',
         abandonedCartId: abandonedCartIdRef.current || '',
         wasRecoveredSession: isRecoveredSessionRef.current,
+        attribution: getAttributionSnapshot(),
+        eventSourceUrl: typeof window !== 'undefined' ? window.location.href : '',
         paymentReceipt: receipt
           ? {
               url: receipt.url,
@@ -1355,11 +1396,24 @@ export function CheckoutClient({
         recheckEligibility();
       }
       markAbandonedCartRecovered(num);
-      // Fire Purchase conversion across Meta, TikTok & Google Pixels (matched by Product ID + Order Number)
+      // Fire deduplicated Purchase conversion across Meta, TikTok, GA4 & Google Ads
+      // Uses the EXACT same purchaseEventId as server-side Meta CAPI & TikTok Events API 2.0!
+      const orderNameParts = String(orderSnapshot.customerName || '').trim().split(/\s+/);
       trackPixelPurchase({
         orderNumber: num,
+        eventId: resData?.purchaseEventId || getPurchaseEventId(num),
+        skipServerMirror: Boolean(res.ok && resData?.success),
         totalValue: orderSnapshot.total,
         shipping: orderSnapshot.shippingFee,
+        coupon: couponCode || undefined,
+        customer: {
+          email: orderSnapshot.customerEmail,
+          phone: orderSnapshot.customerPhone,
+          firstName: orderNameParts[0] || '',
+          lastName: orderNameParts.slice(1).join(' '),
+          city: orderSnapshot.shippingAddress.cityName || orderSnapshot.shippingAddress.governorateName,
+          externalId: customer?.uid || '',
+        },
         items: orderSnapshot.items.map((it: any) => ({
           id: it.productId || it.id,
           name:

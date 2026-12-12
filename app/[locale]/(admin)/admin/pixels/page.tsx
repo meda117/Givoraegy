@@ -52,10 +52,15 @@ const SITE_ORIGIN = 'https://www.givoraegy.com';
 
 const TRACKED_EVENTS = [
   { key: 'PageView', ar: 'زيارة الصفحات', desc: 'تُرسل تلقائياً في كل صفحة يتصفحها العميل' },
-  { key: 'ViewContent', ar: 'مشاهدة منتج', desc: 'مع رقم المنتج (ID) والسعر لمطابقة الكتالوج' },
-  { key: 'AddToCart', ar: 'إضافة للسلة', desc: 'عند إضافة أي منتج أو بوكس هدايا للسلة' },
-  { key: 'InitiateCheckout', ar: 'بدء إتمام الطلب', desc: 'عند فتح صفحة الدفع وتأكيد الطلب' },
-  { key: 'Purchase', ar: 'إتمام الشراء', desc: 'برقم الطلب والقيمة الإجمالية بعد تأكيد الأوردر' },
+  { key: 'ViewContent', ar: 'مشاهدة منتج', desc: 'Browser + Server CAPI مع رقم المنتج (ID) والسعر' },
+  { key: 'Search', ar: 'البحث في المتجر', desc: 'عند البحث عن أي منتج في المتجر' },
+  { key: 'AddToCart', ar: 'إضافة للسلة', desc: 'Browser + Server CAPI + Google Ads عند الإضافة للسلة' },
+  { key: 'ViewCart / Remove', ar: 'السلة والحذف', desc: 'GA4 view_cart & remove_from_cart' },
+  { key: 'InitiateCheckout', ar: 'بدء إتمام الطلب', desc: 'Browser + Server CAPI + Google Ads عند فتح الدفع' },
+  { key: 'AddPaymentInfo', ar: 'اختيار طريقة الدفع', desc: 'Meta & TikTok AddPaymentInfo + GA4 add_payment_info' },
+  { key: 'Purchase', ar: 'إتمام الشراء', desc: 'Browser + Server CAPI مع event_id موحد لمنع التكرار 100%' },
+  { key: 'CompleteRegistration', ar: 'تسجيل حساب جديد', desc: 'Meta & TikTok CompleteRegistration + GA4 sign_up' },
+  { key: 'Contact / Lead', ar: 'تواصل واتساب / هاتف', desc: 'Meta Contact + TikTok Contact + GA4 generate_lead' },
 ];
 
 export default function AdminPixelsPage() {
@@ -70,6 +75,12 @@ export default function AdminPixelsPage() {
 
   const [catalogPreview, setCatalogPreview] = useState<CatalogPreviewData | null>(null);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
+  const [capiStatus, setCapiStatus] = useState<{
+    metaCapiConfigured: boolean;
+    metaTestMode: boolean;
+    tiktokEventsApiConfigured: boolean;
+    tiktokTestMode: boolean;
+  } | null>(null);
 
   const loadSettings = async () => {
     setIsLoading(true);
@@ -107,6 +118,19 @@ export default function AdminPixelsPage() {
   useEffect(() => {
     loadSettings();
     loadCatalogPreview();
+    fetch('/api/tracking/events', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (json?.success) {
+          setCapiStatus({
+            metaCapiConfigured: Boolean(json.metaCapiConfigured),
+            metaTestMode: Boolean(json.metaTestMode),
+            tiktokEventsApiConfigured: Boolean(json.tiktokEventsApiConfigured),
+            tiktokTestMode: Boolean(json.tiktokTestMode),
+          });
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const copyText = (text: string, key: string) => {
@@ -124,6 +148,7 @@ export default function AdminPixelsPage() {
           customCode: code,
           ...(extracted.primaryId && !prev.google.pixelId ? { pixelId: extracted.primaryId } : {}),
           ...(extracted.secondaryAdsId && !prev.google.adsId ? { adsId: extracted.secondaryAdsId } : {}),
+          ...(extracted.gtmId && !prev.google.gtmId ? { gtmId: extracted.gtmId } : {}),
         };
         return { ...prev, google: nextGoogle };
       }
@@ -168,8 +193,13 @@ export default function AdminPixelsPage() {
       google: {
         ...config.google,
         pixelId: (config.google.pixelId || googleExtracted.primaryId || '').trim(),
+        gtmId: (config.google.gtmId || googleExtracted.gtmId || '').trim().toUpperCase(),
         adsId: (config.google.adsId || googleExtracted.secondaryAdsId || '').trim(),
         purchaseConversionLabel: (config.google.purchaseConversionLabel || '').trim(),
+        addToCartConversionLabel: (config.google.addToCartConversionLabel || '').trim(),
+        beginCheckoutConversionLabel: (config.google.beginCheckoutConversionLabel || '').trim(),
+        leadConversionLabel: (config.google.leadConversionLabel || '').trim(),
+        contactConversionLabel: (config.google.contactConversionLabel || '').trim(),
         customCode: (config.google.customCode || '').trim(),
       },
       catalogSettings: {
@@ -177,6 +207,7 @@ export default function AdminPixelsPage() {
         brandName: (config.catalogSettings.brandName || 'GIVORA').trim(),
         currency: (config.catalogSettings.currency || 'EGP').trim().toUpperCase(),
       },
+      requireExplicitConsent: Boolean(config.requireExplicitConsent),
       updatedAt: new Date().toISOString(),
     };
 
@@ -513,6 +544,21 @@ export default function AdminPixelsPage() {
                   dir="ltr"
                 />
                 <Input
+                  label="معرّف Google Tag Manager (GTM — اختياري)"
+                  placeholder="GTM-XXXXXXX"
+                  value={config.google.gtmId || ''}
+                  onChange={(e) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      google: { ...prev.google, gtmId: e.target.value.trim().toUpperCase() },
+                    }))
+                  }
+                  dir="ltr"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Input
                   label="معرّف إعلانات جوجل (Google Ads ID — اختياري)"
                   placeholder="AW-XXXXXXXXX"
                   value={config.google.adsId || ''}
@@ -524,20 +570,70 @@ export default function AdminPixelsPage() {
                   }
                   dir="ltr"
                 />
+                <Input
+                  label="Conversion Label: إتمام الشراء (Purchase)"
+                  placeholder="AbCdEfGhIjKlMnOpQrS"
+                  value={config.google.purchaseConversionLabel || ''}
+                  onChange={(e) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      google: { ...prev.google, purchaseConversionLabel: e.target.value.trim() },
+                    }))
+                  }
+                  dir="ltr"
+                />
               </div>
 
-              <Input
-                label="تسمية تحويل الشراء في Google Ads (Conversion Label — اختياري)"
-                placeholder="مثال: AbCdEfGhIjKlMnOpQrS (لتتبع تحويلات الشراء بدقة)"
-                value={config.google.purchaseConversionLabel || ''}
-                onChange={(e) =>
-                  setConfig((prev) => ({
-                    ...prev,
-                    google: { ...prev.google, purchaseConversionLabel: e.target.value.trim() },
-                  }))
-                }
-                dir="ltr"
-              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Input
+                  label="Conversion Label: إضافة للسلة (Add to Cart — اختياري)"
+                  placeholder="اختياري"
+                  value={config.google.addToCartConversionLabel || ''}
+                  onChange={(e) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      google: { ...prev.google, addToCartConversionLabel: e.target.value.trim() },
+                    }))
+                  }
+                  dir="ltr"
+                />
+                <Input
+                  label="Conversion Label: بدء الدفع (Begin Checkout — اختياري)"
+                  placeholder="اختياري"
+                  value={config.google.beginCheckoutConversionLabel || ''}
+                  onChange={(e) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      google: { ...prev.google, beginCheckoutConversionLabel: e.target.value.trim() },
+                    }))
+                  }
+                  dir="ltr"
+                />
+                <Input
+                  label="Conversion Label: عميل محتمل (Lead — اختياري)"
+                  placeholder="اختياري"
+                  value={config.google.leadConversionLabel || ''}
+                  onChange={(e) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      google: { ...prev.google, leadConversionLabel: e.target.value.trim() },
+                    }))
+                  }
+                  dir="ltr"
+                />
+                <Input
+                  label="Conversion Label: تواصل (Contact — اختياري)"
+                  placeholder="اختياري"
+                  value={config.google.contactConversionLabel || ''}
+                  onChange={(e) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      google: { ...prev.google, contactConversionLabel: e.target.value.trim() },
+                    }))
+                  }
+                  dir="ltr"
+                />
+              </div>
 
               <Textarea
                 label="كود Google Tag الكامل (اختياري — يستخرج المعرّفات تلقائياً عند اللصق)"
@@ -550,6 +646,52 @@ export default function AdminPixelsPage() {
               />
             </>
           )}
+
+          {/* Server-Side CAPI & Consent Mode Status Bar */}
+          <div className="p-3.5 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)]/40 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-extrabold text-[var(--text-main)]">
+                حالة التتبع من السيرفر (Server-Side APIs):
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                    capiStatus?.metaCapiConfigured
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                      : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30'
+                  }`}
+                >
+                  Meta CAPI: {capiStatus?.metaCapiConfigured ? 'متصل ✓' : 'أضف META_CAPI_ACCESS_TOKEN في Vercel'}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                    capiStatus?.tiktokEventsApiConfigured
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                      : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30'
+                  }`}
+                >
+                  TikTok Events API: {capiStatus?.tiktokEventsApiConfigured ? 'متصل ✓' : 'أضف TIKTOK_EVENTS_API_ACCESS_TOKEN'}
+                </span>
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-[var(--text-main)] cursor-pointer select-none pt-1.5 border-t border-[var(--border-color)]">
+              <input
+                type="checkbox"
+                checked={Boolean(config.requireExplicitConsent)}
+                onChange={(e) =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    requireExplicitConsent: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 accent-neutral-950 dark:accent-white"
+              />
+              <span className="font-bold">
+                طلب موافقة العميل الصريحة على ملفات الارتباط قبل التتبع الإعلاني (Consent Banner / GDPR)
+              </span>
+            </label>
+          </div>
 
           {/* Save Button Footer */}
           <div className="pt-3 border-t border-[var(--border-color)] flex items-center justify-between gap-3">

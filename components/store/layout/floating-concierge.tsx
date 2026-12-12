@@ -6,6 +6,7 @@ import { Phone, Truck, X, Headphones, ChevronLeft } from 'lucide-react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
+import { trackPixelContact } from '@/lib/marketing/pixels';
 
 interface FloatingConciergeProps {
   initialGlobal?: {
@@ -136,7 +137,10 @@ export function FloatingConcierge({ initialGlobal }: FloatingConciergeProps = {}
               href={waHref}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() => setIsOpen(false)}
+              onClick={() => {
+                trackPixelContact('whatsapp');
+                setIsOpen(false);
+              }}
               className="group flex items-center gap-3 p-2.5 rounded-lg hover:bg-emerald-500/10 transition-colors"
             >
               <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
@@ -158,7 +162,10 @@ export function FloatingConcierge({ initialGlobal }: FloatingConciergeProps = {}
             {/* 3. Call Us */}
             <a
               href={`tel:${contact.contactPhone}`}
-              onClick={() => setIsOpen(false)}
+              onClick={() => {
+                trackPixelContact('phone');
+                setIsOpen(false);
+              }}
               className="group flex items-center gap-3 p-2.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800/80 transition-colors"
             >
               <div className="w-10 h-10 rounded-full bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-neutral-900 dark:text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
