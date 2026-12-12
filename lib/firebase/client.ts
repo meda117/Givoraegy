@@ -1,12 +1,17 @@
 // ============================================================
 // GIVORA — FIREBASE CLIENT CONFIGURATION
 // Complete Isolation between Customer Auth and Admin Auth
-// High-performance Non-blocking Firestore
+// High-performance Non-blocking Firestore (Zero eager Auth iframe)
 // ============================================================
-import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
+import {
+  getAuth,
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  type Auth,
+} from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
-import { getMessaging, isSupported } from 'firebase/messaging';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -18,22 +23,40 @@ const firebaseConfig = {
   measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID,
 };
 
+/**
+ * Initializes Firebase Auth WITHOUT eager `browserPopupRedirectResolver` so browsers
+ * NEVER download the 93 KiB `firebaseapp.com/__/auth/iframe.js` iframe on normal page loads.
+ * Popup/redirect sign-in calls pass `browserPopupRedirectResolver` explicitly on click.
+ */
+function createLightweightAuth(firebaseApp: FirebaseApp): Auth {
+  if (typeof window === 'undefined') {
+    return getAuth(firebaseApp);
+  }
+  try {
+    return initializeAuth(firebaseApp, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+    });
+  } catch {
+    return getAuth(firebaseApp);
+  }
+}
+
 // 1. Default App & Dedicated Customer Auth (For public store & Google sign-in)
 const app = getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+export const auth = createLightweightAuth(app);
 
 // 2. Named Admin App & Dedicated Admin Auth (100% isolated from customer store session)
 const adminApp =
   getApps().find((a) => a.name === 'givora-admin') ||
   initializeApp(firebaseConfig, 'givora-admin');
-export const adminAuth = getAuth(adminApp);
+export const adminAuth = createLightweightAuth(adminApp);
 
 // 3. High-performance non-blocking Firestore
 export const db = getFirestore(app);
 // Dedicated Firestore bound to the authenticated admin app so admin writes/deletes carry adminAuth credentials
 export const adminClientDb = getFirestore(adminApp);
 
-// Analytics — safe for Next.js browser SSR
+// Analytics — lazy loaded only when explicitly requested
 export const getFirebaseAnalytics = async () => {
   if (typeof window === 'undefined') return null;
   const { getAnalytics, isSupported: isAnalyticsSupported } = await import('firebase/analytics');
@@ -41,9 +64,10 @@ export const getFirebaseAnalytics = async () => {
   return supported ? getAnalytics(app) : null;
 };
 
-// FCM — only in browser environment
+// FCM — lazy loaded only in browser when Push Notifications are actually activated
 export const getFirebaseMessaging = async () => {
   if (typeof window === 'undefined') return null;
+  const { getMessaging, isSupported } = await import('firebase/messaging');
   const supported = await isSupported();
   if (!supported) return null;
   return getMessaging(app);

@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Flame, Clock, Tag, ArrowRight } from 'lucide-react';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import type { Locale } from '@/types';
 
@@ -105,11 +105,13 @@ export function AnnouncementBar({
     seconds: '00',
   });
 
-  // Listen to Firestore settings in real time
+  // Only fetch once if SSR didn't already provide initialConfig (zero persistent WebChannel streams!)
   useEffect(() => {
-    const unsubscribe = onSnapshot(
-      doc(db, 'website_settings', 'announcement_bar'),
-      (snap) => {
+    if (initialConfig) return;
+    let cancelled = false;
+    getDoc(doc(db, 'website_settings', 'announcement_bar'))
+      .then((snap) => {
+        if (cancelled) return;
         if (snap.exists()) {
           const data = snap.data() as Partial<AnnouncementBarConfig>;
           setConfig({
@@ -119,15 +121,16 @@ export function AnnouncementBar({
         } else {
           setConfig(DEFAULT_CONFIG);
         }
-      },
-      (err) => {
-        console.warn('Failed to listen to announcement bar config:', err);
-        setConfig((prev) => prev || DEFAULT_CONFIG);
-      }
-    );
+      })
+      .catch((err) => {
+        console.warn('Failed to fetch announcement bar config:', err);
+        if (!cancelled) setConfig((prev) => prev || DEFAULT_CONFIG);
+      });
 
-    return () => unsubscribe();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [initialConfig]);
 
   // Auto-translate any stale-default or untranslated English fields when viewing in English
   useEffect(() => {

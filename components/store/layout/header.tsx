@@ -10,16 +10,18 @@ import { ThemeSwitcher } from '@/components/shared/theme-switcher';
 import { useCartStore } from '@/lib/store/cart';
 import { useCustomerAuth } from '@/lib/store/customer-auth-context';
 import { usePwa } from '@/lib/store/pwa-context';
-import { listenMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
+import { getMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
 import type { MainCategoryConfig } from '@/types';
 import { cn } from '@/lib/utils';
 
-export function StoreHeader() {
+export function StoreHeader({ initialCategories }: { initialCategories?: MainCategoryConfig[] } = {}) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const [mainCategories, setMainCategories] = useState<MainCategoryConfig[]>(DEFAULT_MAIN_CATEGORIES);
+  const [mainCategories, setMainCategories] = useState<MainCategoryConfig[]>(
+    initialCategories && initialCategories.length > 0 ? initialCategories : DEFAULT_MAIN_CATEGORIES
+  );
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
   const [mobileExpandedCatId, setMobileExpandedCatId] = useState<string | null>(null);
 
@@ -31,11 +33,18 @@ export function StoreHeader() {
 
   useEffect(() => {
     setMounted(true);
-    const unsub = listenMainCategories((cats) => {
-      setMainCategories(cats.filter((c) => c.isVisible !== false));
+    if (initialCategories && initialCategories.length > 0) return;
+    let cancelled = false;
+    getMainCategories().then((cats) => {
+      if (!cancelled) {
+        const visible = cats.filter((c) => c.isVisible !== false);
+        if (visible.length > 0) setMainCategories(visible);
+      }
     });
-    return () => unsub();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [initialCategories]);
 
   // Detect current locale from pathname
   const locale = pathname.startsWith('/en') ? 'en' : 'ar';

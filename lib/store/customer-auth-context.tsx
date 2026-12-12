@@ -157,10 +157,20 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
     } catch (_) {}
   }, []);
 
-  // 2. Handle redirect login results (for mobile browsers where popup was blocked)
+  // 2. Handle redirect login results ONLY when returning from an actual Google redirect flow
+  // (Prevents Firebase from loading the 93 KiB __/auth/iframe.js on every normal page visit!)
   useEffect(() => {
-    import('firebase/auth').then(({ getRedirectResult }) => {
-      getRedirectResult(auth)
+    let isPendingRedirect = false;
+    try {
+      isPendingRedirect = sessionStorage.getItem('givora_google_redirect_pending') === '1';
+      if (isPendingRedirect) {
+        sessionStorage.removeItem('givora_google_redirect_pending');
+      }
+    } catch {}
+    if (!isPendingRedirect) return;
+
+    import('firebase/auth').then(({ getRedirectResult, browserPopupRedirectResolver }) => {
+      getRedirectResult(auth, browserPopupRedirectResolver)
         .then(async (result) => {
           if (result?.user) {
             const user = result.user;
@@ -477,12 +487,16 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
 
       let user: User;
       try {
-        const res = await signInWithPopup(auth, provider);
+        const { browserPopupRedirectResolver } = await import('firebase/auth');
+        const res = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
         user = res.user;
       } catch (popupErr: any) {
         if (popupErr.code === 'auth/popup-blocked') {
-          const { signInWithRedirect } = await import('firebase/auth');
-          await signInWithRedirect(auth, provider);
+          try {
+            sessionStorage.setItem('givora_google_redirect_pending', '1');
+          } catch {}
+          const { signInWithRedirect, browserPopupRedirectResolver } = await import('firebase/auth');
+          await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
           return { success: true };
         }
         throw popupErr;

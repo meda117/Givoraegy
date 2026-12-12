@@ -1,6 +1,6 @@
 'use client';
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { doc, onSnapshot, collection, getDocs, query, where, limit } from 'firebase/firestore';
+import { doc, getDoc, collection, getDocs, query, where, limit } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { useCustomerAuth } from './customer-auth-context';
@@ -114,7 +114,13 @@ function getOrCreatePersistentDeviceId(): string {
   }
 }
 
-export function PwaProvider({ children }: { children: React.ReactNode }) {
+export function PwaProvider({
+  children,
+  initialAppPromoEnabled,
+}: {
+  children: React.ReactNode;
+  initialAppPromoEnabled?: boolean;
+}) {
   const { customer, firebaseUser, updateProfile } = useCustomerAuth();
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
@@ -124,7 +130,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
   const [isAppInstalled, setIsAppInstalled] = useState(false);
   const [deviceId, setDeviceId] = useState('');
   const [eligibilityDenialReason, setEligibilityDenialReason] = useState<string | null>(null);
-  const [globalAppPromoEnabled, setGlobalAppPromoEnabled] = useState(false);
+  const [globalAppPromoEnabled, setGlobalAppPromoEnabled] = useState(Boolean(initialAppPromoEnabled));
   const [shippingAppPromoDisabled, setShippingAppPromoDisabled] = useState(false);
   const appFirstOrderPromoEnabled = globalAppPromoEnabled && !shippingAppPromoDisabled;
   const [hasZeroPriorOrders, setHasZeroPriorOrders] = useState(false);
@@ -227,39 +233,28 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // 2. Listen to BOTH Admin settings docs (`global` + `shipping`) — strictly fail CLOSED (false) unless explicitly true!
+  // 2. Sync Admin promo flag from SSR (zero persistent Firestore Listen/channel streams on public storefront!)
   useEffect(() => {
-    const unsubGlobal = onSnapshot(
-      doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'),
-      (snap) => {
-        if (snap.exists()) {
-          const data = snap.data();
-          setGlobalAppPromoEnabled(data.appFirstOrderFreeShippingEnabled === true);
-        } else {
-          setGlobalAppPromoEnabled(false);
-        }
-      },
-      () => {
-        setGlobalAppPromoEnabled(false);
-      }
-    );
-    const unsubShipping = onSnapshot(
-      doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'shipping'),
-      (snap) => {
-        if (snap.exists()) {
-          const data = snap.data();
-          setShippingAppPromoDisabled(data.appFirstOrderFreeShippingEnabled === false);
-        } else {
-          setShippingAppPromoDisabled(false);
-        }
-      },
-      () => {}
-    );
+    if (typeof initialAppPromoEnabled === 'boolean') {
+      setGlobalAppPromoEnabled(initialAppPromoEnabled);
+      setShippingAppPromoDisabled(false);
+      return;
+    }
+    let cancelled = false;
+    Promise.all([
+      getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global')).catch(() => null),
+      getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'shipping')).catch(() => null),
+    ]).then(([gSnap, sSnap]) => {
+      if (cancelled) return;
+      const gData = gSnap?.exists() ? gSnap.data() : null;
+      const sData = sSnap?.exists() ? sSnap.data() : null;
+      setGlobalAppPromoEnabled(gData?.appFirstOrderFreeShippingEnabled === true);
+      setShippingAppPromoDisabled(sData?.appFirstOrderFreeShippingEnabled === false);
+    });
     return () => {
-      unsubGlobal();
-      unsubShipping();
+      cancelled = true;
     };
-  }, []);
+  }, [initialAppPromoEnabled]);
 
   // Immediately clear eligibility whenever Admin turns the promo OFF
   useEffect(() => {

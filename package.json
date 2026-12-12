@@ -40,5 +40,13 @@
     "@types/web-push": "^3.6.4",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
-  }
+  },
+  "browserslist": [
+    "Chrome >= 109",
+    "Edge >= 109",
+    "Safari >= 16.4",
+    "Firefox >= 115",
+    "iOS >= 16.4",
+    "ChromeAndroid >= 109"
+  ]
 }

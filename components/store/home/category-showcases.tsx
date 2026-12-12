@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
-import { listenMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
+import { getMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
 import { usePwa } from '@/lib/store/pwa-context';
 import { ProductCard } from '@/components/store/product/product-card';
 import { Button } from '@/components/ui/button';
@@ -192,12 +192,18 @@ export function CategoryShowcases({
   const [isLoading, setIsLoading] = useState(!hasInitialProducts);
 
   useEffect(() => {
-    const unsub = listenMainCategories((cats) => {
-      const visible = cats.filter((c) => c.isVisible !== false);
-      if (visible.length > 0) setCategories(visible);
+    if (initialCategories && initialCategories.length > 0) return;
+    let cancelled = false;
+    getMainCategories().then((cats) => {
+      if (!cancelled) {
+        const visible = cats.filter((c) => c.isVisible !== false);
+        if (visible.length > 0) setCategories(visible);
+      }
     });
-    return () => unsub();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [initialCategories]);
 
   useEffect(() => {
     if (hasInitialProducts) return;
@@ -311,7 +317,7 @@ export function CategoryShowcases({
         <section className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 mb-5 border-b border-[var(--border-color)]">
             <div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/12 text-amber-700 dark:text-[#E8C868] border border-amber-500/25 text-[11px] font-extrabold uppercase tracking-wider mb-2">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-950 dark:bg-[#D4AF37]/15 dark:text-[#F0D272] border border-amber-400/50 dark:border-[#D4AF37]/35 text-[11px] font-extrabold uppercase tracking-wider mb-2">
                 <Flame className="h-3.5 w-3.5" />
                 <span>{isAr ? 'التريند والأكثر مبيعاً' : 'Trending Now'}</span>
               </div>

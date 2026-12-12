@@ -3,6 +3,7 @@ import { Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import {
   GoogleAuthProvider,
+  browserPopupRedirectResolver,
   getRedirectResult,
   signInWithPopup,
   signInWithRedirect,
@@ -82,7 +83,7 @@ function NativeGoogleAuthInner() {
 
   // Check if returning from a redirect fallback
   useEffect(() => {
-    getRedirectResult(auth)
+    getRedirectResult(auth, browserPopupRedirectResolver)
       .then((result) => {
         if (result?.user) {
           completeHandoff(result);
@@ -102,7 +103,7 @@ function NativeGoogleAuthInner() {
     provider.setCustomParameters({ prompt: 'select_account' });
 
     try {
-      const res = await signInWithPopup(auth, provider);
+      const res = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
       if (res?.user) {
         await completeHandoff(res);
         return;
@@ -112,7 +113,7 @@ function NativeGoogleAuthInner() {
       const code = err?.code || '';
       if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
         try {
-          await signInWithRedirect(auth, provider);
+          await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
           return;
         } catch {}
       }

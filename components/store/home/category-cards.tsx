@@ -3,7 +3,8 @@ import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Gift, Package, ShoppingBag, ArrowUpLeft, Sparkles } from 'lucide-react';
-import { listenMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
+import { getMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
+import { imagekitPresets } from '@/lib/imagekit/service';
 import type { MainCategoryConfig, Locale, Product } from '@/types';
 
 export function CategoryCards({
@@ -21,14 +22,18 @@ export function CategoryCards({
   );
 
   useEffect(() => {
-    const unsub = listenMainCategories((cats) => {
-      const visible = cats.filter((c) => c.isVisible !== false);
-      if (visible.length > 0) {
-        setCategories(visible);
+    if (initialCategories && initialCategories.length > 0) return;
+    let cancelled = false;
+    getMainCategories().then((cats) => {
+      if (!cancelled) {
+        const visible = cats.filter((c) => c.isVisible !== false);
+        if (visible.length > 0) setCategories(visible);
       }
     });
-    return () => unsub();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [initialCategories]);
 
   // Derive fallback cover images & live product counts synchronously from SSR initialProducts
   const { fallbackImages, countsByCat } = useMemo(() => {
@@ -66,7 +71,7 @@ export function CategoryCards({
   return (
     <div>
       <div className="text-center max-w-2xl mx-auto mb-7 sm:mb-10">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#D4AF37]/12 border border-[#D4AF37]/30 text-[#A8851F] dark:text-[#E8C868] text-[10px] sm:text-[11px] font-extrabold tracking-wider uppercase mb-2.5">
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#D4AF37]/15 border border-[#8A6910]/35 text-[#6E5209] dark:border-[#D4AF37]/35 dark:text-[#F0D272] text-[10px] sm:text-[11px] font-extrabold tracking-wider uppercase mb-2.5">
           <Sparkles className="h-3 w-3" />
           <span>{isAr ? 'أقسام جيفورا المختارة' : 'Curated Departments'}</span>
         </div>
@@ -110,10 +115,12 @@ export function CategoryCards({
                 {coverImage ? (
                   <>
                     <Image
-                      src={coverImage}
+                      src={imagekitPresets.productThumbnail(coverImage)}
                       alt={title}
                       fill
-                      sizes="(max-width: 640px) 48vw, (max-width: 1024px) 30vw, 24vw"
+                      quality={75}
+                      loading="lazy"
+                      sizes="(max-width: 640px) 46vw, (max-width: 1024px) 30vw, 24vw"
                       className="object-cover transition-transform duration-700 ease-out group-hover:scale-108"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/10 group-hover:from-black/80 transition-colors" />

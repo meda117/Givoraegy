@@ -3,10 +3,10 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Phone, Mail, MapPin, ShieldCheck, Truck, Award } from 'lucide-react';
-import { doc, onSnapshot, collection, getDocs } from 'firebase/firestore';
+import { doc, getDoc, collection, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
-import { listenMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
+import { getMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
 import type { MainCategoryConfig } from '@/types';
 import { useTranslations } from 'next-intl';
 
@@ -29,9 +29,10 @@ interface StoreFooterProps {
     instagramUrl?: string;
     tiktokUrl?: string;
   } | null;
+  initialCategories?: MainCategoryConfig[];
 }
 
-export function StoreFooter({ initialGlobal }: StoreFooterProps = {}) {
+export function StoreFooter({ initialGlobal, initialCategories }: StoreFooterProps = {}) {
   const t = useTranslations();
   const pathname = usePathname();
   const locale = pathname.startsWith('/en') ? 'en' : 'ar';
@@ -49,21 +50,30 @@ export function StoreFooter({ initialGlobal }: StoreFooterProps = {}) {
   // Dynamic page names from /admin/pages
   const [pageNames, setPageNames] = useState<Record<string, { ar: string; en: string }>>(PAGE_DEFAULTS);
   // Dynamic main categories from /admin/categories
-  const [mainCategories, setMainCategories] = useState<MainCategoryConfig[]>(DEFAULT_MAIN_CATEGORIES);
+  const [mainCategories, setMainCategories] = useState<MainCategoryConfig[]>(
+    initialCategories && initialCategories.length > 0 ? initialCategories : DEFAULT_MAIN_CATEGORIES
+  );
 
   useEffect(() => {
-    const unsubCats = listenMainCategories((cats) => {
-      const visible = cats.filter((c) => c.isVisible !== false);
-      if (visible.length > 0) setMainCategories(visible);
+    if (initialCategories && initialCategories.length > 0) return;
+    let cancelled = false;
+    getMainCategories().then((cats) => {
+      if (!cancelled) {
+        const visible = cats.filter((c) => c.isVisible !== false);
+        if (visible.length > 0) setMainCategories(visible);
+      }
     });
-    return () => unsubCats();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [initialCategories]);
 
   useEffect(() => {
-    const unsubGlobal = onSnapshot(
-      doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'),
-      (snap) => {
-        if (snap.exists()) {
+    let cancelled = false;
+    if (!initialGlobal) {
+      getDoc(doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'))
+        .then((snap) => {
+          if (cancelled || !snap.exists()) return;
           const data = snap.data();
           setSocialSettings({
             whatsapp: data.whatsapp || '01026027582',
@@ -73,18 +83,16 @@ export function StoreFooter({ initialGlobal }: StoreFooterProps = {}) {
             instagramUrl: data.instagramUrl || '',
             tiktokUrl: data.tiktokUrl || '',
           });
-        }
-      },
-      (err) => {
-        console.warn('Could not listen to footer social settings:', err);
-      }
-    );
+        })
+        .catch(() => {});
+    }
 
-    async function loadFooterPages() {
+    // Defer non-critical footer custom page titles until after initial paint settles
+    const timer = setTimeout(async () => {
+      if (cancelled) return;
       try {
-        // Load dynamic page names saved by admin in /admin/pages
         const pagesSnap = await getDocs(collection(db, COLLECTIONS.WEBSITE_PAGES));
-        if (!pagesSnap.empty) {
+        if (!cancelled && !pagesSnap.empty) {
           const loaded: Record<string, { ar: string; en: string }> = {};
           pagesSnap.forEach((d) => {
             const data = d.data();
@@ -97,13 +105,14 @@ export function StoreFooter({ initialGlobal }: StoreFooterProps = {}) {
           });
           setPageNames((prev) => ({ ...prev, ...loaded }));
         }
-      } catch (err) {
-        console.warn('Could not load footer page names:', err);
-      }
-    }
-    loadFooterPages();
-    return () => unsubGlobal();
-  }, []);
+      } catch {}
+    }, 3000);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [initialGlobal]);
 
   // Helper: get the display name for a page by its slug
   const pageName = (slug: string) =>

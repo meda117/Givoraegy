@@ -6,10 +6,8 @@ import { ToastProvider } from '@/components/ui/toast';
 import { ThemeProvider } from '@/components/shared/theme-provider';
 import { CustomerAuthProvider } from '@/lib/store/customer-auth-context';
 import { PwaProvider } from '@/lib/store/pwa-context';
-import { AppInstallPrompt } from '@/components/store/pwa/app-install-prompt';
-import { AppUpdateModal } from '@/components/store/pwa/app-update-modal';
 import { NativeAndroidBridge } from '@/components/store/pwa/native-bridge';
-import { CustomerAuthModal } from '@/components/store/auth/auth-modal';
+import { RootDeferredOverlays } from '@/components/store/layout/deferred-overlays';
 import { getWebsiteSettingRest } from '@/lib/firebase/rest';
 import {
   extractMetaDomainVerificationCode,
@@ -135,25 +133,45 @@ export default async function LocaleLayout({ children, params }: Props) {
 
   if (!['ar', 'en'].includes(locale)) notFound();
 
-  const messages = await getMessages();
+  const [messages, globalDoc, shippingDoc] = await Promise.all([
+    getMessages(),
+    getWebsiteSettingRest<{ appFirstOrderFreeShippingEnabled?: boolean }>('global').catch(() => null),
+    getWebsiteSettingRest<{ appFirstOrderFreeShippingEnabled?: boolean }>('shipping').catch(() => null),
+  ]);
+  const initialAppPromoEnabled =
+    globalDoc?.appFirstOrderFreeShippingEnabled === true &&
+    shippingDoc?.appFirstOrderFreeShippingEnabled !== false;
   const dir = locale === 'ar' ? 'rtl' : 'ltr';
   const fontClass = locale === 'ar' ? 'font-arabic' : 'font-sans';
 
   return (
-    <html lang={locale} dir={dir} data-theme="light" data-scroll-behavior="smooth" suppressHydrationWarning>
+    <html
+      lang={locale}
+      dir={dir}
+      data-theme="light"
+      data-scroll-behavior="smooth"
+      suppressHydrationWarning
+    >
+      <head>
+        <link
+          rel="preload"
+          href={locale === 'ar' ? '/fonts/alexandria-arabic.woff2' : '/fonts/plus-jakarta-sans-latin.woff2'}
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
+        />
+      </head>
       <body
         suppressHydrationWarning
         className={`${fontClass} bg-[var(--bg-main)] text-[var(--text-main)] antialiased transition-colors duration-150`}
       >
         <ThemeProvider>
           <CustomerAuthProvider>
-            <PwaProvider>
+            <PwaProvider initialAppPromoEnabled={initialAppPromoEnabled}>
               <NextIntlClientProvider messages={messages} locale={locale}>
                 {children}
                 <NativeAndroidBridge />
-                <AppUpdateModal />
-                <CustomerAuthModal locale={locale as 'ar' | 'en'} />
-                <AppInstallPrompt />
+                <RootDeferredOverlays locale={locale as 'ar' | 'en'} />
                 <ToastProvider />
               </NextIntlClientProvider>
             </PwaProvider>

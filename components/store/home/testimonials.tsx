@@ -50,55 +50,59 @@ export function TestimonialsSection({
     return map;
   }, [initialProducts, locale]);
 
-  // One-time lightweight fetch of approved homepage reviews (no persistent socket overhead)
+  // Deferred lightweight fetch of approved homepage reviews (below-the-fold, zero LCP/bandwidth contention)
   useEffect(() => {
     let cancelled = false;
-    const approvedQuery = query(collection(db, 'reviews'), where('status', '==', 'approved'));
-    getDocs(approvedQuery)
-      .then((snap) => {
-        if (cancelled) return;
-        const homepageApprovedList: HomepageReviewItem[] = [];
-        snap.forEach((d) => {
-          const data = d.data();
-          const isAllowedOnHomepage =
-            data.showOnHomepage === true ||
-            (data.status === 'approved' && data.isFeatured === true);
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      const approvedQuery = query(collection(db, 'reviews'), where('status', '==', 'approved'));
+      getDocs(approvedQuery)
+        .then((snap) => {
+          if (cancelled) return;
+          const homepageApprovedList: HomepageReviewItem[] = [];
+          snap.forEach((d) => {
+            const data = d.data();
+            const isAllowedOnHomepage =
+              data.showOnHomepage === true ||
+              (data.status === 'approved' && data.isFeatured === true);
 
-          if (isAllowedOnHomepage && data.status !== 'rejected') {
-            let cleanSlug = '';
-            const rawSlug = data.productSlug;
-            if (typeof rawSlug === 'string' && rawSlug.trim()) {
-              cleanSlug = rawSlug.trim();
-            } else if (typeof rawSlug === 'object' && rawSlug !== null) {
-              cleanSlug = rawSlug[locale] || rawSlug.ar || rawSlug.en || '';
+            if (isAllowedOnHomepage && data.status !== 'rejected') {
+              let cleanSlug = '';
+              const rawSlug = data.productSlug;
+              if (typeof rawSlug === 'string' && rawSlug.trim()) {
+                cleanSlug = rawSlug.trim();
+              } else if (typeof rawSlug === 'object' && rawSlug !== null) {
+                cleanSlug = rawSlug[locale] || rawSlug.ar || rawSlug.en || '';
+              }
+
+              homepageApprovedList.push({
+                id: d.id,
+                customerName: data.customerName || (isAr ? 'عميل جيفورا' : 'Givora Customer'),
+                customerCity: data.customerCity || data.location || '',
+                rating: Number(data.rating) || 5,
+                comment: data.comment || data.body || '',
+                date: data.date || '',
+                productId: data.productId ? String(data.productId).trim() : '',
+                productName: data.productName || '',
+                productSlug: cleanSlug,
+                productImage: data.productImage || '',
+              });
             }
+          });
 
-            homepageApprovedList.push({
-              id: d.id,
-              customerName: data.customerName || (isAr ? 'عميل جيفورا' : 'Givora Customer'),
-              customerCity: data.customerCity || data.location || '',
-              rating: Number(data.rating) || 5,
-              comment: data.comment || data.body || '',
-              date: data.date || '',
-              productId: data.productId ? String(data.productId).trim() : '',
-              productName: data.productName || '',
-              productSlug: cleanSlug,
-              productImage: data.productImage || '',
-            });
-          }
+          homepageApprovedList.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+          setReviews(homepageApprovedList.slice(0, 6));
+          setIsLoading(false);
+        })
+        .catch((err) => {
+          console.warn('Homepage reviews fetch error:', err);
+          if (!cancelled) setIsLoading(false);
         });
-
-        homepageApprovedList.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-        setReviews(homepageApprovedList.slice(0, 6));
-        setIsLoading(false);
-      })
-      .catch((err) => {
-        console.warn('Homepage reviews fetch error:', err);
-        if (!cancelled) setIsLoading(false);
-      });
+    }, 1500);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [isAr, locale]);
 

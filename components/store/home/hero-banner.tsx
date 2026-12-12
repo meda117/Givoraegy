@@ -9,7 +9,7 @@ import {
   ShoppingBag,
   ArrowDown,
 } from 'lucide-react';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import type { Locale } from '@/types';
 
@@ -105,26 +105,24 @@ export function HeroBanner({ locale, initialSlides }: HeroBannerProps) {
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const touchStartX = useRef<number | null>(null);
 
-  // Sync slides from Firestore ONLY if SSR didn't already provide initialSlides
+  // One-time fetch ONLY if SSR didn't already provide initialSlides (zero persistent WebChannels!)
   useEffect(() => {
     if (initialSlides && initialSlides.length > 0) return;
-    const unsubscribe = onSnapshot(
-      doc(db, 'website_settings', 'hero_carousel'),
-      (snap) => {
-        if (snap.exists()) {
-          const data = snap.data();
-          if (Array.isArray(data.slides) && data.slides.length > 0) {
-            setSlides(data.slides);
-            setCurrentSlideIndex((prev) => (prev >= data.slides.length ? 0 : prev));
-          }
+    let cancelled = false;
+    getDoc(doc(db, 'website_settings', 'hero_carousel'))
+      .then((snap) => {
+        if (cancelled || !snap.exists()) return;
+        const data = snap.data();
+        if (Array.isArray(data.slides) && data.slides.length > 0) {
+          setSlides(data.slides);
+          setCurrentSlideIndex((prev) => (prev >= data.slides.length ? 0 : prev));
         }
-      },
-      (err) => {
-        console.warn('Hero carousel listener error:', err);
-      }
-    );
+      })
+      .catch(() => {});
 
-    return () => unsubscribe();
+    return () => {
+      cancelled = true;
+    };
   }, [initialSlides]);
 
   // Auto-advance every 5 seconds
@@ -209,6 +207,9 @@ export function HeroBanner({ locale, initialSlides }: HeroBannerProps) {
         const desktopImg = slide.desktopImage || '';
         const mobileImg = slide.mobileImage || desktopImg;
 
+        const isLcp = idx === 0;
+        const hasDistinctMobileImg = Boolean(slide.mobileImage && slide.mobileImage !== slide.desktopImage);
+
         return (
           <div
             key={slide.id || idx}
@@ -217,31 +218,57 @@ export function HeroBanner({ locale, initialSlides }: HeroBannerProps) {
             }`}
             aria-hidden={!isActive}
           >
-            {/* Desktop Image */}
-            {desktopImg && (
-              <Image
-                src={desktopImg}
-                alt={slide.title?.[locale] || slide.title?.ar || 'Givora Banner'}
-                fill
-                priority={idx === 0}
-                sizes="100vw"
-                className={`hidden sm:block object-cover transition-transform duration-[6000ms] ease-out ${
-                  isActive ? 'scale-105' : 'scale-100'
-                }`}
-              />
-            )}
-            {/* Mobile Image (falls back to desktop image) */}
-            {mobileImg && (
-              <Image
-                src={mobileImg}
-                alt={slide.title?.[locale] || slide.title?.ar || 'Givora Banner'}
-                fill
-                priority={idx === 0}
-                sizes="100vw"
-                className={`sm:hidden object-cover transition-transform duration-[6000ms] ease-out ${
-                  isActive ? 'scale-105' : 'scale-100'
-                }`}
-              />
+            {hasDistinctMobileImg ? (
+              <>
+                {/* Desktop Image */}
+                {desktopImg && (
+                  <Image
+                    src={desktopImg}
+                    alt={slide.title?.[locale] || slide.title?.ar || 'Givora Banner'}
+                    fill
+                    priority={isLcp}
+                    fetchPriority={isLcp ? 'high' : 'low'}
+                    loading={isLcp ? 'eager' : 'lazy'}
+                    quality={75}
+                    sizes="100vw"
+                    className={`hidden sm:block object-cover transition-transform duration-[6000ms] ease-out ${
+                      isActive ? 'scale-105' : 'scale-100'
+                    }`}
+                  />
+                )}
+                {/* Mobile Image */}
+                {mobileImg && (
+                  <Image
+                    src={mobileImg}
+                    alt={slide.title?.[locale] || slide.title?.ar || 'Givora Banner'}
+                    fill
+                    priority={isLcp}
+                    fetchPriority={isLcp ? 'high' : 'low'}
+                    loading={isLcp ? 'eager' : 'lazy'}
+                    quality={75}
+                    sizes="100vw"
+                    className={`sm:hidden object-cover transition-transform duration-[6000ms] ease-out ${
+                      isActive ? 'scale-105' : 'scale-100'
+                    }`}
+                  />
+                )}
+              </>
+            ) : (
+              desktopImg && (
+                <Image
+                  src={desktopImg}
+                  alt={slide.title?.[locale] || slide.title?.ar || 'Givora Banner'}
+                  fill
+                  priority={isLcp}
+                  fetchPriority={isLcp ? 'high' : 'low'}
+                  loading={isLcp ? 'eager' : 'lazy'}
+                  quality={75}
+                  sizes="100vw"
+                  className={`object-cover transition-transform duration-[6000ms] ease-out ${
+                    isActive ? 'scale-105' : 'scale-100'
+                  }`}
+                />
+              )
             )}
           </div>
         );

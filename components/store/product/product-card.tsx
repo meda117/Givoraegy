@@ -62,8 +62,10 @@ export function ProductCard({ product, locale }: ProductCardProps) {
                 }
                 alt={t(coverImage.alt, locale) || name}
                 fill
+                quality={75}
+                loading="lazy"
                 className="object-cover transition-transform duration-500 group-hover:scale-105"
-                sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                sizes="(max-width: 640px) 46vw, (max-width: 1024px) 32vw, 24vw"
               />
             ) : (
               <div className="w-full h-full flex flex-col items-center justify-center text-neutral-400 dark:text-neutral-600 gap-2">
@@ -148,7 +150,7 @@ export function ProductCard({ product, locale }: ProductCardProps) {
           {(product.isBestSeller || product.isNewArrival) && (
             <div className="flex flex-wrap items-center gap-1 mb-0.5">
               {product.isBestSeller && (
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded-xs bg-[#D4AF37]/18 text-[#9E7B16] dark:text-[#E8C868] border border-[#D4AF37]/35 text-[9px] sm:text-[10px] font-extrabold leading-none">
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-xs bg-amber-100 text-[#6B4F08] border border-amber-400/60 dark:bg-[#D4AF37]/18 dark:text-[#F0D272] dark:border-[#D4AF37]/40 text-[9px] sm:text-[10px] font-extrabold leading-none">
                   {locale === 'ar' ? 'الأكثر طلباً' : 'Best Seller'}
                 </span>
               )}

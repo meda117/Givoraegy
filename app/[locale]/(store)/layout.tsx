@@ -2,19 +2,19 @@ import { Suspense } from 'react';
 import { StoreHeader } from '@/components/store/layout/header';
 import { StoreFooter } from '@/components/store/layout/footer';
 import { AnnouncementBar, type AnnouncementBarConfig } from '@/components/store/layout/announcement-bar';
-import { FloatingConcierge } from '@/components/store/layout/floating-concierge';
 import { AppSplashScreen } from '@/components/store/pwa/app-splash-screen';
 import { AppAuthGate } from '@/components/store/pwa/app-auth-gate';
 import { PushOptInBanner } from '@/components/store/pwa/push-opt-in-banner';
 import { MobileBottomNav } from '@/components/store/pwa/mobile-bottom-nav';
 import { MarketingPixelScripts } from '@/components/store/marketing/pixel-scripts';
-import { ConsentBanner } from '@/components/store/marketing/consent-banner';
-import { SocialProofToast, type SocialProofProductItem } from '@/components/store/marketing/social-proof-toast';
+import { StoreDeferredOverlays } from '@/components/store/layout/deferred-overlays';
+import type { SocialProofProductItem } from '@/components/store/marketing/social-proof-toast';
 import { TrafficTracker } from '@/components/store/analytics/traffic-tracker';
 import { AbandonedCartTracker } from '@/components/store/analytics/abandoned-cart-tracker';
 import { getWebsiteSettingRest, getAllProductsRest } from '@/lib/firebase/rest';
 import { getPreferredProductSlug } from '@/lib/utils/short-slug';
 import type { MarketingPixelsConfig } from '@/lib/marketing/pixels';
+import type { MainCategoryConfig } from '@/types';
 
 export const revalidate = 30;
 
@@ -44,12 +44,20 @@ export default async function StoreLayout({
   const loc = locale === 'en' ? 'en' : 'ar';
   const isAr = loc === 'ar';
 
-  const [initialAnnouncement, initialGlobal, initialPixels, catalogProducts] = await Promise.all([
+  const [initialAnnouncement, initialGlobal, initialPixels, mainCatsDoc, catalogProducts] = await Promise.all([
     getWebsiteSettingRest<AnnouncementBarConfig>('announcement_bar'),
     getWebsiteSettingRest<StoreGlobalSettings>('global'),
     getWebsiteSettingRest<MarketingPixelsConfig>('pixels'),
+    getWebsiteSettingRest<{ items?: MainCategoryConfig[] }>('main_categories'),
     getAllProductsRest().catch(() => []),
   ]);
+
+  const initialCategories =
+    Array.isArray(mainCatsDoc?.items) && mainCatsDoc.items.length > 0
+      ? mainCatsDoc.items
+          .filter((c) => c.isVisible !== false)
+          .sort((a, b) => (a.order || 0) - (b.order || 0))
+      : undefined;
 
   const socialProofProducts: SocialProofProductItem[] = catalogProducts
     .map((p) => {
@@ -136,7 +144,6 @@ export default async function StoreLayout({
         dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteSchema) }}
       />
       <MarketingPixelScripts initialPixels={initialPixels} />
-      <ConsentBanner requireExplicitConsent={Boolean(initialPixels?.requireExplicitConsent)} />
       <Suspense fallback={null}>
         <TrafficTracker />
         <AbandonedCartTracker />
@@ -145,17 +152,18 @@ export default async function StoreLayout({
       <AppAuthGate />
       <PushOptInBanner />
       <AnnouncementBar initialConfig={initialAnnouncement} />
-      <StoreHeader />
+      <StoreHeader initialCategories={initialCategories} />
       <main className="min-h-screen">
         {children}
       </main>
-      <StoreFooter initialGlobal={initialGlobal} />
-      <SocialProofToast
-        initialEnabled={initialGlobal?.socialProofEnabled !== false}
-        products={socialProofProducts}
+      <StoreFooter initialGlobal={initialGlobal} initialCategories={initialCategories} />
+      <StoreDeferredOverlays
+        requireExplicitConsent={Boolean(initialPixels?.requireExplicitConsent)}
+        socialProofEnabled={initialGlobal?.socialProofEnabled !== false}
+        socialProofProducts={socialProofProducts}
+        initialGlobal={initialGlobal}
       />
-      <FloatingConcierge initialGlobal={initialGlobal} />
-      <MobileBottomNav />
+      <MobileBottomNav initialCategories={initialCategories} />
     </>
   );
 }

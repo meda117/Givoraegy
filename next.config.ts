@@ -5,7 +5,17 @@ const withNextIntl = createNextIntlPlugin('./i18n.ts');
 
 const nextConfig: NextConfig = {
   reactStrictMode: false,
+  poweredByHeader: false,
+  compress: true,
+  productionBrowserSourceMaps: true,
+  experimental: {
+    optimizePackageImports: ['lucide-react', 'date-fns'],
+  },
   images: {
+    formats: ['image/avif', 'image/webp'],
+    minimumCacheTTL: 31536000,
+    deviceSizes: [360, 480, 640, 750, 828, 1080, 1200, 1920],
+    imageSizes: [48, 64, 96, 128, 256, 384],
     remotePatterns: [
       {
         protocol: 'https',
@@ -47,6 +57,32 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ['firebase-admin', 'web-push'],
   devIndicators: false,
   async headers() {
+    const securityHeaders = [
+      {
+        key: 'Strict-Transport-Security',
+        value: 'max-age=63072000; includeSubDomains; preload',
+      },
+      {
+        key: 'X-Content-Type-Options',
+        value: 'nosniff',
+      },
+      {
+        key: 'X-Frame-Options',
+        value: 'SAMEORIGIN',
+      },
+      {
+        key: 'Referrer-Policy',
+        value: 'strict-origin-when-cross-origin',
+      },
+      {
+        key: 'Permissions-Policy',
+        value: 'camera=(), microphone=(), geolocation=(), interest-cohort=()',
+      },
+      {
+        key: 'Cross-Origin-Opener-Policy',
+        value: 'same-origin-allow-popups',
+      },
+    ];
     const publicSwrHeaders = [
       {
         key: 'Cache-Control',
@@ -65,7 +101,23 @@ const nextConfig: NextConfig = {
         value: 'no-store, max-age=0',
       },
     ];
+    const immutableAssetHeaders = [
+      {
+        key: 'Cache-Control',
+        value: 'public, max-age=31536000, immutable',
+      },
+    ];
+
     return [
+      // Global security headers across all routes
+      { source: '/:path*', headers: securityHeaders },
+      // Long-term immutable cache for static icons, fonts, images & banners
+      { source: '/fonts/:path*', headers: immutableAssetHeaders },
+      { source: '/icon-:size.png', headers: immutableAssetHeaders },
+      { source: '/apple-touch-icon.png', headers: immutableAssetHeaders },
+      { source: '/icon.svg', headers: immutableAssetHeaders },
+      { source: '/favicon.ico', headers: immutableAssetHeaders },
+      { source: '/banners/:path*', headers: immutableAssetHeaders },
       // Default storefront pages: allow bfcache & fast revalidation without stale caching
       { source: '/:locale(ar|en)/:path*', headers: privateNoCacheHeaders },
       // Public catalog & home routes: ultra-fast 30s Vercel Edge CDN + SWR (instant load in Egypt & Android APK!)

@@ -52,11 +52,28 @@ export function AppInstallPrompt() {
       }
     } catch {}
 
-    const timer = setTimeout(() => {
+    // Defer showing the floating install prompt until user scrolls or after initial load settles
+    // (keeps initial LCP & Speed Index clean without covering the hero on mobile!)
+    let shown = false;
+    const reveal = () => {
+      if (shown) return;
+      shown = true;
       setShowCard(true);
-    }, 1200);
+    };
 
-    return () => clearTimeout(timer);
+    const onScroll = () => {
+      if (window.scrollY > 260) {
+        reveal();
+      }
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    const timer = setTimeout(reveal, 6500);
+
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      clearTimeout(timer);
+    };
   }, [isHiddenPath, isStandalone, isAppInstalled]);
 
   const handleDismiss = () => {

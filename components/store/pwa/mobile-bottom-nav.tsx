@@ -6,10 +6,10 @@ import { useLocale } from 'next-intl';
 import { Home, LayoutGrid, ShoppingBag, Truck, User, X, ChevronLeft, Download } from 'lucide-react';
 import { useCartStore } from '@/lib/store/cart';
 import { usePwa } from '@/lib/store/pwa-context';
-import { listenMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
+import { getMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/firebase/categories';
 import type { MainCategoryConfig } from '@/types';
 
-export function MobileBottomNav() {
+export function MobileBottomNav({ initialCategories }: { initialCategories?: MainCategoryConfig[] } = {}) {
   const pathname = usePathname();
   const nextIntlLocale = useLocale();
   const locale = nextIntlLocale === 'en' || pathname.startsWith('/en') ? 'en' : 'ar';
@@ -17,18 +17,26 @@ export function MobileBottomNav() {
 
   const [mounted, setMounted] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
-  const [mainCategories, setMainCategories] = useState<MainCategoryConfig[]>(DEFAULT_MAIN_CATEGORIES);
+  const [mainCategories, setMainCategories] = useState<MainCategoryConfig[]>(
+    initialCategories && initialCategories.length > 0 ? initialCategories : DEFAULT_MAIN_CATEGORIES
+  );
   const itemCount = useCartStore((s) => s.getItemCount());
   const { isStandalone, appFirstOrderPromoEnabled, triggerInstall } = usePwa();
 
   useEffect(() => {
     setMounted(true);
-    const unsub = listenMainCategories((cats) => {
-      const visible = cats.filter((c) => c.isVisible !== false);
-      if (visible.length > 0) setMainCategories(visible);
+    if (initialCategories && initialCategories.length > 0) return;
+    let cancelled = false;
+    getMainCategories().then((cats) => {
+      if (!cancelled) {
+        const visible = cats.filter((c) => c.isVisible !== false);
+        if (visible.length > 0) setMainCategories(visible);
+      }
     });
-    return () => unsub();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [initialCategories]);
 
   useEffect(() => {
     setCategoriesOpen(false);
