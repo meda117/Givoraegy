@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
+import { useLocale } from 'next-intl';
 import { Download, Sparkles, CheckCircle2, X, ShieldCheck, ArrowLeft } from 'lucide-react';
 import { isNativeCapacitorApp, getClientAppFlavor } from '@/lib/push/client';
 import type { AppUpdateConfig } from '@/lib/app-update/config';
@@ -35,7 +36,8 @@ function isVersionNewer(latestVer: string, currentVer: string): boolean {
  */
 export function AppUpdateModal() {
   const pathname = usePathname();
-  const isAr = !pathname?.startsWith('/en');
+  const nextIntlLocale = useLocale();
+  const isAr = nextIntlLocale !== 'en' && !pathname?.startsWith('/en');
 
   const [visible, setVisible] = useState(false);
   const [config, setConfig] = useState<AppUpdateConfig | null>(null);
@@ -216,7 +218,7 @@ export function AppUpdateModal() {
                 <span>{isAr ? 'تحديث جديد متاح' : 'Update Ready'}</span>
               </div>
               <h2 className="text-base sm:text-lg font-extrabold text-white leading-snug">
-                {isAr ? config.titleAr : config.titleEn}
+                {isAr ? config.titleAr : config.titleEn || config.titleAr}
               </h2>
               <div className="flex items-center gap-1.5 text-[11px] font-mono text-neutral-400 mt-0.5">
                 {installedVersion && <span>v{installedVersion}</span>}

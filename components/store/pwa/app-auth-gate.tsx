@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
+import { useLocale } from 'next-intl';
 import { Truck, ArrowLeft } from 'lucide-react';
 import { useCustomerAuth } from '@/lib/store/customer-auth-context';
 import { usePwa } from '@/lib/store/pwa-context';
@@ -15,7 +16,8 @@ const GUEST_SKIP_KEY = 'givora_app_guest_skipped';
  */
 export function AppAuthGate() {
   const pathname = usePathname();
-  const locale: 'ar' | 'en' = pathname.startsWith('/en') ? 'en' : 'ar';
+  const nextIntlLocale = useLocale();
+  const locale: 'ar' | 'en' = nextIntlLocale === 'en' || pathname.startsWith('/en') ? 'en' : 'ar';
   const isAr = locale === 'ar';
 
   const { customer, isLoading } = useCustomerAuth();

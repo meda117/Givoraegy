@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useMemo, Suspense } from 'react';
+import { useLocale } from 'next-intl';
 import Image from 'next/image';
 import {
   Search,
@@ -103,9 +104,22 @@ export interface CompleteCustomerProfile {
 
 const CACHE_KEY = 'admin_customers_directory_v2';
 
+const ORDER_STATUS_LABELS: Record<string, { ar: string; en: string }> = {
+  new: { ar: 'جديد', en: 'New' },
+  pending: { ar: 'قيد الانتظار', en: 'Pending' },
+  pending_payment: { ar: 'بانتظار الدفع', en: 'Pending Payment' },
+  awaiting_review: { ar: 'قيد المراجعة', en: 'Under Review' },
+  confirmed: { ar: 'مؤكد', en: 'Confirmed' },
+  processing: { ar: 'قيد التجهيز', en: 'Processing' },
+  shipped: { ar: 'تم الشحن', en: 'Shipped' },
+  delivered: { ar: 'تم التسليم', en: 'Delivered' },
+  cancelled: { ar: 'ملغي', en: 'Cancelled' },
+  returned: { ar: 'مرتجع', en: 'Returned' },
+};
+
 function AdminCustomersContent() {
-  const isAr = true;
-  const locale: Locale = 'ar';
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
   const cached = getCachedData<CompleteCustomerProfile[]>(CACHE_KEY);
 
   const searchParams = useSearchParams();
@@ -137,7 +151,9 @@ function AdminCustomersContent() {
   const [discountValue, setDiscountValue] = useState('15');
   const [discountType, setDiscountType] = useState<DiscountType>('percentage');
   const [customCouponCode, setCustomCouponCode] = useState('');
-  const [discountNotes, setDiscountNotes] = useState('خصم حصري خاص بالعميل');
+  const [discountNotes, setDiscountNotes] = useState(
+    isAr ? 'خصم حصري خاص بالعميل' : 'Exclusive customer discount'
+  );
   const [minOrderValue, setMinOrderValue] = useState('200');
   const [isSavingDiscount, setIsSavingDiscount] = useState(false);
 
@@ -150,11 +166,15 @@ function AdminCustomersContent() {
   const handleDeleteCustomer = async (customer: CompleteCustomerProfile) => {
     const ordersNotice =
       customer.orders.length > 0
-        ? `\nسيتم أيضاً حذف (${customer.orders.length}) طلبات مرتبطة بهذا العميل نهائياً.`
+        ? isAr
+          ? `\nسيتم أيضاً حذف (${customer.orders.length}) طلبات مرتبطة بهذا العميل نهائياً.`
+          : `\nThis will also permanently delete (${customer.orders.length}) associated orders.`
         : '';
 
     const confirmed = window.confirm(
-      `هل أنت متأكد من الحذف النهائي للعميل «${customer.name}»؟${ordersNotice}\nلا يمكن التراجع عن هذا الإجراء.`
+      isAr
+        ? `هل أنت متأكد من الحذف النهائي للعميل «${customer.name}»؟${ordersNotice}\nلا يمكن التراجع عن هذا الإجراء.`
+        : `Are you sure you want to permanently delete customer "${customer.name}"?${ordersNotice}\nThis action cannot be undone.`
     );
     if (!confirmed) return;
 
@@ -219,11 +239,19 @@ function AdminCustomersContent() {
       invalidateCache('admin_orders_list');
       invalidateCache('admin_overview_metrics');
 
-      setDeleteFeedback(`تم حذف العميل «${customer.name}» نهائياً`);
+      setDeleteFeedback(
+        isAr
+          ? `تم حذف العميل «${customer.name}» نهائياً`
+          : `Customer "${customer.name}" permanently deleted`
+      );
       setTimeout(() => setDeleteFeedback(null), 3500);
     } catch (err) {
       console.error('Failed to permanently delete customer:', err);
-      alert('تعذر حذف العميل حالياً، يرجى المحاولة مرة أخرى');
+      alert(
+        isAr
+          ? 'تعذر حذف العميل حالياً، يرجى المحاولة مرة أخرى'
+          : 'Failed to delete customer right now. Please try again.'
+      );
     } finally {
       setDeletingCustomerId(null);
     }
@@ -338,7 +366,11 @@ function AdminCustomersContent() {
         const id = d.id;
         const phone = data.phone || '';
         const email = data.email || '';
-        const name = data.name || data.displayName || `${data.firstName || ''} ${data.lastName || ''}`.trim() || 'عميل مسجل';
+        const name =
+          data.name ||
+          data.displayName ||
+          `${data.firstName || ''} ${data.lastName || ''}`.trim() ||
+          (isAr ? 'عميل مسجل' : 'Registered Customer');
         const key = phone || email || id;
 
         const profile: CompleteCustomerProfile = {
@@ -349,7 +381,7 @@ function AdminCustomersContent() {
           email: email || undefined,
           phone,
           whatsappNumber: data.whatsappNumber || phone,
-          governorate: data.governorate || 'القاهرة',
+          governorate: data.governorate || (isAr ? 'القاهرة' : 'Cairo'),
           city: data.city || '',
           address: data.address || '',
           isGoogleAccount: data.authProvider === 'google' || Boolean(data.photoURL),
@@ -377,10 +409,28 @@ function AdminCustomersContent() {
 
         const phone = customer.phone || data.phone || shipping.phone || '';
         const email = customer.email || data.email || data.customerEmail || shipping.email || '';
-        const name = customer.name || data.customerName || shipping.fullName || (phone ? `عميل ${phone}` : 'عميل جيفورا');
-        const governorate = shipping.governorateName || data.governorateName || shipping.governorateId || 'القاهرة';
+        const name =
+          customer.name ||
+          data.customerName ||
+          shipping.fullName ||
+          (phone
+            ? isAr
+              ? `عميل ${phone}`
+              : `Customer ${phone}`
+            : isAr
+            ? 'عميل جيفورا'
+            : 'Givora Customer');
+        const governorate =
+          shipping.governorateName ||
+          data.governorateName ||
+          shipping.governorateId ||
+          (isAr ? 'القاهرة' : 'Cairo');
         const city = shipping.cityName || data.cityName || shipping.cityId || '';
-        const address = `${shipping.street || ''} ${shipping.buildingNumber ? 'عمارة ' + shipping.buildingNumber : ''}`.trim();
+        const address = `${shipping.street || ''} ${
+          shipping.buildingNumber
+            ? (isAr ? 'عمارة ' : 'Bldg ') + shipping.buildingNumber
+            : ''
+        }`.trim();
         const orderTotal = Number(data.total) || 0;
         const orderDate = data.createdAt || new Date().toISOString();
 
@@ -395,7 +445,10 @@ function AdminCustomersContent() {
           itemsCount: Array.isArray(data.items) ? data.items.length : 1,
           items: Array.isArray(data.items)
             ? data.items.map((i: any) => ({
-                name: typeof i.name === 'object' ? i.name.ar || i.name.en : i.productName?.ar || i.name || 'منتج',
+                name:
+                  typeof i.name === 'object'
+                    ? i.name[locale] || i.name.ar || i.name.en
+                    : i.productName?.[locale] || i.productName?.ar || i.name || (isAr ? 'منتج' : 'Product'),
                 quantity: Number(i.quantity) || 1,
                 price: Number(i.unitPrice) || Number(i.price) || 0,
                 image: i.productImage || i.image || '',
@@ -412,11 +465,13 @@ function AdminCustomersContent() {
           if (data.orderedFromApp) existing.registeredFromApp = true;
 
           // Update latest address/location if more complete
-          if (governorate && existing.governorate === 'القاهرة') existing.governorate = governorate;
+          if (governorate && (existing.governorate === 'القاهرة' || existing.governorate === 'Cairo'))
+            existing.governorate = governorate;
           if (city && !existing.city) existing.city = city;
           if (address && !existing.address) existing.address = address;
           if (email && !existing.email) existing.email = email;
-          if (name && existing.name === 'عميل مسجل') existing.name = name;
+          if (name && (existing.name === 'عميل مسجل' || existing.name === 'Registered Customer'))
+            existing.name = name;
 
           if (!existing.lastOrderDate || new Date(orderDate) > new Date(existing.lastOrderDate)) {
             existing.lastOrderDate = orderDate;
@@ -543,7 +598,9 @@ function AdminCustomersContent() {
   const getWhatsAppLink = (c: CompleteCustomerProfile, customMsg?: string) => {
     const raw = (c.whatsappNumber || c.phone || '').replace(/\D/g, '');
     const formatted = raw.startsWith('0') ? '2' + raw : raw.startsWith('2') ? raw : '20' + raw;
-    const defaultMsg = `أهلاً يا ${c.name}، معاك فريق خدمة عملاء متجر جيفورا. نتمنى لك يوماً سعيداً ويسعدنا تواصلك دائماً!`;
+    const defaultMsg = isAr
+      ? `أهلاً يا ${c.name}، معاك فريق خدمة عملاء متجر جيفورا. نتمنى لك يوماً سعيداً ويسعدنا تواصلك دائماً!`
+      : `Hello ${c.name}, this is the Givora customer care team. Wishing you a wonderful day—we are always happy to assist you!`;
     const msg = encodeURIComponent(customMsg || defaultMsg);
     return `https://wa.me/${formatted}?text=${msg}`;
   };
@@ -614,11 +671,15 @@ function AdminCustomersContent() {
       setCustomers((prev) => prev.map((c) => (c.id === selectedCustomer.id ? updatedCustomer : c)));
       invalidateCache(CACHE_KEY);
 
-      alert(`تم تفعيل الكوبون (${codeToUse}) بنجاح لهذا العميل بقيمة ${discountValue}${discountType === 'percentage' ? '%' : ' ج.م'}`);
+      alert(
+        isAr
+          ? `تم تفعيل الكوبون (${codeToUse}) بنجاح لهذا العميل بقيمة ${discountValue}${discountType === 'percentage' ? '%' : ' ج.م'}`
+          : `Coupon (${codeToUse}) activated for this customer (${discountValue}${discountType === 'percentage' ? '%' : ' EGP'})`
+      );
       setCustomCouponCode('');
     } catch (err) {
       console.error('Failed to activate discount for customer:', err);
-      alert('حدث خطأ أثناء تفعيل الخصم');
+      alert(isAr ? 'حدث خطأ أثناء تفعيل الخصم' : 'An error occurred while activating the discount');
     } finally {
       setIsSavingDiscount(false);
     }
@@ -650,10 +711,12 @@ function AdminCustomersContent() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-200 dark:border-neutral-800">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
-            قاعدة بيانات وملفات العملاء
+            {isAr ? 'قاعدة بيانات وملفات العملاء' : 'Customers Directory & Profiles'}
           </h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-            ملفات متكاملة تشمل سجل الطلبات، تصفح المنتجات بتواريخها، وخصومات العملاء المخصصة • {customers.length} عميل مسجل
+            {isAr
+              ? `ملفات متكاملة تشمل سجل الطلبات، تصفح المنتجات بتواريخها، وخصومات العملاء المخصصة • ${customers.length} عميل مسجل`
+              : `Complete profiles including order history, viewed products timeline, and personalized discounts • ${customers.length} registered customers`}
           </p>
         </div>
         <Button
@@ -663,7 +726,7 @@ function AdminCustomersContent() {
           isLoading={isLoading}
           leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
         >
-          تحديث البيانات
+          {isAr ? 'تحديث البيانات' : 'Refresh Data'}
         </Button>
       </div>
 
@@ -687,7 +750,9 @@ function AdminCustomersContent() {
           }`}
         >
           <div>
-            <span className="text-xs font-bold opacity-80 block">كل العملاء</span>
+            <span className="text-xs font-bold opacity-80 block">
+              {isAr ? 'كل العملاء' : 'All Customers'}
+            </span>
             <span className="text-2xl font-black block mt-1">{customers.length}</span>
           </div>
           <Users className="h-6 w-6 opacity-80" />
@@ -704,7 +769,7 @@ function AdminCustomersContent() {
         >
           <div>
             <span className={`text-xs font-bold block ${segment === 'app' ? 'text-[#E8C868]' : 'text-amber-700 dark:text-amber-400'}`}>
-              عملاء التطبيق (GIVORA App)
+              {isAr ? 'عملاء التطبيق (GIVORA App)' : 'App Customers (GIVORA App)'}
             </span>
             <span className="text-2xl font-black block mt-1">{appCustomersCount}</span>
           </div>
@@ -721,7 +786,9 @@ function AdminCustomersContent() {
           }`}
         >
           <div>
-            <span className="text-xs font-bold opacity-80 block">عملاء الموقع (Web)</span>
+            <span className="text-xs font-bold opacity-80 block">
+              {isAr ? 'عملاء الموقع (Web)' : 'Website Customers (Web)'}
+            </span>
             <span className="text-2xl font-black block mt-1">{webCustomersCount}</span>
           </div>
           <Globe className="h-6 w-6 opacity-80" />
@@ -731,7 +798,11 @@ function AdminCustomersContent() {
       {/* Search */}
       <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-4 max-w-lg">
         <Input
-          placeholder="بحث باسم العميل، الموبايل، البريد الإلكتروني أو المحافظة..."
+          placeholder={
+            isAr
+              ? 'بحث باسم العميل، الموبايل، البريد الإلكتروني أو المحافظة...'
+              : 'Search by customer name, phone, email, or governorate...'
+          }
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           leftElement={<Search className="h-4 w-4" />}
@@ -742,7 +813,9 @@ function AdminCustomersContent() {
       {isLoading && (
         <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-12 text-center text-neutral-500">
           <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2 text-neutral-900 dark:text-white" />
-          <p className="text-xs font-medium">جاري تجهيز وتجميع ملفات العملاء...</p>
+          <p className="text-xs font-medium">
+            {isAr ? 'جاري تجهيز وتجميع ملفات العملاء...' : 'Loading and aggregating customer profiles...'}
+          </p>
         </div>
       )}
 
@@ -753,10 +826,12 @@ function AdminCustomersContent() {
             <Users className="h-8 w-8 stroke-[1.2]" />
           </div>
           <h3 className="text-base font-bold text-neutral-900 dark:text-white mb-1">
-            لا توجد سجلات عملاء حتى الآن
+            {isAr ? 'لا توجد سجلات عملاء حتى الآن' : 'No Customer Records Yet'}
           </h3>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 max-w-md mx-auto leading-relaxed">
-            يتم تجميع وتحديث ملفات العملاء تلقائياً عند قيام أي زائر بالتسجيل بحساب جوجل أو إتمام طلب من المتجر.
+            {isAr
+              ? 'يتم تجميع وتحديث ملفات العملاء تلقائياً عند قيام أي زائر بالتسجيل بحساب جوجل أو إتمام طلب من المتجر.'
+              : 'Customer profiles are automatically created and updated whenever a visitor signs in or completes an order.'}
           </p>
         </div>
       )}
@@ -768,14 +843,14 @@ function AdminCustomersContent() {
             <table className="admin-table">
               <thead>
                 <tr>
-                  <th>العميل</th>
-                  <th>رقم الموبايل والواتساب</th>
-                  <th>المحافظة والمدينة</th>
-                  <th>عدد الطلبات</th>
-                  <th>إجمالي المشتريات</th>
-                  <th>سجل التصفح</th>
-                  <th>آخر نشاط</th>
-                  <th className="text-end">الإجراءات</th>
+                  <th>{isAr ? 'العميل' : 'Customer'}</th>
+                  <th>{isAr ? 'رقم الموبايل والواتساب' : 'Phone & WhatsApp'}</th>
+                  <th>{isAr ? 'المحافظة والمدينة' : 'Governorate & City'}</th>
+                  <th>{isAr ? 'عدد الطلبات' : 'Orders'}</th>
+                  <th>{isAr ? 'إجمالي المشتريات' : 'Total Spent'}</th>
+                  <th>{isAr ? 'سجل التصفح' : 'Browsing History'}</th>
+                  <th>{isAr ? 'آخر نشاط' : 'Last Activity'}</th>
+                  <th className="text-end">{isAr ? 'الإجراءات' : 'Actions'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -794,7 +869,7 @@ function AdminCustomersContent() {
                           <p className="font-bold text-xs text-neutral-900 dark:text-white">{customer.name}</p>
                           {customer.isGoogleAccount ? (
                             <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-bold border border-blue-200 dark:border-blue-800">
-                              جوجل
+                              {isAr ? 'جوجل' : 'Google'}
                             </span>
                           ) : customer.username ? (
                             <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200 font-mono font-bold border border-neutral-200 dark:border-neutral-700">
@@ -803,7 +878,7 @@ function AdminCustomersContent() {
                           ) : null}
                           {customer.registeredFromApp && (
                             <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 font-bold border border-amber-200 dark:border-amber-800">
-                              التطبيق
+                              {isAr ? 'التطبيق' : 'App'}
                             </span>
                           )}
                         </div>
@@ -833,7 +908,7 @@ function AdminCustomersContent() {
                     </td>
 
                     <td className="font-mono font-bold text-xs text-neutral-900 dark:text-white">
-                      {customer.ordersCount} طلب
+                      {customer.ordersCount} {isAr ? 'طلب' : customer.ordersCount === 1 ? 'order' : 'orders'}
                     </td>
 
                     <td className="font-bold text-xs text-neutral-900 dark:text-white font-mono">
@@ -842,15 +917,15 @@ function AdminCustomersContent() {
 
                     <td>
                       <span className="text-[11px] text-neutral-600 dark:text-neutral-400 font-mono">
-                        {customer.viewedProducts.length} منتج متصفح
+                        {customer.viewedProducts.length} {isAr ? 'منتج متصفح' : 'viewed'}
                       </span>
                     </td>
 
                     <td className="text-xs text-neutral-500 font-mono">
                       {customer.lastOrderDate
-                        ? new Date(customer.lastOrderDate).toLocaleDateString('ar-EG')
+                        ? new Date(customer.lastOrderDate).toLocaleDateString(isAr ? 'ar-EG' : 'en-EG')
                         : customer.lastActiveAt
-                        ? new Date(customer.lastActiveAt).toLocaleDateString('ar-EG')
+                        ? new Date(customer.lastActiveAt).toLocaleDateString(isAr ? 'ar-EG' : 'en-EG')
                         : '—'}
                     </td>
 
@@ -862,7 +937,7 @@ function AdminCustomersContent() {
                             target="_blank"
                             rel="noopener noreferrer"
                             className="p-1.5 rounded-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors"
-                            title="مراسلة على واتساب"
+                            title={isAr ? 'مراسلة على واتساب' : 'Message on WhatsApp'}
                           >
                             <MessageCircle className="h-4 w-4" />
                           </a>
@@ -876,7 +951,7 @@ function AdminCustomersContent() {
                           }}
                           className="px-2.5 py-1 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-white font-bold text-xs hover:bg-neutral-50 dark:hover:bg-neutral-700 transition-colors cursor-pointer"
                         >
-                          عرض الملف
+                          {isAr ? 'عرض الملف' : 'View Profile'}
                         </button>
 
                         <button
@@ -884,7 +959,7 @@ function AdminCustomersContent() {
                           disabled={deletingCustomerId === customer.id}
                           onClick={() => handleDeleteCustomer(customer)}
                           className="p-1.5 rounded-xs border border-red-200 dark:border-red-900/60 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-600 hover:text-white transition-colors cursor-pointer disabled:opacity-40"
-                          title="حذف العميل نهائياً"
+                          title={isAr ? 'حذف العميل نهائياً' : 'Delete customer permanently'}
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -903,7 +978,7 @@ function AdminCustomersContent() {
         <Modal
           isOpen={!!selectedCustomer}
           onClose={() => setSelectedCustomer(null)}
-          title={`ملف العميل: ${selectedCustomer.name}`}
+          title={isAr ? `ملف العميل: ${selectedCustomer.name}` : `Customer Profile: ${selectedCustomer.name}`}
           size="xl"
         >
           <div className="space-y-6 text-xs text-neutral-900 dark:text-white">
@@ -915,12 +990,13 @@ function AdminCustomersContent() {
                     <h3 className="text-base font-bold text-neutral-900 dark:text-white">{selectedCustomer.name}</h3>
                     {selectedCustomer.isGoogleAccount && (
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 font-bold">
-                        مسجل بحساب جوجل
+                        {isAr ? 'مسجل بحساب جوجل' : 'Google Account'}
                       </span>
                     )}
                   </div>
                   <p className="text-neutral-500 text-[11px] mt-0.5">
-                    تاريخ التسجيل: {new Date(selectedCustomer.registeredAt || new Date()).toLocaleDateString('ar-EG')}
+                    {isAr ? 'تاريخ التسجيل:' : 'Registered:'}{' '}
+                    {new Date(selectedCustomer.registeredAt || new Date()).toLocaleDateString(isAr ? 'ar-EG' : 'en-EG')}
                   </p>
                 </div>
 
@@ -934,7 +1010,7 @@ function AdminCustomersContent() {
                       className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-colors"
                     >
                       <MessageCircle className="h-3.5 w-3.5" />
-                      <span>واتساب</span>
+                      <span>{isAr ? 'واتساب' : 'WhatsApp'}</span>
                     </a>
                   )}
 
@@ -944,7 +1020,7 @@ function AdminCustomersContent() {
                       className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-white font-bold text-xs hover:bg-neutral-100 dark:hover:bg-neutral-700 transition-colors"
                     >
                       <Phone className="h-3.5 w-3.5" />
-                      <span>اتصال</span>
+                      <span>{isAr ? 'اتصال' : 'Call'}</span>
                     </a>
                   )}
 
@@ -954,7 +1030,7 @@ function AdminCustomersContent() {
                       className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-white font-bold text-xs hover:bg-neutral-100 dark:hover:bg-neutral-700 transition-colors"
                     >
                       <Mail className="h-3.5 w-3.5" />
-                      <span>إيميل</span>
+                      <span>{isAr ? 'إيميل' : 'Email'}</span>
                     </a>
                   )}
 
@@ -965,7 +1041,7 @@ function AdminCustomersContent() {
                     className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xs border border-red-300 dark:border-red-900 bg-red-500/10 hover:bg-red-600 text-red-600 dark:text-red-400 hover:text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    <span>حذف نهائي</span>
+                    <span>{isAr ? 'حذف نهائي' : 'Delete Permanently'}</span>
                   </button>
                 </div>
               </div>
@@ -973,23 +1049,37 @@ function AdminCustomersContent() {
               {/* KPI Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
                 <div className="p-2.5 rounded-xs bg-white dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800">
-                  <span className="text-[11px] text-neutral-500 block">إجمالي المشتريات</span>
+                  <span className="text-[11px] text-neutral-500 block">
+                    {isAr ? 'إجمالي المشتريات' : 'Total Spent'}
+                  </span>
                   <strong className="text-sm font-bold font-mono">{formatPrice(selectedCustomer.totalSpent, 'EGP', locale)}</strong>
                 </div>
 
                 <div className="p-2.5 rounded-xs bg-white dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800">
-                  <span className="text-[11px] text-neutral-500 block">عدد الطلبات</span>
-                  <strong className="text-sm font-bold font-mono">{selectedCustomer.ordersCount} طلب</strong>
+                  <span className="text-[11px] text-neutral-500 block">
+                    {isAr ? 'عدد الطلبات' : 'Total Orders'}
+                  </span>
+                  <strong className="text-sm font-bold font-mono">
+                    {selectedCustomer.ordersCount} {isAr ? 'طلب' : selectedCustomer.ordersCount === 1 ? 'order' : 'orders'}
+                  </strong>
                 </div>
 
                 <div className="p-2.5 rounded-xs bg-white dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800">
-                  <span className="text-[11px] text-neutral-500 block">منتجات تصفحها</span>
-                  <strong className="text-sm font-bold font-mono">{selectedCustomer.viewedProducts.length} منتج</strong>
+                  <span className="text-[11px] text-neutral-500 block">
+                    {isAr ? 'منتجات تصفحها' : 'Viewed Products'}
+                  </span>
+                  <strong className="text-sm font-bold font-mono">
+                    {selectedCustomer.viewedProducts.length} {isAr ? 'منتج' : 'items'}
+                  </strong>
                 </div>
 
                 <div className="p-2.5 rounded-xs bg-white dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800">
-                  <span className="text-[11px] text-neutral-500 block">خصومات مفعلة له</span>
-                  <strong className="text-sm font-bold font-mono">{selectedCustomer.customDiscounts.length} خصم</strong>
+                  <span className="text-[11px] text-neutral-500 block">
+                    {isAr ? 'خصومات مفعلة له' : 'Custom Discounts'}
+                  </span>
+                  <strong className="text-sm font-bold font-mono">
+                    {selectedCustomer.customDiscounts.length} {isAr ? 'خصم' : 'coupons'}
+                  </strong>
                 </div>
               </div>
             </div>
@@ -1005,7 +1095,7 @@ function AdminCustomersContent() {
                     : 'text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white'
                 }`}
               >
-                سجل الطلبات ({selectedCustomer.orders.length})
+                {isAr ? `سجل الطلبات (${selectedCustomer.orders.length})` : `Order History (${selectedCustomer.orders.length})`}
               </button>
 
               <button
@@ -1017,7 +1107,9 @@ function AdminCustomersContent() {
                     : 'text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white'
                 }`}
               >
-                المنتجات المتصفحة ومواعيدها ({selectedCustomer.viewedProducts.length})
+                {isAr
+                  ? `المنتجات المتصفحة ومواعيدها (${selectedCustomer.viewedProducts.length})`
+                  : `Viewed Products (${selectedCustomer.viewedProducts.length})`}
               </button>
 
               <button
@@ -1029,7 +1121,9 @@ function AdminCustomersContent() {
                     : 'text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white'
                 }`}
               >
-                تفعيل عروض وخصومات ({selectedCustomer.customDiscounts.length})
+                {isAr
+                  ? `تفعيل عروض وخصومات (${selectedCustomer.customDiscounts.length})`
+                  : `Custom Discounts (${selectedCustomer.customDiscounts.length})`}
               </button>
 
               <button
@@ -1041,7 +1135,7 @@ function AdminCustomersContent() {
                     : 'text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white'
                 }`}
               >
-                البيانات والعناوين
+                {isAr ? 'البيانات والعناوين' : 'Info & Addresses'}
               </button>
             </div>
 
@@ -1052,7 +1146,9 @@ function AdminCustomersContent() {
                   <div className="p-8 text-center bg-neutral-50 dark:bg-neutral-900 rounded-sm border border-neutral-200 dark:border-neutral-800">
                     <ShoppingBag className="h-6 w-6 mx-auto mb-2 text-neutral-400" />
                     <p className="text-xs font-bold text-neutral-700 dark:text-neutral-300">
-                      لم يقم هذا العميل بطلب منتجات بعد (عميل تصفح مسجل).
+                      {isAr
+                        ? 'لم يقم هذا العميل بطلب منتجات بعد (عميل تصفح مسجل).'
+                        : 'This customer has not placed any orders yet (registered visitor).'}
                     </p>
                   </div>
                 ) : (
@@ -1067,7 +1163,7 @@ function AdminCustomersContent() {
                             #{order.orderNumber}
                           </span>
                           <span className="text-[11px] text-neutral-400 font-mono">
-                            {new Date(order.createdAt).toLocaleString('ar-EG')}
+                            {new Date(order.createdAt).toLocaleString(isAr ? 'ar-EG' : 'en-EG')}
                           </span>
                         </div>
                         <div className="text-end">
@@ -1075,7 +1171,7 @@ function AdminCustomersContent() {
                             {formatPrice(order.total, 'EGP', locale)}
                           </span>
                           <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-                            {order.status === 'delivered' ? 'تم التسليم' : order.status}
+                            {ORDER_STATUS_LABELS[order.status]?.[locale] || order.status}
                           </span>
                         </div>
                       </div>
@@ -1092,7 +1188,7 @@ function AdminCustomersContent() {
 
                       {order.shippingAddressText && (
                         <p className="text-[11px] text-neutral-500 pt-1.5 border-t border-neutral-100 dark:border-neutral-800">
-                          عنوان التوصيل: {order.shippingAddressText}
+                          {isAr ? 'عنوان التوصيل:' : 'Delivery Address:'} {order.shippingAddressText}
                         </p>
                       )}
                     </div>
@@ -1105,18 +1201,28 @@ function AdminCustomersContent() {
             {activeModalTab === 'views' && (
               <div className="space-y-3">
                 <div className="flex items-center justify-between text-xs text-neutral-500 pb-1">
-                  <span>سجل المنتجات التي زارها العميل أثناء تصفحه للموقع:</span>
-                  <span className="font-mono font-bold">{selectedCustomer.viewedProducts.length} زيارة مسجلة</span>
+                  <span>
+                    {isAr
+                      ? 'سجل المنتجات التي زارها العميل أثناء تصفحه للموقع:'
+                      : 'Products viewed by this customer while browsing the store:'}
+                  </span>
+                  <span className="font-mono font-bold">
+                    {selectedCustomer.viewedProducts.length} {isAr ? 'زيارة مسجلة' : 'recorded views'}
+                  </span>
                 </div>
 
                 {selectedCustomer.viewedProducts.length === 0 ? (
                   <div className="p-8 text-center bg-neutral-50 dark:bg-neutral-900 rounded-sm border border-neutral-200 dark:border-neutral-800">
                     <Eye className="h-6 w-6 mx-auto mb-2 text-neutral-400" />
                     <p className="text-xs font-bold text-neutral-700 dark:text-neutral-300">
-                      لا يوجد سجل تصفح مسجل لهذا العميل حالياً.
+                      {isAr
+                        ? 'لا يوجد سجل تصفح مسجل لهذا العميل حالياً.'
+                        : 'No browsing history recorded for this customer yet.'}
                     </p>
                     <p className="text-[11px] text-neutral-500 mt-1">
-                      يتم تسجيل الزيارات تلقائياً بمجرد فتح العميل لأي صفحة منتج.
+                      {isAr
+                        ? 'يتم تسجيل الزيارات تلقائياً بمجرد فتح العميل لأي صفحة منتج.'
+                        : 'Product views are automatically logged whenever a customer opens a product page.'}
                     </p>
                   </div>
                 ) : (
@@ -1147,7 +1253,7 @@ function AdminCustomersContent() {
                           <p className="text-[10px] text-neutral-400 mt-0.5 flex items-center gap-1">
                             <Clock className="h-3 w-3" />
                             <span>
-                              {new Date(vp.viewedAt).toLocaleString('ar-EG', {
+                              {new Date(vp.viewedAt).toLocaleString(isAr ? 'ar-EG' : 'en-EG', {
                                 month: 'short',
                                 day: 'numeric',
                                 hour: '2-digit',
@@ -1175,11 +1281,15 @@ function AdminCustomersContent() {
                     <div className="flex items-center gap-2">
                       <Tag className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                       <h4 className="font-bold text-xs text-neutral-900 dark:text-white">
-                        تفعيل كوبون خصم حصري لـ {selectedCustomer.name}
+                        {isAr
+                          ? `تفعيل كوبون خصم حصري لـ ${selectedCustomer.name}`
+                          : `Activate Exclusive Coupon for ${selectedCustomer.name}`}
                       </h4>
                     </div>
                     <span className="text-[11px] text-neutral-500">
-                      يتم تفعيل الكود فوراً في السيستم ليعمل مع هذا العميل عند الدفع
+                      {isAr
+                        ? 'يتم تفعيل الكود فوراً في السيستم ليعمل مع هذا العميل عند الدفع'
+                        : 'Activated immediately in the system for checkout use'}
                     </span>
                   </div>
 
@@ -1187,7 +1297,7 @@ function AdminCustomersContent() {
                     {/* Discount Value */}
                     <div className="sm:col-span-3">
                       <Input
-                        label="قيمة الخصم"
+                        label={isAr ? 'قيمة الخصم' : 'Discount Value'}
                         type="number"
                         min="1"
                         value={discountValue}
@@ -1199,15 +1309,15 @@ function AdminCustomersContent() {
                     {/* Discount Type */}
                     <div className="sm:col-span-3">
                       <label className="text-sm font-medium text-charcoal mb-1.5 block">
-                        نوع الخصم
+                        {isAr ? 'نوع الخصم' : 'Discount Type'}
                       </label>
                       <select
                         value={discountType}
                         onChange={(e) => setDiscountType(e.target.value as DiscountType)}
                         className="w-full h-11 rounded-sm border bg-white dark:bg-neutral-900 text-charcoal dark:text-white text-sm px-3 border-gray-200"
                       >
-                        <option value="percentage">نسبة مئوية (%)</option>
-                        <option value="fixed">مبلغ ثابت (ج.م)</option>
+                        <option value="percentage">{isAr ? 'نسبة مئوية (%)' : 'Percentage (%)'}</option>
+                        <option value="fixed">{isAr ? 'مبلغ ثابت (ج.م)' : 'Fixed Amount (EGP)'}</option>
                       </select>
                     </div>
 
@@ -1216,7 +1326,7 @@ function AdminCustomersContent() {
                       <div className="flex items-end gap-2">
                         <div className="flex-1">
                           <Input
-                            label="كود الكوبون"
+                            label={isAr ? 'كود الكوبون' : 'Coupon Code'}
                             placeholder="VIP-2026-15"
                             value={customCouponCode}
                             onChange={(e) => setCustomCouponCode(e.target.value.toUpperCase())}
@@ -1230,7 +1340,7 @@ function AdminCustomersContent() {
                           onClick={() => handleGenerateCouponCode(selectedCustomer)}
                           className="whitespace-nowrap"
                         >
-                          توليد كود
+                          {isAr ? 'توليد كود' : 'Generate'}
                         </Button>
                       </div>
                     </div>
@@ -1238,7 +1348,7 @@ function AdminCustomersContent() {
                     {/* Min Order */}
                     <div className="sm:col-span-4">
                       <Input
-                        label="الحد الأدنى للطلب (ج.م)"
+                        label={isAr ? 'الحد الأدنى للطلب (ج.م)' : 'Min Order (EGP)'}
                         type="number"
                         value={minOrderValue}
                         onChange={(e) => setMinOrderValue(e.target.value)}
@@ -1248,7 +1358,7 @@ function AdminCustomersContent() {
                     {/* Reason / Notes */}
                     <div className="sm:col-span-8">
                       <Input
-                        label="ملاحظات العرض / المناسبة"
+                        label={isAr ? 'ملاحظات العرض / المناسبة' : 'Offer Notes / Occasion'}
                         value={discountNotes}
                         onChange={(e) => setDiscountNotes(e.target.value)}
                       />
@@ -1261,7 +1371,7 @@ function AdminCustomersContent() {
                       isLoading={isSavingDiscount}
                       className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
                     >
-                      تفعيل الكوبون للعميل الآن
+                      {isAr ? 'تفعيل الكوبون للعميل الآن' : 'Activate Coupon Now'}
                     </Button>
                   </div>
                 </form>
@@ -1269,12 +1379,16 @@ function AdminCustomersContent() {
                 {/* Assigned Coupons List */}
                 <div className="space-y-3">
                   <h4 className="font-bold text-xs uppercase tracking-wider text-neutral-500">
-                    الكوبونات والخصومات المفعلة لهذا العميل ({selectedCustomer.customDiscounts.length})
+                    {isAr
+                      ? `الكوبونات والخصومات المفعلة لهذا العميل (${selectedCustomer.customDiscounts.length})`
+                      : `Active Coupons for This Customer (${selectedCustomer.customDiscounts.length})`}
                   </h4>
 
                   {selectedCustomer.customDiscounts.length === 0 ? (
                     <p className="text-xs text-neutral-500 py-3 text-center bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800">
-                      لا توجد عروض أو خصومات مفعلة لهذا العميل حالياً.
+                      {isAr
+                        ? 'لا توجد عروض أو خصومات مفعلة لهذا العميل حالياً.'
+                        : 'No custom discounts are currently assigned to this customer.'}
                     </p>
                   ) : (
                     <div className="space-y-2">
@@ -1297,12 +1411,20 @@ function AdminCustomersContent() {
                                     ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
                                     : 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400'
                                 }`}>
-                                  {disc.isActive ? 'مفعل وشغال' : 'معطل'}
+                                  {disc.isActive ? (isAr ? 'مفعل وشغال' : 'Active') : (isAr ? 'معطل' : 'Disabled')}
                                 </span>
                               </div>
                               <p className="text-[11px] text-neutral-500 mt-0.5">
-                                خصم: <strong>{disc.discountValue}{disc.discountType === 'percentage' ? '%' : ' ج.م'}</strong>
-                                {disc.minOrder ? ` • حد أدنى ${disc.minOrder} ج.م` : ''}
+                                {isAr ? 'خصم:' : 'Discount:'}{' '}
+                                <strong>
+                                  {disc.discountValue}
+                                  {disc.discountType === 'percentage' ? '%' : isAr ? ' ج.م' : ' EGP'}
+                                </strong>
+                                {disc.minOrder
+                                  ? isAr
+                                    ? ` • حد أدنى ${disc.minOrder} ج.م`
+                                    : ` • Min order ${disc.minOrder} EGP`
+                                  : ''}
                                 {disc.notes ? ` • ${disc.notes}` : ''}
                               </p>
                             </div>
@@ -1315,7 +1437,15 @@ function AdminCustomersContent() {
                               className="px-2.5 py-1 rounded-xs border border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 text-xs font-bold flex items-center gap-1"
                             >
                               {copiedKey === `cpn_${disc.code}` ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                              <span>{copiedKey === `cpn_${disc.code}` ? 'تم النسخ' : 'نسخ الكود'}</span>
+                              <span>
+                                {copiedKey === `cpn_${disc.code}`
+                                  ? isAr
+                                    ? 'تم النسخ'
+                                    : 'Copied'
+                                  : isAr
+                                  ? 'نسخ الكود'
+                                  : 'Copy Code'}
+                              </span>
                             </button>
 
                             <button
@@ -1323,7 +1453,7 @@ function AdminCustomersContent() {
                               onClick={() => handleToggleCoupon(disc)}
                               className="px-2.5 py-1 rounded-xs border border-neutral-200 dark:border-neutral-700 text-xs font-medium hover:bg-neutral-50 dark:hover:bg-neutral-800"
                             >
-                              {disc.isActive ? 'تعطيل' : 'تفعيل'}
+                              {disc.isActive ? (isAr ? 'تعطيل' : 'Disable') : (isAr ? 'تفعيل' : 'Enable')}
                             </button>
                           </div>
                         </div>
@@ -1340,33 +1470,71 @@ function AdminCustomersContent() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] space-y-2">
                     <h4 className="font-bold text-xs uppercase tracking-wider text-neutral-500 pb-1 border-b border-neutral-100 dark:border-neutral-800">
-                      بيانات الحساب والتواصل
+                      {isAr ? 'بيانات الحساب والتواصل' : 'Account & Contact Information'}
                     </h4>
-                    <p><span className="text-neutral-500">الاسم الكامل:</span> <strong>{selectedCustomer.name}</strong></p>
+                    <p>
+                      <span className="text-neutral-500">{isAr ? 'الاسم الكامل:' : 'Full Name:'}</span>{' '}
+                      <strong>{selectedCustomer.name}</strong>
+                    </p>
                     {selectedCustomer.username && (
-                      <p><span className="text-neutral-500">اسم المستخدم:</span> <strong className="font-mono">@{selectedCustomer.username}</strong></p>
+                      <p>
+                        <span className="text-neutral-500">{isAr ? 'اسم المستخدم:' : 'Username:'}</span>{' '}
+                        <strong className="font-mono">@{selectedCustomer.username}</strong>
+                      </p>
                     )}
-                    <p><span className="text-neutral-500">رقم الموبايل:</span> <span className="font-mono">{selectedCustomer.phone || 'غير مسجل'}</span></p>
-                    <p><span className="text-neutral-500">رقم الواتساب:</span> <span className="font-mono">{selectedCustomer.whatsappNumber || selectedCustomer.phone || 'غير مسجل'}</span></p>
-                    <p><span className="text-neutral-500">البريد الإلكتروني:</span> <span className="font-mono">{selectedCustomer.email || 'غير مسجل'}</span></p>
+                    <p>
+                      <span className="text-neutral-500">{isAr ? 'رقم الموبايل:' : 'Phone:'}</span>{' '}
+                      <span className="font-mono">{selectedCustomer.phone || (isAr ? 'غير مسجل' : 'Not provided')}</span>
+                    </p>
+                    <p>
+                      <span className="text-neutral-500">{isAr ? 'رقم الواتساب:' : 'WhatsApp:'}</span>{' '}
+                      <span className="font-mono">
+                        {selectedCustomer.whatsappNumber || selectedCustomer.phone || (isAr ? 'غير مسجل' : 'Not provided')}
+                      </span>
+                    </p>
+                    <p>
+                      <span className="text-neutral-500">{isAr ? 'البريد الإلكتروني:' : 'Email:'}</span>{' '}
+                      <span className="font-mono">{selectedCustomer.email || (isAr ? 'غير مسجل' : 'Not provided')}</span>
+                    </p>
                     <p className="flex items-center gap-2 flex-wrap pt-1">
-                      <span className="text-neutral-500">القناة:</span>
+                      <span className="text-neutral-500">{isAr ? 'القناة:' : 'Channel:'}</span>
                       <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${selectedCustomer.registeredFromApp ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300'}`}>
-                        {selectedCustomer.registeredFromApp ? 'عميل تطبيق GIVORA' : 'عميل الموقع'}
+                        {selectedCustomer.registeredFromApp
+                          ? isAr
+                            ? 'عميل تطبيق GIVORA'
+                            : 'GIVORA App Customer'
+                          : isAr
+                          ? 'عميل الموقع'
+                          : 'Website Customer'}
                       </span>
                       <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${selectedCustomer.hasPushEnabled ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500'}`}>
-                        {selectedCustomer.hasPushEnabled ? 'إشعارات الموبايل مفعّلة ✓' : 'الإشعارات غير مفعّلة'}
+                        {selectedCustomer.hasPushEnabled
+                          ? isAr
+                            ? 'إشعارات الموبايل مفعّلة ✓'
+                            : 'Push Notifications Enabled ✓'
+                          : isAr
+                          ? 'الإشعارات غير مفعّلة'
+                          : 'Notifications Disabled'}
                       </span>
                     </p>
                   </div>
 
                   <div className="p-4 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A] space-y-2">
                     <h4 className="font-bold text-xs uppercase tracking-wider text-neutral-500 pb-1 border-b border-neutral-100 dark:border-neutral-800">
-                      العناوين والموقع الجغرافي
+                      {isAr ? 'العناوين والموقع الجغرافي' : 'Addresses & Location'}
                     </h4>
-                    <p><span className="text-neutral-500">المحافظة:</span> <strong>{selectedCustomer.governorate}</strong></p>
-                    <p><span className="text-neutral-500">المدينة / المركز:</span> <strong>{selectedCustomer.city || '—'}</strong></p>
-                    <p><span className="text-neutral-500">العنوان التفصيلي:</span> <span>{selectedCustomer.address || '—'}</span></p>
+                    <p>
+                      <span className="text-neutral-500">{isAr ? 'المحافظة:' : 'Governorate:'}</span>{' '}
+                      <strong>{selectedCustomer.governorate}</strong>
+                    </p>
+                    <p>
+                      <span className="text-neutral-500">{isAr ? 'المدينة / المركز:' : 'City / Area:'}</span>{' '}
+                      <strong>{selectedCustomer.city || '—'}</strong>
+                    </p>
+                    <p>
+                      <span className="text-neutral-500">{isAr ? 'العنوان التفصيلي:' : 'Detailed Address:'}</span>{' '}
+                      <span>{selectedCustomer.address || '—'}</span>
+                    </p>
                   </div>
                 </div>
               </div>
@@ -1379,11 +1547,12 @@ function AdminCustomersContent() {
 }
 
 export default function AdminCustomersPage() {
+  const isAr = useLocale() !== 'en';
   return (
     <Suspense
       fallback={
         <div className="p-12 text-center text-xs text-neutral-500">
-          جاري تحميل قاعدة بيانات العملاء...
+          {isAr ? 'جاري تحميل قاعدة بيانات العملاء...' : 'Loading customer database...'}
         </div>
       }
     >

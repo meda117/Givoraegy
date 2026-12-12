@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useLocale } from 'next-intl';
 import Link from 'next/link';
 import {
   Star,
@@ -51,8 +52,8 @@ interface ReviewItem {
 }
 
 export default function AdminReviewsPage() {
-  const isAr = true;
-  const locale: Locale = 'ar';
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
 
   const CACHE_KEY = 'admin_reviews_list';
   const cached = getCachedData<ReviewItem[]>(CACHE_KEY);
@@ -82,13 +83,19 @@ export default function AdminReviewsPage() {
         const list: { id: string; name: string; slug: string; image: string }[] = [];
         snap.forEach((d) => {
           const data = d.data();
-          const nameAr = typeof data.name === 'object' ? data.name?.ar : data.name;
-          const slugAr = typeof data.slug === 'object' ? data.slug?.ar : data.slug;
+          const localizedName =
+            typeof data.name === 'object'
+              ? data.name?.[locale] || data.name?.ar || data.name?.en
+              : data.name;
+          const localizedSlug =
+            typeof data.slug === 'object'
+              ? data.slug?.[locale] || data.slug?.ar || data.slug?.en
+              : data.slug;
           const coverImg = data.images?.find((img: any) => img.isCover)?.url || data.images?.[0]?.url || '';
           list.push({
             id: d.id,
-            name: nameAr || d.id,
-            slug: slugAr || d.id,
+            name: localizedName || d.id,
+            slug: localizedSlug || d.id,
             image: coverImg,
           });
         });
@@ -222,7 +229,7 @@ export default function AdminReviewsPage() {
 
       const newReview = {
         customerName: customerName.trim(),
-        customerCity: customerCity.trim() || 'القاهرة',
+        customerCity: customerCity.trim() || (isAr ? 'القاهرة' : 'Cairo'),
         customerPhone: customerPhone.trim(),
         isGuest: false,
         productId: selectedProductId || '',
@@ -652,7 +659,7 @@ export default function AdminReviewsPage() {
                   <button
                     onClick={() => handleDelete(review.id)}
                     className="p-2 text-[var(--text-secondary)] hover:text-red-500 rounded transition-colors"
-                    aria-label="Delete review"
+                    aria-label={isAr ? 'حذف التقييم' : 'Delete review'}
                     title={isAr ? 'حذف التقييم نهائياً' : 'Delete review'}
                   >
                     <Trash2 className="h-4 w-4" />

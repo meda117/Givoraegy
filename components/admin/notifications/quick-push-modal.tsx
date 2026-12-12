@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useLocale } from 'next-intl';
 import Image from 'next/image';
 import Link from 'next/link';
 import { BellRing, Send, X, CheckCircle2, AlertCircle, ExternalLink } from 'lucide-react';
@@ -7,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
+import type { Locale } from '@/types';
 
 export interface QuickPushDraft {
   type: 'new_product' | 'discount' | 'offer' | 'custom';
@@ -23,9 +25,11 @@ interface QuickPushModalProps {
 }
 
 export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
-  const [url, setUrl] = useState('/ar');
+  const [url, setUrl] = useState(`/${locale}`);
   const [image, setImage] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [includeAdmins, setIncludeAdmins] = useState(true);
@@ -36,12 +40,12 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
     if (draft) {
       setTitle(draft.title);
       setBody(draft.body);
-      setUrl(draft.url || '/ar');
+      setUrl(draft.url || `/${locale}`);
       setImage(draft.image || '');
       setResult(null);
       setError(null);
     }
-  }, [draft]);
+  }, [draft, locale]);
 
   if (!draft) return null;
 
@@ -62,14 +66,17 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
           target: includeAdmins ? 'all' : 'customers',
           title: title.trim(),
           body: body.trim(),
-          url: url.trim() || '/ar',
+          url: url.trim() || `/${locale}`,
           image: image.trim() || '',
           logToHistory: true,
         }),
       });
       const json = await res.json();
       if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'تعذر إرسال الإشعار الإعلاني');
+        throw new Error(
+          json?.error ||
+            (isAr ? 'تعذر إرسال الإشعار الإعلاني' : 'Failed to send promotional notification')
+        );
       }
       setResult({
         delivered: Number(json.deliveredCount) || 0,
@@ -79,7 +86,7 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
         setError(String(json.error));
       }
     } catch (err: any) {
-      setError(err?.message || 'حدث خطأ أثناء الإرسال');
+      setError(err?.message || (isAr ? 'حدث خطأ أثناء الإرسال' : 'An error occurred while sending'));
     } finally {
       setIsSending(false);
     }
@@ -101,7 +108,9 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
               <BellRing className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-extrabold truncate">إرسال إشعار إعلاني بريميم</h3>
+              <h3 className="text-sm font-extrabold truncate">
+                {isAr ? 'إرسال إشعار إعلاني بريميم' : 'Send Premium Push Notification'}
+              </h3>
               {draft.contextLabel && (
                 <p className="text-[11px] text-neutral-400 truncate mt-0.5">{draft.contextLabel}</p>
               )}
@@ -111,7 +120,7 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
             type="button"
             onClick={onClose}
             className="p-1.5 rounded-full text-neutral-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-            aria-label="إغلاق"
+            aria-label={isAr ? 'إغلاق' : 'Close'}
           >
             <X className="h-4 w-4" />
           </button>
@@ -124,16 +133,24 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <span>
                   {result.total > 0
-                    ? `تم إرسال الإشعار بنجاح! استقبله ${result.delivered} من أصل ${result.total} جهاز مفعّل.`
-                    : 'تم حفظ الإشعار في السجل — لا توجد أجهزة عملاء مفعّلة للإشعارات بعد (0 جهاز). بمجرد تفعيل العملاء للإشعارات سيصلهم الإشعار فوراً.'}
+                    ? isAr
+                      ? `تم إرسال الإشعار بنجاح! استقبله ${result.delivered} من أصل ${result.total} جهاز مفعّل.`
+                      : `Notification sent! Delivered to ${result.delivered} of ${result.total} active devices.`
+                    : isAr
+                    ? 'تم حفظ الإشعار في السجل — لا توجد أجهزة عملاء مفعّلة للإشعارات بعد (0 جهاز). بمجرد تفعيل العملاء للإشعارات سيصلهم الإشعار فوراً.'
+                    : 'Notification saved to history — no subscribed customer devices yet (0 devices). Once customers enable notifications, they will receive alerts immediately.'}
                 </span>
               </div>
               <Link
-                href="/ar/admin/notifications"
+                href={`/${locale}/admin/notifications`}
                 onClick={onClose}
                 className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 underline"
               >
-                <span>متابعة إحصائيات الاستلام والضغطات في مركز الإشعارات</span>
+                <span>
+                  {isAr
+                    ? 'متابعة إحصائيات الاستلام والضغطات في مركز الإشعارات'
+                    : 'Track delivery & click stats in Notifications Center'}
+                </span>
                 <ExternalLink className="h-3 w-3" />
               </Link>
             </div>
@@ -147,13 +164,13 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
           )}
 
           <Input
-            label="عنوان الإشعار"
+            label={isAr ? 'عنوان الإشعار' : 'Notification Title'}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             required
           />
           <Textarea
-            label="نص الإشعار الإعلاني"
+            label={isAr ? 'نص الإشعار الإعلاني' : 'Notification Message'}
             value={body}
             onChange={(e) => setBody(e.target.value)}
             rows={3}
@@ -163,7 +180,7 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
           {/* Live Luxury Mobile Lock-Screen Preview */}
           <div className="p-3.5 rounded-xl bg-[#09090B] border border-neutral-800 space-y-2">
             <span className="text-[10px] font-bold text-neutral-400 block">
-              معاينة شكل الإشعار على موبايل العميل
+              {isAr ? 'معاينة شكل الإشعار على موبايل العميل' : 'Mobile Lock-Screen Preview'}
             </span>
             <div className="rounded-xl bg-white/10 border border-white/15 p-3 text-white space-y-2">
               <div className="flex items-start gap-2.5">
@@ -172,11 +189,13 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold truncate">{title || 'عنوان الإشعار'}</span>
-                    <span className="text-[10px] text-neutral-400 shrink-0">الآن</span>
+                    <span className="text-xs font-extrabold truncate">
+                      {title || (isAr ? 'عنوان الإشعار' : 'Notification Title')}
+                    </span>
+                    <span className="text-[10px] text-neutral-400 shrink-0">{isAr ? 'الآن' : 'now'}</span>
                   </div>
                   <p className="text-[11px] text-neutral-300 mt-0.5 line-clamp-2 leading-relaxed">
-                    {body || 'نص الإشعار'}
+                    {body || (isAr ? 'نص الإشعار' : 'Notification body')}
                   </p>
                 </div>
               </div>
@@ -195,19 +214,19 @@ export function QuickPushModal({ draft, onClose }: QuickPushModalProps) {
               onChange={(e) => setIncludeAdmins(e.target.checked)}
               className="accent-neutral-950 dark:accent-white h-4 w-4 rounded-xs"
             />
-            <span>إرسال نسخة لأجهزة الإدارة أيضاً</span>
+            <span>{isAr ? 'إرسال نسخة لأجهزة الإدارة أيضاً' : 'Also send a copy to admin devices'}</span>
           </label>
 
           <div className="flex items-center justify-end gap-2 pt-1">
             <Button type="button" variant="outline" onClick={onClose}>
-              إغلاق
+              {isAr ? 'إغلاق' : 'Close'}
             </Button>
             <Button
               type="submit"
               isLoading={isSending}
               leftIcon={<Send className="h-4 w-4 rtl:rotate-180" />}
             >
-              إرسال الإشعار لعملاء التطبيق الآن
+              {isAr ? 'إرسال الإشعار لعملاء التطبيق الآن' : 'Send Push Notification Now'}
             </Button>
           </div>
         </form>

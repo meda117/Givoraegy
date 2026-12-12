@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useLocale } from 'next-intl';
 import { Plus, Trash2, Tag, Calendar, RefreshCw, BellRing } from 'lucide-react';
 import { collection, getDocs, setDoc, deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import { adminClientDb as db } from '@/lib/firebase/client';
@@ -28,8 +29,8 @@ interface RealCoupon {
 const CACHE_KEY = 'admin_coupons_list';
 
 export default function AdminCouponsPage() {
-  const isAr = true;
-  const locale: Locale = 'ar';
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
   const cached = getCachedData<RealCoupon[]>(CACHE_KEY);
   const [coupons, setCoupons] = useState<RealCoupon[]>(cached || []);
   const [isLoading, setIsLoading] = useState(!cached);
@@ -40,18 +41,35 @@ export default function AdminCouponsPage() {
   const openCouponPush = (c: RealCoupon) => {
     const offerText =
       c.discountType === 'percentage'
-        ? `خصم ${c.discountValue}%`
+        ? isAr
+          ? `خصم ${c.discountValue}%`
+          : `${c.discountValue}% OFF`
         : c.discountType === 'fixed'
-        ? `خصم ${c.discountValue} ج.م`
-        : 'شحن مجاني بالكامل';
-    const minNote = c.minOrder && c.minOrder > 0 ? ` للطلبات فوق ${c.minOrder} ج.م` : '';
+        ? isAr
+          ? `خصم ${c.discountValue} ج.م`
+          : `${c.discountValue} EGP OFF`
+        : isAr
+        ? 'شحن مجاني بالكامل'
+        : 'FREE Shipping';
+    const minNote =
+      c.minOrder && c.minOrder > 0
+        ? isAr
+          ? ` للطلبات فوق ${c.minOrder} ج.م`
+          : ` on orders over ${c.minOrder} EGP`
+        : '';
 
     setPushDraft({
       type: 'offer',
-      contextLabel: `إشعار إعلاني لكود الخصم: ${c.code}`,
-      title: `عرض حصري من GIVORA — ${offerText}`,
-      body: `استخدم كود ${c.code} عند إتمام طلبك واحصل على ${offerText}${minNote} لفترة محدودة!`,
-      url: '/ar',
+      contextLabel: isAr
+        ? `إشعار إعلاني لكود الخصم: ${c.code}`
+        : `Promotional push for coupon: ${c.code}`,
+      title: isAr
+        ? `عرض حصري من GIVORA — ${offerText}`
+        : `Exclusive GIVORA Offer — ${offerText}`,
+      body: isAr
+        ? `استخدم كود ${c.code} عند إتمام طلبك واحصل على ${offerText}${minNote} لفترة محدودة!`
+        : `Use code ${c.code} at checkout and enjoy ${offerText}${minNote} for a limited time!`,
+      url: `/${locale}`,
     });
   };
 
@@ -129,10 +147,20 @@ export default function AdminCouponsPage() {
               target: 'customers',
               title:
                 newCoupon.discountType === 'percentage'
-                  ? `عرض حصري من GIVORA — خصم ${newCoupon.discountValue}%`
-                  : `عرض حصري من GIVORA — خصم ${newCoupon.discountValue} ج.م`,
-              body: `استخدم كود الخصم ${newCoupon.code} عند إتمام طلبك الآن واستمتع بالعرض فوراً!`,
-              url: '/ar',
+                  ? isAr
+                    ? `عرض حصري من GIVORA — خصم ${newCoupon.discountValue}%`
+                    : `Exclusive GIVORA Offer — ${newCoupon.discountValue}% OFF`
+                  : newCoupon.discountType === 'fixed'
+                  ? isAr
+                    ? `عرض حصري من GIVORA — خصم ${newCoupon.discountValue} ج.م`
+                    : `Exclusive GIVORA Offer — ${newCoupon.discountValue} EGP OFF`
+                  : isAr
+                  ? 'عرض حصري من GIVORA — شحن مجاني'
+                  : 'Exclusive GIVORA Offer — Free Shipping',
+              body: isAr
+                ? `استخدم كود الخصم ${newCoupon.code} عند إتمام طلبك الآن واستمتع بالعرض فوراً!`
+                : `Use coupon code ${newCoupon.code} at checkout now and enjoy the offer immediately!`,
+              url: `/${locale}`,
             }),
           })
         )
@@ -324,11 +352,11 @@ export default function AdminCouponsPage() {
                       {c.discountType === 'percentage'
                         ? `${c.discountValue}%`
                         : c.discountType === 'fixed'
-                        ? `${c.discountValue} ج.م`
+                        ? `${c.discountValue} ${isAr ? 'ج.م' : 'EGP'}`
                         : isAr ? 'شحن مجاني' : 'Free'}
                     </td>
                     <td className="text-xs text-neutral-600 dark:text-neutral-400 font-mono">
-                      {c.minOrder ? `${c.minOrder} ج.م` : '—'}
+                      {c.minOrder ? `${c.minOrder} ${isAr ? 'ج.م' : 'EGP'}` : '—'}
                     </td>
                     <td className="text-xs text-neutral-600 dark:text-neutral-400 font-mono">
                       {c.usageCount} / {c.usageLimit || 100}
@@ -352,15 +380,19 @@ export default function AdminCouponsPage() {
                           type="button"
                           onClick={() => openCouponPush(c)}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xs bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 hover:opacity-90 text-[11px] font-bold transition-opacity cursor-pointer"
-                          title="إرسال إشعار إعلاني بهذا الكوبون لكل عملاء التطبيق"
+                          title={
+                            isAr
+                              ? 'إرسال إشعار إعلاني بهذا الكوبون لكل عملاء التطبيق'
+                              : 'Send promotional push notification for this coupon to all app customers'
+                          }
                         >
                           <BellRing className="h-3 w-3 text-[#D4AF37]" />
-                          <span>إرسال إشعار</span>
+                          <span>{isAr ? 'إرسال إشعار' : 'Send Push'}</span>
                         </button>
                         <button
                           onClick={() => handleDeleteCoupon(c.id)}
                           className="p-1.5 text-neutral-400 hover:text-red-500 rounded-xs transition-colors"
-                          aria-label="Delete"
+                          aria-label={isAr ? 'حذف' : 'Delete'}
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>

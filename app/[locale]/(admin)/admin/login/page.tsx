@@ -22,7 +22,7 @@ export default function AdminLoginPage({ params }: { params: Promise<{ locale: s
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const isAr = locale === 'ar';
+  const isAr = locale !== 'en';
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,7 +107,7 @@ export default function AdminLoginPage({ params }: { params: Promise<{ locale: s
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
           <span className="text-[11px] font-mono tracking-wider text-[var(--text-muted)] uppercase">
-            SECURE TERMINAL &bull; V2.0
+            {isAr ? 'محطة آمنة • V2.0' : 'SECURE TERMINAL • V2.0'}
           </span>
         </div>
         <ThemeSwitcher />
@@ -172,7 +172,15 @@ export default function AdminLoginPage({ params }: { params: Promise<{ locale: s
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute end-3 text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors p-1"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-label={
+                    showPassword
+                      ? isAr
+                        ? 'إخفاء رمز المرور'
+                        : 'Hide password'
+                      : isAr
+                      ? 'إظهار رمز المرور'
+                      : 'Show password'
+                  }
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -206,7 +214,10 @@ export default function AdminLoginPage({ params }: { params: Promise<{ locale: s
 
       {/* Bottom Footer */}
       <footer className="text-center text-[11px] text-[var(--text-muted)] font-mono z-10 pt-4">
-        &copy; {new Date().getFullYear()} GIVORA LUXURY GROUP &bull; ALL RIGHTS RESERVED
+        &copy; {new Date().getFullYear()}{' '}
+        {isAr
+          ? 'مجموعة جيفورا الفاخرة • جميع الحقوق محفوظة'
+          : 'GIVORA LUXURY GROUP • ALL RIGHTS RESERVED'}
       </footer>
     </div>
   );

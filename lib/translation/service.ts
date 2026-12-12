@@ -28,6 +28,7 @@ When translating to Arabic:
 
 When translating from Egyptian Arabic to English:
 - Translate the marketing intent and elegance accurately into professional, international luxury English.
+- Preserve EVERY number, price, currency amount (convert ج.م / جنيه to EGP), discount percentage, minimum order threshold, date, and brand name (جيفورا -> GIVORA, إنستاباي -> InstaPay, فودافون كاش -> Vodafone Cash) EXACTLY as written. NEVER change, omit, or invent numbers or offer terms.
 - Do NOT translate Egyptian idioms literally if they sound awkward in English. Preserve the emotional impact and intent.
 - Return ONLY the translated string without quotes, explanations, or metadata.`;
 
@@ -243,6 +244,31 @@ async function translateWithDeepL(
 }
 
 // ----------------------------------------------------------------
+// Helpers for HTML entity decoding & Egyptian term preservation
+// ----------------------------------------------------------------
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#x27;/gi, "'")
+    .replace(/&nbsp;/g, ' ');
+}
+
+function preNormalizeForMachineTranslate(text: string, from: Locale, to: Locale): string {
+  if (from === 'ar' && to === 'en') {
+    return text
+      .replace(/جيفورا/g, 'GIVORA')
+      .replace(/ج\.م\.?|جنيه مصري|جنيه/g, 'EGP')
+      .replace(/إنستاباي|انستاباي/g, 'InstaPay')
+      .replace(/فودافون كاش/g, 'Vodafone Cash');
+  }
+  return text;
+}
+
+// ----------------------------------------------------------------
 // PROVIDER: MyMemory (Free Neural Translation — No API key needed)
 // ----------------------------------------------------------------
 async function translateWithMyMemory(
@@ -251,8 +277,11 @@ async function translateWithMyMemory(
   to: Locale
 ): Promise<TranslationResult> {
   const langPair = `${from}|${to}`;
-  // Split into chunks if text is long (> 450 characters) to avoid URL length issues
-  const rawChunks = text.length > 400 ? (text.match(/[^.!?\n]+[.!?\n]*/g) || [text]) : [text];
+  const normalizedInput = preNormalizeForMachineTranslate(text, from, to);
+  // Split into chunks if text is long (> 400 characters) to avoid URL length issues
+  const rawChunks = normalizedInput.length > 400
+    ? (normalizedInput.match(/[^.!?\n]+[.!?\n]*/g) || [normalizedInput])
+    : [normalizedInput];
   const translatedChunks: string[] = [];
 
   for (const chunk of rawChunks) {
@@ -263,8 +292,11 @@ async function translateWithMyMemory(
       const res = await fetch(url, { headers: { Accept: 'application/json' } });
       if (res.ok) {
         const json = await res.json();
-        if (json?.responseData?.translatedText) {
-          translatedChunks.push(json.responseData.translatedText);
+        const rawOut = typeof json?.responseData?.translatedText === 'string'
+          ? decodeHtmlEntities(json.responseData.translatedText).trim()
+          : '';
+        if (rawOut && !/^MYMEMORY WARNING/i.test(rawOut)) {
+          translatedChunks.push(rawOut);
           continue;
         }
       }

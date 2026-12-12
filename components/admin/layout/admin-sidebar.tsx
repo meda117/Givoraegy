@@ -469,7 +469,7 @@ export function AdminSidebar({ locale }: AdminSidebarProps) {
               type="button"
               onClick={() => setIsOpen(false)}
               className="absolute top-4 end-4 p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)] rounded-md transition-colors z-10"
-              aria-label="إغلاق القائمة"
+              aria-label={isAr ? 'إغلاق القائمة' : 'Close menu'}
             >
               <X className="h-5 w-5" />
             </button>

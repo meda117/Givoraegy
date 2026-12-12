@@ -15,12 +15,26 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     (s) => s.slug === subCategorySlug || s.id === subCategorySlug
   );
 
-  const subName = sub ? sub.name?.[loc] || sub.name?.ar : '';
-  const mainName = giftBoxesCat.name?.[loc] || giftBoxesCat.name?.ar;
+  const subName = sub ? sub.name?.[loc] || sub.name?.ar || sub.name?.en : '';
+  const mainName = giftBoxesCat.name?.[loc] || (loc === 'ar' ? 'بوكسات الهدايا' : 'Gift Boxes');
+  const title = subName
+    ? `${subName} - ${mainName} | ${loc === 'ar' ? 'جيفورا' : 'Givora'}`
+    : `${mainName} | ${loc === 'ar' ? 'جيفورا' : 'Givora'}`;
+  const description =
+    loc === 'ar'
+      ? giftBoxesCat.description?.ar || 'بوكسات هدايا منسقة بعناية ومغلفة بأناقة عشان تسعد حبايبك في كل مناسبة'
+      : giftBoxesCat.description?.en || 'Curated gift collections designed and crafted with utmost care';
 
   return {
-    title: subName ? `${subName} - ${mainName} | Givora` : `${mainName} | Givora`,
-    description: giftBoxesCat.description?.[loc] || giftBoxesCat.description?.ar,
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      siteName: loc === 'ar' ? 'جيفورا | Givora' : 'Givora',
+      locale: loc === 'ar' ? 'ar_EG' : 'en_US',
+      type: 'website',
+    },
   };
 }
 
@@ -36,15 +50,13 @@ export default async function GiftBoxesSubcategoryPage({ params }: Props) {
 
   return (
     <CategoryPageClient
-      title={giftBoxesCat.name?.[loc] || giftBoxesCat.name?.ar}
+      title={giftBoxesCat.name?.[loc] || (loc === 'ar' ? 'بوكسات الهدايا' : 'Gift Boxes')}
       description={
-        giftBoxesCat.description?.[loc] ||
-        giftBoxesCat.description?.ar ||
-        (loc === 'ar'
-          ? 'بوكسات هدايا منسقة بعناية ومغلفة بأناقة عشان تسعد حبايبك في كل مناسبة'
-          : 'Curated gift collections designed and crafted with utmost care')
+        loc === 'ar'
+          ? giftBoxesCat.description?.ar || 'بوكسات هدايا منسقة بعناية ومغلفة بأناقة عشان تسعد حبايبك في كل مناسبة'
+          : giftBoxesCat.description?.en || 'Curated gift collections designed and crafted with utmost care'
       }
-      badge={giftBoxesCat.badge?.[loc] || giftBoxesCat.badge?.ar}
+      badge={loc === 'ar' ? giftBoxesCat.badge?.ar : giftBoxesCat.badge?.en}
       mainCategory="gift-boxes"
       mainCategoryId={giftBoxesCat.id}
       subcategories={giftBoxesCat.subcategories || []}

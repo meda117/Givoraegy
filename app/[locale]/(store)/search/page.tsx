@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
+import { useLocale } from 'next-intl';
 import { Search as SearchIcon } from 'lucide-react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
@@ -10,8 +11,9 @@ import { trackPixelSearch, trackPixelViewItemList } from '@/lib/marketing/pixels
 import type { Locale, Product } from '@/types';
 
 export default function SearchPage() {
-  const isAr = true;
-  const locale: Locale = 'ar';
+  const rawLocale = useLocale();
+  const locale: Locale = rawLocale === 'en' ? 'en' : 'ar';
+  const isAr = locale === 'ar';
   const [query, setQuery] = useState('');
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -54,10 +56,12 @@ export default function SearchPage() {
         const nameAr = p.name?.ar?.toLowerCase() || '';
         const nameEn = p.name?.en?.toLowerCase() || '';
         const descAr = p.shortDescription?.ar?.toLowerCase() || p.description?.ar?.toLowerCase() || '';
+        const descEn = p.shortDescription?.en?.toLowerCase() || p.description?.en?.toLowerCase() || '';
         return (
           nameAr.includes(cleanQuery) ||
           nameEn.includes(cleanQuery) ||
-          descAr.includes(cleanQuery)
+          descAr.includes(cleanQuery) ||
+          descEn.includes(cleanQuery)
         );
       })
     : allProducts;
@@ -74,7 +78,7 @@ export default function SearchPage() {
           `Search: ${cleanQuery}`,
           filtered.slice(0, 12).map((p, idx) => ({
             id: p.id,
-            name: p.name?.ar || p.name?.en || 'منتج جيفورا',
+            name: p.name?.[locale] || p.name?.ar || p.name?.en || (isAr ? 'منتج جيفورا' : 'Givora Product'),
             price:
               p.discountedPrice && p.discountedPrice < p.basePrice
                 ? p.discountedPrice

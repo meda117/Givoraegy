@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useLocale } from 'next-intl';
 import { Plus, Trash2, SlidersHorizontal } from 'lucide-react';
 import { collection, getDocs, doc, setDoc, deleteDoc } from 'firebase/firestore';
 import { adminClientDb as db } from '@/lib/firebase/client';
@@ -13,8 +14,8 @@ import type { Locale, CustomFieldType, CustomizationField } from '@/types';
 const CACHE_KEY = 'admin_customization_fields';
 
 export default function AdminCustomizationPage() {
-  const isAr = true;
-  const locale: Locale = 'ar';
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
   const cached = getCachedData<CustomizationField[]>(CACHE_KEY);
   const [fields, setFields] = useState<CustomizationField[]>(cached || []);
   const [isLoading, setIsLoading] = useState(!cached);
@@ -123,17 +124,25 @@ export default function AdminCustomizationPage() {
           <h2 className="text-sm font-semibold text-[var(--text-main)] border-b border-[var(--border-color)] pb-3 flex items-center justify-between">
             <span>{isAr ? 'إضافة حقل تخصيص جديد' : 'Add New Custom Field'}</span>
             <span className="text-[11px] font-normal text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 px-2 py-0.5 rounded-full">
-              ترجمة إنجليزية تلقائية
+              {isAr ? 'ترجمة إنجليزية تلقائية' : 'Auto-translated to English'}
             </span>
           </h2>
           <form onSubmit={handleAddField} className="space-y-4">
             <Input
               label={isAr ? 'عنوان الحقل (بالعربية فقط)' : 'Field Label (Arabic)'}
-              placeholder="مثال: الاسم المراد حفره بالليزر أو رسالة الإهداء"
+              placeholder={
+                isAr
+                  ? 'مثال: الاسم المراد حفره بالليزر أو رسالة الإهداء'
+                  : 'e.g. Name for laser engraving or gift message'
+              }
               value={labelAr}
               onChange={(e) => setLabelAr(e.target.value)}
               required
-              hint="سيتم ترجمة العنوان للإنجليزية وحفظه تلقائياً في قاعدة البيانات"
+              hint={
+                isAr
+                  ? 'سيتم ترجمة العنوان للإنجليزية وحفظه تلقائياً في قاعدة البيانات'
+                  : 'The label will be automatically translated to English and saved'
+              }
             />
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1.5">
@@ -204,17 +213,23 @@ export default function AdminCustomizationPage() {
                   <td>
                     <div>
                       <p className="font-medium text-[var(--text-main)]">{f.label[locale] || f.label.ar}</p>
-                      <p className="text-xs text-[var(--text-secondary)]">{f.label.en}</p>
+                      <p className="text-xs text-[var(--text-secondary)]">{isAr ? f.label.en : f.label.ar}</p>
                     </div>
                   </td>
                   <td>
                     <Badge variant="default">
                       {f.type === 'text'
                         ? isAr ? 'نص' : 'Text'
+                        : f.type === 'textarea'
+                        ? isAr ? 'نص طويل' : 'Long Text'
                         : f.type === 'image_upload'
                         ? isAr ? 'صورة' : 'Image'
                         : f.type === 'date'
                         ? isAr ? 'تاريخ' : 'Date'
+                        : f.type === 'dropdown'
+                        ? isAr ? 'قائمة منسدلة' : 'Dropdown'
+                        : f.type === 'checkbox'
+                        ? isAr ? 'اختيار' : 'Checkbox'
                         : f.type}
                     </Badge>
                   </td>
@@ -228,14 +243,14 @@ export default function AdminCustomizationPage() {
                     </span>
                   </td>
                   <td className="font-medium text-[var(--text-main)]">
-                    {f.priceModifier ? `+${f.priceModifier} ج.م` : isAr ? 'مجاني' : 'Free'}
+                    {f.priceModifier ? `+${f.priceModifier} ${isAr ? 'ج.م' : 'EGP'}` : isAr ? 'مجاني' : 'Free'}
                   </td>
                   <td className="text-[var(--text-secondary)]">{f.order}</td>
                   <td>
                     <button
                       onClick={() => handleDelete(f.id)}
                       className="p-1.5 text-[var(--text-secondary)] hover:text-red-500 rounded transition-colors"
-                      aria-label="Delete"
+                      aria-label={isAr ? 'حذف' : 'Delete'}
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>

@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useLocale } from 'next-intl';
 import {
   Radio,
   Save,
@@ -30,6 +31,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import type { Locale } from '@/types';
 
 interface CatalogPreviewItem {
   id: string;
@@ -51,19 +53,81 @@ interface CatalogPreviewData {
 const SITE_ORIGIN = 'https://www.givoraegy.com';
 
 const TRACKED_EVENTS = [
-  { key: 'PageView', ar: 'زيارة الصفحات', desc: 'تُرسل تلقائياً في كل صفحة يتصفحها العميل' },
-  { key: 'ViewContent', ar: 'مشاهدة منتج', desc: 'Browser + Server CAPI مع رقم المنتج (ID) والسعر' },
-  { key: 'Search', ar: 'البحث في المتجر', desc: 'عند البحث عن أي منتج في المتجر' },
-  { key: 'AddToCart', ar: 'إضافة للسلة', desc: 'Browser + Server CAPI + Google Ads عند الإضافة للسلة' },
-  { key: 'ViewCart / Remove', ar: 'السلة والحذف', desc: 'GA4 view_cart & remove_from_cart' },
-  { key: 'InitiateCheckout', ar: 'بدء إتمام الطلب', desc: 'Browser + Server CAPI + Google Ads عند فتح الدفع' },
-  { key: 'AddPaymentInfo', ar: 'اختيار طريقة الدفع', desc: 'Meta & TikTok AddPaymentInfo + GA4 add_payment_info' },
-  { key: 'Purchase', ar: 'إتمام الشراء', desc: 'Browser + Server CAPI مع event_id موحد لمنع التكرار 100%' },
-  { key: 'CompleteRegistration', ar: 'تسجيل حساب جديد', desc: 'Meta & TikTok CompleteRegistration + GA4 sign_up' },
-  { key: 'Contact / Lead', ar: 'تواصل واتساب / هاتف', desc: 'Meta Contact + TikTok Contact + GA4 generate_lead' },
+  {
+    key: 'PageView',
+    ar: 'زيارة الصفحات',
+    en: 'Page Views',
+    descAr: 'تُرسل تلقائياً في كل صفحة يتصفحها العميل',
+    descEn: 'Automatically sent on every page the customer browses',
+  },
+  {
+    key: 'ViewContent',
+    ar: 'مشاهدة منتج',
+    en: 'Product View',
+    descAr: 'Browser + Server CAPI مع رقم المنتج (ID) والسعر',
+    descEn: 'Browser + Server CAPI with product ID and price',
+  },
+  {
+    key: 'Search',
+    ar: 'البحث في المتجر',
+    en: 'Store Search',
+    descAr: 'عند البحث عن أي منتج في المتجر',
+    descEn: 'Triggered whenever a customer searches for a product',
+  },
+  {
+    key: 'AddToCart',
+    ar: 'إضافة للسلة',
+    en: 'Add to Cart',
+    descAr: 'Browser + Server CAPI + Google Ads عند الإضافة للسلة',
+    descEn: 'Browser + Server CAPI + Google Ads when adding to cart',
+  },
+  {
+    key: 'ViewCart / Remove',
+    ar: 'السلة والحذف',
+    en: 'Cart View & Remove',
+    descAr: 'GA4 view_cart & remove_from_cart',
+    descEn: 'GA4 view_cart & remove_from_cart',
+  },
+  {
+    key: 'InitiateCheckout',
+    ar: 'بدء إتمام الطلب',
+    en: 'Initiate Checkout',
+    descAr: 'Browser + Server CAPI + Google Ads عند فتح الدفع',
+    descEn: 'Browser + Server CAPI + Google Ads when starting checkout',
+  },
+  {
+    key: 'AddPaymentInfo',
+    ar: 'اختيار طريقة الدفع',
+    en: 'Add Payment Info',
+    descAr: 'Meta & TikTok AddPaymentInfo + GA4 add_payment_info',
+    descEn: 'Meta & TikTok AddPaymentInfo + GA4 add_payment_info',
+  },
+  {
+    key: 'Purchase',
+    ar: 'إتمام الشراء',
+    en: 'Purchase',
+    descAr: 'Browser + Server CAPI مع event_id موحد لمنع التكرار 100%',
+    descEn: 'Browser + Server CAPI with unified event_id for 100% deduplication',
+  },
+  {
+    key: 'CompleteRegistration',
+    ar: 'تسجيل حساب جديد',
+    en: 'Sign Up',
+    descAr: 'Meta & TikTok CompleteRegistration + GA4 sign_up',
+    descEn: 'Meta & TikTok CompleteRegistration + GA4 sign_up',
+  },
+  {
+    key: 'Contact / Lead',
+    ar: 'تواصل واتساب / هاتف',
+    en: 'WhatsApp / Phone Contact',
+    descAr: 'Meta Contact + TikTok Contact + GA4 generate_lead',
+    descEn: 'Meta Contact + TikTok Contact + GA4 generate_lead',
+  },
 ];
 
 export default function AdminPixelsPage() {
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
   const [config, setConfig] = useState<MarketingPixelsConfig>(DEFAULT_MARKETING_PIXELS_CONFIG);
   const [activePlatform, setActivePlatform] = useState<'meta' | 'tiktok' | 'google'>('meta');
   const [isLoading, setIsLoading] = useState(true);
@@ -163,7 +227,11 @@ export default function AdminPixelsPage() {
     });
 
     if (extracted.primaryId) {
-      setExtractNote(`تم استخراج المعرّف تلقائياً من الكود: ${extracted.primaryId}`);
+      setExtractNote(
+        isAr
+          ? `تم استخراج المعرّف تلقائياً من الكود: ${extracted.primaryId}`
+          : `ID auto-extracted from snippet: ${extracted.primaryId}`
+      );
       setTimeout(() => setExtractNote(null), 4000);
     }
   };
@@ -237,7 +305,12 @@ export default function AdminPixelsPage() {
       setTimeout(() => setSaveSuccess(false), 3500);
     } catch (err: any) {
       console.error('Failed to save pixel settings:', err);
-      setSaveError(err?.message || 'تعذر حفظ إعدادات البيكسل، تأكد من تسجيل الدخول كأدمن.');
+      setSaveError(
+        err?.message ||
+          (isAr
+            ? 'تعذر حفظ إعدادات البيكسل، تأكد من تسجيل الدخول كأدمن.'
+            : 'Failed to save pixel settings. Please make sure you are signed in as admin.')
+      );
     } finally {
       setIsSaving(false);
     }
@@ -254,7 +327,7 @@ export default function AdminPixelsPage() {
   const platformMeta = [
     {
       id: 'meta' as const,
-      name: 'ميتا بيكسل (Meta)',
+      name: isAr ? 'ميتا بيكسل (Meta)' : 'Meta Pixel',
       subtitle: 'Facebook & Instagram Ads + Commerce Catalog',
       badge: 'META',
       enabled: config.meta.enabled,
@@ -263,7 +336,7 @@ export default function AdminPixelsPage() {
     },
     {
       id: 'tiktok' as const,
-      name: 'تيك توك بيكسل (TikTok)',
+      name: isAr ? 'تيك توك بيكسل (TikTok)' : 'TikTok Pixel',
       subtitle: 'TikTok Ads Manager + Live Product Catalog',
       badge: 'TIKTOK',
       enabled: config.tiktok.enabled,
@@ -272,7 +345,7 @@ export default function AdminPixelsPage() {
     },
     {
       id: 'google' as const,
-      name: 'جوجل بيكسل (Google)',
+      name: isAr ? 'جوجل بيكسل (Google)' : 'Google Pixel',
       subtitle: 'GA4 + Google Ads + Merchant Center Feed',
       badge: 'GOOGLE',
       enabled: config.google.enabled,
@@ -296,10 +369,12 @@ export default function AdminPixelsPage() {
         <div>
           <h1 className="text-2xl font-bold text-[var(--text-main)] flex items-center gap-2.5">
             <Radio className="h-6 w-6 text-[#D4AF37]" />
-            <span>البيكسل وربط كتالوج الإعلانات</span>
+            <span>{isAr ? 'البيكسل وربط كتالوج الإعلانات' : 'Tracking Pixels & Ad Catalog Feeds'}</span>
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
-            ربط Meta Pixel و TikTok Pixel و Google Pixel مع مزامنة تلقائية فورية لكتالوج المنتجات وأحداث الشراء في الموقع والتطبيق
+            {isAr
+              ? 'ربط Meta Pixel و TikTok Pixel و Google Pixel مع مزامنة تلقائية فورية لكتالوج المنتجات وأحداث الشراء في الموقع والتطبيق'
+              : 'Connect Meta Pixel, TikTok Pixel, and Google Tags with live product catalog sync and e-commerce event tracking across web and app'}
           </p>
         </div>
 
@@ -309,7 +384,7 @@ export default function AdminPixelsPage() {
           leftIcon={<Save className="h-4 w-4" />}
           size="md"
         >
-          حفظ وتفعيل الإعدادات
+          {isAr ? 'حفظ وتفعيل الإعدادات' : 'Save & Activate Settings'}
         </Button>
       </div>
 
@@ -317,7 +392,11 @@ export default function AdminPixelsPage() {
       {saveSuccess && (
         <div className="p-3.5 rounded-sm bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-2">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>تم حفظ إعدادات البيكسل وتحديث المتجر بنجاح! المنصات المفعّلة تعمل الآن تلقائياً على الموقع والتطبيق.</span>
+          <span>
+            {isAr
+              ? 'تم حفظ إعدادات البيكسل وتحديث المتجر بنجاح! المنصات المفعّلة تعمل الآن تلقائياً على الموقع والتطبيق.'
+              : 'Pixel settings saved and storefront updated! Enabled platforms are now live automatically on web and app.'}
+          </span>
         </div>
       )}
 
@@ -366,13 +445,13 @@ export default function AdminPixelsPage() {
                       p.enabled && p.pixelId ? 'bg-emerald-500' : 'bg-neutral-400'
                     }`}
                   />
-                  {p.enabled && p.pixelId ? 'مفعّل' : 'غير مربوط'}
+                  {p.enabled && p.pixelId ? (isAr ? 'مفعّل' : 'Active') : isAr ? 'غير مربوط' : 'Not Connected'}
                 </span>
               </div>
               <h2 className="text-sm font-extrabold text-[var(--text-main)]">{p.name}</h2>
               <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">{p.subtitle}</p>
               <p className="text-[11px] font-mono text-[var(--text-secondary)] mt-2 truncate" dir="ltr">
-                {p.pixelId ? `ID: ${p.pixelId}` : 'لم تتم إضافة المعرّف بعد'}
+                {p.pixelId ? `ID: ${p.pixelId}` : isAr ? 'لم تتم إضافة المعرّف بعد' : 'No ID added yet'}
               </p>
             </button>
           );
@@ -389,10 +468,14 @@ export default function AdminPixelsPage() {
               <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-4">
                 <div>
                   <h3 className="text-base font-extrabold text-[var(--text-main)]">
-                    إعدادات ميتا بيكسل (Meta / Facebook & Instagram)
+                    {isAr
+                      ? 'إعدادات ميتا بيكسل (Meta / Facebook & Instagram)'
+                      : 'Meta Pixel Settings (Facebook & Instagram)'}
                   </h3>
                   <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                    أضف معرّف Meta Pixel أو الصق كود البيكسل الكامل من Meta Events Manager
+                    {isAr
+                      ? 'أضف معرّف Meta Pixel أو الصق كود البيكسل الكامل من Meta Events Manager'
+                      : 'Add your Meta Pixel ID or paste the full snippet from Meta Events Manager'}
                   </p>
                 </div>
                 <label className="inline-flex items-center gap-2 cursor-pointer select-none">
@@ -407,13 +490,15 @@ export default function AdminPixelsPage() {
                     }
                     className="h-4 w-4 accent-neutral-950 dark:accent-white"
                   />
-                  <span className="text-xs font-extrabold text-[var(--text-main)]">تفعيل</span>
+                  <span className="text-xs font-extrabold text-[var(--text-main)]">
+                    {isAr ? 'تفعيل' : 'Enable'}
+                  </span>
                 </label>
               </div>
 
               <Input
-                label="معرّف ميتا بيكسل (Meta Pixel ID)"
-                placeholder="مثال: 123456789012345"
+                label={isAr ? 'معرّف ميتا بيكسل (Meta Pixel ID)' : 'Meta Pixel ID'}
+                placeholder={isAr ? 'مثال: 123456789012345' : 'e.g. 123456789012345'}
                 value={config.meta.pixelId}
                 onChange={(e) =>
                   setConfig((prev) => ({
@@ -425,7 +510,11 @@ export default function AdminPixelsPage() {
               />
 
               <Textarea
-                label="كود ميتا بيكسل الكامل (اختياري — يستخرج المعرّف تلقائياً عند اللصق)"
+                label={
+                  isAr
+                    ? 'كود ميتا بيكسل الكامل (اختياري — يستخرج المعرّف تلقائياً عند اللصق)'
+                    : 'Full Meta Pixel Code (Optional — auto-extracts ID on paste)'
+                }
                 placeholder="<!-- Meta Pixel Code -->&#10;<script>...</script>"
                 value={config.meta.customCode || ''}
                 onChange={(e) => handleSnippetChange('meta', e.target.value)}
@@ -435,8 +524,16 @@ export default function AdminPixelsPage() {
               />
 
               <Input
-                label="كود توثيق النطاق في ميتا (Meta Domain Verification — اختياري)"
-                placeholder="مثال: abcdef1234567890xyz (قيمة content فقط)"
+                label={
+                  isAr
+                    ? 'كود توثيق النطاق في ميتا (Meta Domain Verification — اختياري)'
+                    : 'Meta Domain Verification Code (Optional)'
+                }
+                placeholder={
+                  isAr
+                    ? 'مثال: abcdef1234567890xyz (قيمة content فقط)'
+                    : 'e.g. abcdef1234567890xyz (content value only)'
+                }
                 value={config.meta.domainVerification || ''}
                 onChange={(e) =>
                   setConfig((prev) => ({
@@ -455,10 +552,12 @@ export default function AdminPixelsPage() {
               <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-4">
                 <div>
                   <h3 className="text-base font-extrabold text-[var(--text-main)]">
-                    إعدادات تيك توك بيكسل (TikTok Pixel)
+                    {isAr ? 'إعدادات تيك توك بيكسل (TikTok Pixel)' : 'TikTok Pixel Settings'}
                   </h3>
                   <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                    أضف معرّف TikTok Pixel أو الصق كود البيكسل الكامل من TikTok Ads Manager
+                    {isAr
+                      ? 'أضف معرّف TikTok Pixel أو الصق كود البيكسل الكامل من TikTok Ads Manager'
+                      : 'Add your TikTok Pixel ID or paste the full snippet from TikTok Ads Manager'}
                   </p>
                 </div>
                 <label className="inline-flex items-center gap-2 cursor-pointer select-none">
@@ -473,13 +572,15 @@ export default function AdminPixelsPage() {
                     }
                     className="h-4 w-4 accent-neutral-950 dark:accent-white"
                   />
-                  <span className="text-xs font-extrabold text-[var(--text-main)]">تفعيل</span>
+                  <span className="text-xs font-extrabold text-[var(--text-main)]">
+                    {isAr ? 'تفعيل' : 'Enable'}
+                  </span>
                 </label>
               </div>
 
               <Input
-                label="معرّف تيك توك بيكسل (TikTok Pixel ID)"
-                placeholder="مثال: CXXXXXXXXXXXXXXXXX"
+                label={isAr ? 'معرّف تيك توك بيكسل (TikTok Pixel ID)' : 'TikTok Pixel ID'}
+                placeholder={isAr ? 'مثال: CXXXXXXXXXXXXXXXXX' : 'e.g. CXXXXXXXXXXXXXXXXX'}
                 value={config.tiktok.pixelId}
                 onChange={(e) =>
                   setConfig((prev) => ({
@@ -491,7 +592,11 @@ export default function AdminPixelsPage() {
               />
 
               <Textarea
-                label="كود تيك توك بيكسل الكامل (اختياري — يستخرج المعرّف تلقائياً عند اللصق)"
+                label={
+                  isAr
+                    ? 'كود تيك توك بيكسل الكامل (اختياري — يستخرج المعرّف تلقائياً عند اللصق)'
+                    : 'Full TikTok Pixel Code (Optional — auto-extracts ID on paste)'
+                }
                 placeholder="<!-- TikTok Pixel Code -->&#10;<script>...</script>"
                 value={config.tiktok.customCode || ''}
                 onChange={(e) => handleSnippetChange('tiktok', e.target.value)}
@@ -508,10 +613,14 @@ export default function AdminPixelsPage() {
               <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-4">
                 <div>
                   <h3 className="text-base font-extrabold text-[var(--text-main)]">
-                    إعدادات جوجل بيكسل (Google Tag / GA4 & Google Ads)
+                    {isAr
+                      ? 'إعدادات جوجل بيكسل (Google Tag / GA4 & Google Ads)'
+                      : 'Google Tag Settings (GA4 & Google Ads)'}
                   </h3>
                   <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                    أضف معرّف Google Analytics 4 أو Google Ads أو الصق كود Google Tag الكامل
+                    {isAr
+                      ? 'أضف معرّف Google Analytics 4 أو Google Ads أو الصق كود Google Tag الكامل'
+                      : 'Add your Google Analytics 4 or Google Ads ID, or paste the full Google Tag snippet'}
                   </p>
                 </div>
                 <label className="inline-flex items-center gap-2 cursor-pointer select-none">
@@ -526,14 +635,16 @@ export default function AdminPixelsPage() {
                     }
                     className="h-4 w-4 accent-neutral-950 dark:accent-white"
                   />
-                  <span className="text-xs font-extrabold text-[var(--text-main)]">تفعيل</span>
+                  <span className="text-xs font-extrabold text-[var(--text-main)]">
+                    {isAr ? 'تفعيل' : 'Enable'}
+                  </span>
                 </label>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Input
-                  label="معرّف Google Tag / GA4"
-                  placeholder="G-XXXXXXXXXX أو AW-XXXXXXXXX"
+                  label={isAr ? 'معرّف Google Tag / GA4' : 'Google Tag / GA4 ID'}
+                  placeholder={isAr ? 'G-XXXXXXXXXX أو AW-XXXXXXXXX' : 'G-XXXXXXXXXX or AW-XXXXXXXXX'}
                   value={config.google.pixelId}
                   onChange={(e) =>
                     setConfig((prev) => ({
@@ -544,7 +655,11 @@ export default function AdminPixelsPage() {
                   dir="ltr"
                 />
                 <Input
-                  label="معرّف Google Tag Manager (GTM — اختياري)"
+                  label={
+                    isAr
+                      ? 'معرّف Google Tag Manager (GTM — اختياري)'
+                      : 'Google Tag Manager ID (GTM — Optional)'
+                  }
                   placeholder="GTM-XXXXXXX"
                   value={config.google.gtmId || ''}
                   onChange={(e) =>
@@ -559,7 +674,11 @@ export default function AdminPixelsPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Input
-                  label="معرّف إعلانات جوجل (Google Ads ID — اختياري)"
+                  label={
+                    isAr
+                      ? 'معرّف إعلانات جوجل (Google Ads ID — اختياري)'
+                      : 'Google Ads ID (Optional)'
+                  }
                   placeholder="AW-XXXXXXXXX"
                   value={config.google.adsId || ''}
                   onChange={(e) =>
@@ -571,7 +690,7 @@ export default function AdminPixelsPage() {
                   dir="ltr"
                 />
                 <Input
-                  label="Conversion Label: إتمام الشراء (Purchase)"
+                  label={isAr ? 'Conversion Label: إتمام الشراء (Purchase)' : 'Conversion Label: Purchase'}
                   placeholder="AbCdEfGhIjKlMnOpQrS"
                   value={config.google.purchaseConversionLabel || ''}
                   onChange={(e) =>
@@ -586,8 +705,12 @@ export default function AdminPixelsPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Input
-                  label="Conversion Label: إضافة للسلة (Add to Cart — اختياري)"
-                  placeholder="اختياري"
+                  label={
+                    isAr
+                      ? 'Conversion Label: إضافة للسلة (Add to Cart — اختياري)'
+                      : 'Conversion Label: Add to Cart (Optional)'
+                  }
+                  placeholder={isAr ? 'اختياري' : 'Optional'}
                   value={config.google.addToCartConversionLabel || ''}
                   onChange={(e) =>
                     setConfig((prev) => ({
@@ -598,8 +721,12 @@ export default function AdminPixelsPage() {
                   dir="ltr"
                 />
                 <Input
-                  label="Conversion Label: بدء الدفع (Begin Checkout — اختياري)"
-                  placeholder="اختياري"
+                  label={
+                    isAr
+                      ? 'Conversion Label: بدء الدفع (Begin Checkout — اختياري)'
+                      : 'Conversion Label: Begin Checkout (Optional)'
+                  }
+                  placeholder={isAr ? 'اختياري' : 'Optional'}
                   value={config.google.beginCheckoutConversionLabel || ''}
                   onChange={(e) =>
                     setConfig((prev) => ({
@@ -610,8 +737,12 @@ export default function AdminPixelsPage() {
                   dir="ltr"
                 />
                 <Input
-                  label="Conversion Label: عميل محتمل (Lead — اختياري)"
-                  placeholder="اختياري"
+                  label={
+                    isAr
+                      ? 'Conversion Label: عميل محتمل (Lead — اختياري)'
+                      : 'Conversion Label: Lead (Optional)'
+                  }
+                  placeholder={isAr ? 'اختياري' : 'Optional'}
                   value={config.google.leadConversionLabel || ''}
                   onChange={(e) =>
                     setConfig((prev) => ({
@@ -622,8 +753,12 @@ export default function AdminPixelsPage() {
                   dir="ltr"
                 />
                 <Input
-                  label="Conversion Label: تواصل (Contact — اختياري)"
-                  placeholder="اختياري"
+                  label={
+                    isAr
+                      ? 'Conversion Label: تواصل (Contact — اختياري)'
+                      : 'Conversion Label: Contact (Optional)'
+                  }
+                  placeholder={isAr ? 'اختياري' : 'Optional'}
                   value={config.google.contactConversionLabel || ''}
                   onChange={(e) =>
                     setConfig((prev) => ({
@@ -636,7 +771,11 @@ export default function AdminPixelsPage() {
               </div>
 
               <Textarea
-                label="كود Google Tag الكامل (اختياري — يستخرج المعرّفات تلقائياً عند اللصق)"
+                label={
+                  isAr
+                    ? 'كود Google Tag الكامل (اختياري — يستخرج المعرّفات تلقائياً عند اللصق)'
+                    : 'Full Google Tag Code (Optional — auto-extracts IDs on paste)'
+                }
                 placeholder="<!-- Google tag (gtag.js) -->&#10;<script async src='https://www.googletagmanager.com/gtag/js?id=G-...'></script>"
                 value={config.google.customCode || ''}
                 onChange={(e) => handleSnippetChange('google', e.target.value)}
@@ -651,7 +790,7 @@ export default function AdminPixelsPage() {
           <div className="p-3.5 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)]/40 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-extrabold text-[var(--text-main)]">
-                حالة التتبع من السيرفر (Server-Side APIs):
+                {isAr ? 'حالة التتبع من السيرفر (Server-Side APIs):' : 'Server-Side Tracking (APIs):'}
               </span>
               <div className="flex flex-wrap items-center gap-2">
                 <span
@@ -661,7 +800,14 @@ export default function AdminPixelsPage() {
                       : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30'
                   }`}
                 >
-                  Meta CAPI: {capiStatus?.metaCapiConfigured ? 'متصل ✓' : 'أضف META_CAPI_ACCESS_TOKEN في Vercel'}
+                  Meta CAPI:{' '}
+                  {capiStatus?.metaCapiConfigured
+                    ? isAr
+                      ? 'متصل ✓'
+                      : 'Connected ✓'
+                    : isAr
+                    ? 'أضف META_CAPI_ACCESS_TOKEN في Vercel'
+                    : 'Add META_CAPI_ACCESS_TOKEN in Vercel'}
                 </span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
@@ -670,7 +816,14 @@ export default function AdminPixelsPage() {
                       : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30'
                   }`}
                 >
-                  TikTok Events API: {capiStatus?.tiktokEventsApiConfigured ? 'متصل ✓' : 'أضف TIKTOK_EVENTS_API_ACCESS_TOKEN'}
+                  TikTok Events API:{' '}
+                  {capiStatus?.tiktokEventsApiConfigured
+                    ? isAr
+                      ? 'متصل ✓'
+                      : 'Connected ✓'
+                    : isAr
+                    ? 'أضف TIKTOK_EVENTS_API_ACCESS_TOKEN'
+                    : 'Add TIKTOK_EVENTS_API_ACCESS_TOKEN'}
                 </span>
               </div>
             </div>
@@ -688,7 +841,9 @@ export default function AdminPixelsPage() {
                 className="h-4 w-4 accent-neutral-950 dark:accent-white"
               />
               <span className="font-bold">
-                طلب موافقة العميل الصريحة على ملفات الارتباط قبل التتبع الإعلاني (Consent Banner / GDPR)
+                {isAr
+                  ? 'طلب موافقة العميل الصريحة على ملفات الارتباط قبل التتبع الإعلاني (Consent Banner / GDPR)'
+                  : 'Require explicit customer cookie consent before ad tracking (Consent Banner / GDPR)'}
               </span>
             </label>
           </div>
@@ -697,10 +852,14 @@ export default function AdminPixelsPage() {
           <div className="pt-3 border-t border-[var(--border-color)] flex items-center justify-between gap-3">
             <span className="text-[11px] text-[var(--text-secondary)] flex items-center gap-1.5">
               <Code2 className="h-3.5 w-3.5" />
-              <span>يتم حقن البيكسل المفعّل تلقائياً في الموقع وتطبيق العملاء فوراً بعد الحفظ</span>
+              <span>
+                {isAr
+                  ? 'يتم حقن البيكسل المفعّل تلقائياً في الموقع وتطبيق العملاء فوراً بعد الحفظ'
+                  : 'Enabled pixels are injected automatically into the web storefront and customer app immediately after saving'}
+              </span>
             </span>
             <Button onClick={handleSave} isLoading={isSaving} leftIcon={<Save className="h-4 w-4" />}>
-              حفظ الإعدادات
+              {isAr ? 'حفظ الإعدادات' : 'Save Settings'}
             </Button>
           </div>
         </div>
@@ -711,28 +870,40 @@ export default function AdminPixelsPage() {
             <div className="flex items-center gap-2 border-b border-[var(--border-color)] pb-3">
               <Rss className="h-4 w-4 text-[#D4AF37]" />
               <h3 className="text-sm font-extrabold text-[var(--text-main)]">
-                رابط كتالوج المنتجات التلقائي ({activePlatform === 'meta' ? 'Meta' : activePlatform === 'tiktok' ? 'TikTok' : 'Google'})
+                {isAr
+                  ? `رابط كتالوج المنتجات التلقائي (${activePlatform === 'meta' ? 'Meta' : activePlatform === 'tiktok' ? 'TikTok' : 'Google'})`
+                  : `Auto-Updating Product Catalog Feed (${activePlatform === 'meta' ? 'Meta' : activePlatform === 'tiktok' ? 'TikTok' : 'Google'})`}
               </h3>
             </div>
 
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              انسخ الرابط ده وحطه في خانة <strong>Data Feed / Scheduled Feed</strong> داخل منصة الإعلانات — وأي منتج تضيفه أو تعدّل سعره أو تعمل عليه خصم في لوحة التحكم بيتحدث تلقائياً في الكتالوج بدون أي تدخل يدوي!
+              {isAr ? (
+                <>
+                  انسخ الرابط ده وحطه في خانة <strong>Data Feed / Scheduled Feed</strong> داخل منصة الإعلانات — وأي منتج تضيفه أو تعدّل سعره أو تعمل عليه خصم في لوحة التحكم بيتحدث تلقائياً في الكتالوج بدون أي تدخل يدوي!
+                </>
+              ) : (
+                <>
+                  Copy this URL into your ad platform&apos;s <strong>Data Feed / Scheduled Feed</strong> — every product you add, reprice, or discount in the admin panel updates automatically in your catalog with zero manual effort!
+                </>
+              )}
             </p>
 
             {/* Primary Feed URL */}
             {activePlatform === 'meta' && (
               <div className="space-y-3">
                 <FeedUrlBox
-                  label="رابط Meta Commerce (XML — الموصى به)"
+                  label={isAr ? 'رابط Meta Commerce (XML — الموصى به)' : 'Meta Commerce Feed (XML — Recommended)'}
                   url={feedUrls.metaXml}
                   copied={copiedKey === 'metaXml'}
                   onCopy={() => copyText(feedUrls.metaXml, 'metaXml')}
+                  isAr={isAr}
                 />
                 <FeedUrlBox
-                  label="رابط Meta Commerce بديل (CSV)"
+                  label={isAr ? 'رابط Meta Commerce بديل (CSV)' : 'Meta Commerce Alternative Feed (CSV)'}
                   url={feedUrls.metaCsv}
                   copied={copiedKey === 'metaCsv'}
                   onCopy={() => copyText(feedUrls.metaCsv, 'metaCsv')}
+                  isAr={isAr}
                 />
               </div>
             )}
@@ -740,16 +911,18 @@ export default function AdminPixelsPage() {
             {activePlatform === 'tiktok' && (
               <div className="space-y-3">
                 <FeedUrlBox
-                  label="رابط TikTok Catalog (CSV — الموصى به)"
+                  label={isAr ? 'رابط TikTok Catalog (CSV — الموصى به)' : 'TikTok Catalog Feed (CSV — Recommended)'}
                   url={feedUrls.tiktokCsv}
                   copied={copiedKey === 'tiktokCsv'}
                   onCopy={() => copyText(feedUrls.tiktokCsv, 'tiktokCsv')}
+                  isAr={isAr}
                 />
                 <FeedUrlBox
-                  label="رابط TikTok Catalog بديل (XML)"
+                  label={isAr ? 'رابط TikTok Catalog بديل (XML)' : 'TikTok Catalog Alternative Feed (XML)'}
                   url={feedUrls.tiktokXml}
                   copied={copiedKey === 'tiktokXml'}
                   onCopy={() => copyText(feedUrls.tiktokXml, 'tiktokXml')}
+                  isAr={isAr}
                 />
               </div>
             )}
@@ -757,10 +930,15 @@ export default function AdminPixelsPage() {
             {activePlatform === 'google' && (
               <div className="space-y-3">
                 <FeedUrlBox
-                  label="رابط Google Merchant Center (XML — الرسمي)"
+                  label={
+                    isAr
+                      ? 'رابط Google Merchant Center (XML — الرسمي)'
+                      : 'Google Merchant Center Feed (XML — Official)'
+                  }
                   url={feedUrls.googleXml}
                   copied={copiedKey === 'googleXml'}
                   onCopy={() => copyText(feedUrls.googleXml, 'googleXml')}
+                  isAr={isAr}
                 />
               </div>
             )}
@@ -770,7 +948,9 @@ export default function AdminPixelsPage() {
           <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-sm p-5 space-y-3">
             <h3 className="text-xs font-extrabold text-[var(--text-main)] flex items-center gap-2">
               <Layers className="h-4 w-4 text-emerald-500" />
-              <span>أحداث التتبع المربوطة تلقائياً بالكتالوج</span>
+              <span>
+                {isAr ? 'أحداث التتبع المربوطة تلقائياً بالكتالوج' : 'E-Commerce Events Linked Automatically'}
+              </span>
             </h3>
             <div className="space-y-2">
               {TRACKED_EVENTS.map((ev) => (
@@ -779,8 +959,10 @@ export default function AdminPixelsPage() {
                   className="flex items-start justify-between gap-2 p-2.5 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)]"
                 >
                   <div>
-                    <p className="text-xs font-bold text-[var(--text-main)]">{ev.ar}</p>
-                    <p className="text-[10px] text-[var(--text-secondary)] mt-0.5">{ev.desc}</p>
+                    <p className="text-xs font-bold text-[var(--text-main)]">{isAr ? ev.ar : ev.en}</p>
+                    <p className="text-[10px] text-[var(--text-secondary)] mt-0.5">
+                      {isAr ? ev.descAr : ev.descEn}
+                    </p>
                   </div>
                   <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
                     {ev.key}
@@ -799,13 +981,13 @@ export default function AdminPixelsPage() {
           <div className="flex items-center gap-2 border-b border-[var(--border-color)] pb-3">
             <Sliders className="h-4 w-4" />
             <h3 className="text-sm font-extrabold text-[var(--text-main)]">
-              إعدادات كتالوج المنتجات التلقائي
+              {isAr ? 'إعدادات كتالوج المنتجات التلقائي' : 'Auto Product Catalog Settings'}
             </h3>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <Input
-              label="اسم البراند في الكتالوج"
+              label={isAr ? 'اسم البراند في الكتالوج' : 'Catalog Brand Name'}
               value={config.catalogSettings.brandName}
               onChange={(e) =>
                 setConfig((prev) => ({
@@ -815,7 +997,7 @@ export default function AdminPixelsPage() {
               }
             />
             <Input
-              label="العملة"
+              label={isAr ? 'العملة' : 'Currency'}
               value={config.catalogSettings.currency}
               onChange={(e) =>
                 setConfig((prev) => ({
@@ -828,7 +1010,9 @@ export default function AdminPixelsPage() {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-[var(--text-main)] block">لغة عناوين ووصف المنتجات في الكتالوج</label>
+            <label className="text-xs font-bold text-[var(--text-main)] block">
+              {isAr ? 'لغة عناوين ووصف المنتجات في الكتالوج' : 'Catalog Titles & Descriptions Language'}
+            </label>
             <div className="grid grid-cols-2 gap-2">
               {(['ar', 'en'] as const).map((loc) => (
                 <button
@@ -847,14 +1031,16 @@ export default function AdminPixelsPage() {
                   }`}
                 >
                   <Globe className="h-3.5 w-3.5" />
-                  <span>{loc === 'ar' ? 'العربية (مصر)' : 'English'}</span>
+                  <span>{loc === 'ar' ? (isAr ? 'العربية (مصر)' : 'Arabic (Egypt)') : 'English'}</span>
                 </button>
               ))}
             </div>
           </div>
 
           <Input
-            label="تصنيف Google Product Category الافتراضي"
+            label={
+              isAr ? 'تصنيف Google Product Category الافتراضي' : 'Default Google Product Category'
+            }
             value={config.catalogSettings.googleProductCategory}
             onChange={(e) =>
               setConfig((prev) => ({
@@ -877,7 +1063,11 @@ export default function AdminPixelsPage() {
               }
               className="h-4 w-4 accent-neutral-950 dark:accent-white"
             />
-            <span>تضمين المنتجات النافدة من المخزون (مع تعليمها Out of Stock)</span>
+            <span>
+              {isAr
+                ? 'تضمين المنتجات النافدة من المخزون (مع تعليمها Out of Stock)'
+                : 'Include out-of-stock products (marked as Out of Stock)'}
+            </span>
           </label>
         </div>
 
@@ -887,13 +1077,17 @@ export default function AdminPixelsPage() {
             <div className="flex items-center gap-2">
               <ShoppingBag className="h-4 w-4 text-[#D4AF37]" />
               <h3 className="text-sm font-extrabold text-[var(--text-main)]">
-                معاينة حية لكتالوج المنتجات المصدّر للمنصات
+                {isAr
+                  ? 'معاينة حية لكتالوج المنتجات المصدّر للمنصات'
+                  : 'Live Exported Product Catalog Preview'}
               </h3>
             </div>
             <div className="flex items-center gap-2">
               {catalogPreview && (
                 <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                  {catalogPreview.totalProducts} منتج جاهز ({catalogPreview.discountedProducts} عليه خصم)
+                  {isAr
+                    ? `${catalogPreview.totalProducts} منتج جاهز (${catalogPreview.discountedProducts} عليه خصم)`
+                    : `${catalogPreview.totalProducts} ready (${catalogPreview.discountedProducts} discounted)`}
                 </span>
               )}
               <Button
@@ -902,7 +1096,7 @@ export default function AdminPixelsPage() {
                 onClick={loadCatalogPreview}
                 leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${loadingCatalog ? 'animate-spin' : ''}`} />}
               >
-                تحديث
+                {isAr ? 'تحديث' : 'Refresh'}
               </Button>
             </div>
           </div>
@@ -939,7 +1133,13 @@ export default function AdminPixelsPage() {
                       </p>
                     )}
                     <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                      {item.availability === 'in stock' ? 'متوفر' : 'غير متوفر'}
+                      {item.availability === 'in stock'
+                        ? isAr
+                          ? 'متوفر'
+                          : 'In Stock'
+                        : isAr
+                        ? 'غير متوفر'
+                        : 'Out of Stock'}
                     </span>
                   </div>
                 </div>
@@ -947,7 +1147,9 @@ export default function AdminPixelsPage() {
             </div>
           ) : (
             <p className="text-xs text-[var(--text-secondary)] text-center py-8">
-              لا توجد منتجات منشورة حالياً في الكتالوج — بمجرد نشر أي منتج هيظهر هنا ويتحدث تلقائياً في المنصات.
+              {isAr
+                ? 'لا توجد منتجات منشورة حالياً في الكتالوج — بمجرد نشر أي منتج هيظهر هنا ويتحدث تلقائياً في المنصات.'
+                : 'No published products in the catalog yet — as soon as you publish a product, it will appear here and sync automatically.'}
             </p>
           )}
         </div>
@@ -961,11 +1163,13 @@ function FeedUrlBox({
   url,
   copied,
   onCopy,
+  isAr,
 }: {
   label: string;
   url: string;
   copied: boolean;
   onCopy: () => void;
+  isAr: boolean;
 }) {
   return (
     <div className="space-y-1.5">
@@ -984,14 +1188,14 @@ function FeedUrlBox({
           className="h-9 px-3 rounded-xs bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-90 cursor-pointer shrink-0"
         >
           {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-          <span>{copied ? 'تم النسخ' : 'نسخ'}</span>
+          <span>{copied ? (isAr ? 'تم النسخ' : 'Copied') : isAr ? 'نسخ' : 'Copy'}</span>
         </button>
         <a
           href={url}
           target="_blank"
           rel="noopener noreferrer"
           className="h-9 w-9 rounded-xs border border-[var(--border-color)] bg-[var(--bg-secondary)] hover:bg-[var(--card-bg)] inline-flex items-center justify-center text-[var(--text-main)] shrink-0"
-          title="معاينة الملف"
+          title={isAr ? 'معاينة الملف' : 'Preview feed'}
         >
           <ExternalLink className="h-3.5 w-3.5" />
         </a>

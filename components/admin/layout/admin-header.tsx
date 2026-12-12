@@ -17,7 +17,14 @@ export function AdminHeader({ locale }: { locale: Locale }) {
   const router = useRouter();
   const pathname = usePathname();
   const otherLocale = locale === 'ar' ? 'en' : 'ar';
-  const switchPath = pathname.replace(`/${locale}/`, `/${otherLocale}/`);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    setSearchQuery(typeof window !== 'undefined' ? window.location.search : '');
+  }, [pathname]);
+
+  const baseSwitchPath = pathname.replace(/^\/(ar|en)(?=\/|$)/, `/${otherLocale}`);
+  const switchPath = `${baseSwitchPath}${searchQuery}`;
 
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [adminUser, setAdminUser] = useState<{ email: string; role: AdminRole } | null>(null);
@@ -111,7 +118,7 @@ export function AdminHeader({ locale }: { locale: Locale }) {
         {/* Mobile hamburger — fires custom event picked up by AdminSidebar */}
         <button
           className="relative lg:hidden p-2 text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)] rounded-md transition-colors border border-[var(--border-color)]"
-          aria-label="فتح القائمة"
+          aria-label={isAr ? 'فتح القائمة' : 'Open menu'}
           onClick={() => window.dispatchEvent(new CustomEvent('toggle-admin-sidebar'))}
         >
           <Menu className="h-5 w-5" />
@@ -174,7 +181,7 @@ export function AdminHeader({ locale }: { locale: Locale }) {
               ? 'bg-red-500/10 border-red-500/40 text-red-600 dark:text-red-400'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)] border-[var(--border-color)]'
           }`}
-          aria-label="Notifications"
+          aria-label={isAr ? 'الإشعارات' : 'Notifications'}
           title={
             unopenedOrdersCount > 0
               ? isAr
@@ -221,7 +228,9 @@ export function AdminHeader({ locale }: { locale: Locale }) {
           {userMenuOpen && (
             <div className="absolute end-0 mt-1.5 w-60 rounded-sm bg-[var(--card-bg)] border border-[var(--border-color)] shadow-xl p-1 z-50 text-sm">
               <div className="px-3 py-2.5 border-b border-[var(--border-color)] mb-1">
-                <p className="font-bold text-[var(--text-main)] text-sm">Givora Administrator</p>
+                <p className="font-bold text-[var(--text-main)] text-sm">
+                  {isAr ? 'مدير متجر جيفورا' : 'Givora Administrator'}
+                </p>
                 <p className="text-xs text-[var(--text-secondary)] truncate">{displayEmail}</p>
                 <span className="inline-block mt-1.5 text-xs font-mono uppercase px-2 py-0.5 rounded bg-[var(--bg-secondary)] text-[var(--text-secondary)] font-semibold">
                   {displayRole}

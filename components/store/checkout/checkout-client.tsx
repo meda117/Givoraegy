@@ -141,37 +141,41 @@ export interface PlacedOrderSnapshot {
   } | null;
 }
 
-const checkoutSchema = z.object({
-  fullName: z.string().min(2, 'الاسم مطلوب بالكامل'),
-  phone: z.string().refine(isValidEgyptianPhone, {
-    message: 'رقم الموبايل لازم يكون رقم مصري صحيح (010، 011، 012، 015)',
-  }),
-  useSameWhatsApp: z.boolean(),
-  whatsappNumber: z.string().optional(),
-  email: z.string().email('بريد إلكتروني غير صالح').optional().or(z.literal('')),
-  governorateId: z.string().min(1, 'اختار المحافظة'),
-  cityId: z.string().min(1, 'اختار المدينة أو المركز'),
-  districtId: z.string().optional(),
-  street: z.string().min(5, 'اكتب اسم الشارع بالتفصيل'),
-  buildingNumber: z.string().optional(),
-  floor: z.string().optional(),
-  apartmentNumber: z.string().optional(),
-  landmark: z.string().optional(),
-  recipientName: z.string().optional(),
-  giftMessage: z.string().optional(),
-  orderNotes: z.string().optional(),
-  paymentMethod: z.enum(['cash_on_delivery', 'instapay', 'wallets', 'manual_transfer']),
-}).refine((data) => {
-  if (!data.useSameWhatsApp && data.whatsappNumber) {
-    return isValidEgyptianPhone(data.whatsappNumber);
-  }
-  return true;
-}, {
-  message: 'رقم الواتساب غير صحيح',
-  path: ['whatsappNumber'],
-});
+function buildCheckoutSchema(isAr: boolean) {
+  return z.object({
+    fullName: z.string().min(2, isAr ? 'الاسم مطلوب بالكامل' : 'Full name is required'),
+    phone: z.string().refine(isValidEgyptianPhone, {
+      message: isAr
+        ? 'رقم الموبايل لازم يكون رقم مصري صحيح (010، 011، 012، 015)'
+        : 'Please enter a valid Egyptian mobile number (010, 011, 012, 015)',
+    }),
+    useSameWhatsApp: z.boolean(),
+    whatsappNumber: z.string().optional(),
+    email: z.string().email(isAr ? 'بريد إلكتروني غير صالح' : 'Invalid email address').optional().or(z.literal('')),
+    governorateId: z.string().min(1, isAr ? 'اختار المحافظة' : 'Please select a governorate'),
+    cityId: z.string().min(1, isAr ? 'اختار المدينة أو المركز' : 'Please select a city or district'),
+    districtId: z.string().optional(),
+    street: z.string().min(5, isAr ? 'اكتب اسم الشارع بالتفصيل' : 'Please enter your street address'),
+    buildingNumber: z.string().optional(),
+    floor: z.string().optional(),
+    apartmentNumber: z.string().optional(),
+    landmark: z.string().optional(),
+    recipientName: z.string().optional(),
+    giftMessage: z.string().optional(),
+    orderNotes: z.string().optional(),
+    paymentMethod: z.enum(['cash_on_delivery', 'instapay', 'wallets', 'manual_transfer']),
+  }).refine((data) => {
+    if (!data.useSameWhatsApp && data.whatsappNumber) {
+      return isValidEgyptianPhone(data.whatsappNumber);
+    }
+    return true;
+  }, {
+    message: isAr ? 'رقم الواتساب غير صحيح' : 'Invalid WhatsApp number',
+    path: ['whatsappNumber'],
+  });
+}
 
-type CheckoutFormData = z.infer<typeof checkoutSchema>;
+type CheckoutFormData = z.infer<ReturnType<typeof buildCheckoutSchema>>;
 
 interface CheckoutClientProps {
   locale: Locale;
@@ -333,6 +337,8 @@ export function CheckoutClient({
     : paymentSettings.instapay.isEnabled
     ? 'instapay'
     : 'wallets';
+
+  const checkoutSchema = useMemo(() => buildCheckoutSchema(isAr), [isAr]);
 
   const {
     register,
@@ -978,6 +984,8 @@ export function CheckoutClient({
           ? isCodWithAdvance
             ? `إرفاق صورة إيصال تحويل مصاريف الشحن (${formatPrice(shippingFee, 'EGP', locale)}) إجباري قبل متابعة الطلب.`
             : 'إرفاق صورة إيصال التحويل إجباري قبل متابعة وتأكيد الطلب.'
+          : isCodWithAdvance
+          ? `Uploading the shipping transfer screenshot (${formatPrice(shippingFee, 'EGP', locale)}) is required before continuing.`
           : 'Please upload your transfer screenshot before continuing.'
       );
       setTimeout(() => {
@@ -1026,6 +1034,8 @@ export function CheckoutClient({
           ? isCodWithAdvance
             ? `لا يمكن إرسال الطلب بدون إرفاق صورة إيصال تحويل مصاريف الشحن (${formatPrice(shippingFee, 'EGP', locale)}).`
             : 'لا يمكن إرسال الطلب بدون إرفاق صورة إيصال التحويل أولاً.'
+          : isCodWithAdvance
+          ? `Cannot submit order without uploading the shipping transfer screenshot (${formatPrice(shippingFee, 'EGP', locale)}).`
           : 'Transfer receipt screenshot is required before placing this order.'
       );
       setTimeout(() => {
@@ -1199,7 +1209,7 @@ export function CheckoutClient({
         },
         recipientName: data.recipientName || '',
         giftMessage: data.giftMessage || cartGiftMessage || '',
-        orderNotes: data.orderNotes || (cartHidePrice ? 'ملاحظة خاصة: إخفاء الأسعار من الفاتورة المرفقة' : ''),
+        orderNotes: data.orderNotes || (cartHidePrice ? (isAr ? 'ملاحظة خاصة: إخفاء الأسعار من الفاتورة المرفقة' : 'Special note: Hide prices from attached packing slip') : ''),
         paymentMethod: data.paymentMethod,
         subtotal: currentSubtotal || 650,
         shippingAmount: currentShippingFee,
@@ -1328,7 +1338,7 @@ export function CheckoutClient({
         customerEmail: effectiveEmail,
         recipientName: data.recipientName || undefined,
         giftMessage: data.giftMessage || cartGiftMessage || undefined,
-        orderNotes: data.orderNotes || (cartHidePrice ? 'ملاحظة خاصة: إخفاء الأسعار من الفاتورة المرفقة' : undefined),
+        orderNotes: data.orderNotes || (cartHidePrice ? (isAr ? 'ملاحظة خاصة: إخفاء الأسعار من الفاتورة المرفقة' : 'Special note: Hide prices from attached packing slip') : undefined),
         paymentMethod: data.paymentMethod,
         paymentMethodLabel: paymentMethodLabels[data.paymentMethod]?.[locale] || data.paymentMethod,
         isCodWithAdvance: currentIsCodWithAdvance,
@@ -1470,58 +1480,59 @@ I would like to follow up on order status and delivery.`
 
   const handleCopyReceipt = () => {
     if (!placedOrder) return;
+    const storeName = isAr ? (storeContact.siteNameAr || 'جيفورا') : (storeContact.siteNameEn || 'Givora');
     const lines = [
-      `🧾 *إيصال طلب من ${storeContact.siteNameAr || 'جيفورا'}*`,
-      `رقم الطلب: #${placedOrder.orderNumber}`,
-      `تاريخ الطلب: ${new Date(placedOrder.createdAt).toLocaleDateString(isAr ? 'ar-EG' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' })}`,
+      isAr ? `🧾 *إيصال طلب من ${storeName}*` : `🧾 *Order Receipt — ${storeName}*`,
+      `${isAr ? 'رقم الطلب:' : 'Order #:'} #${placedOrder.orderNumber}`,
+      `${isAr ? 'تاريخ الطلب:' : 'Order Date:'} ${new Date(placedOrder.createdAt).toLocaleDateString(isAr ? 'ar-EG' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' })}`,
       `--------------------------------`,
-      `👤 *بيانات العميل:*`,
-      `الاسم: ${placedOrder.customerName}`,
-      `الهاتف: ${placedOrder.customerPhone}`,
-      placedOrder.customerWhatsApp && placedOrder.customerWhatsApp !== placedOrder.customerPhone ? `واتساب: ${placedOrder.customerWhatsApp}` : '',
-      placedOrder.customerEmail ? `البريد: ${placedOrder.customerEmail}` : '',
-      `📍 *عنوان التوصيل:*`,
+      isAr ? `👤 *بيانات العميل:*` : `👤 *Customer Details:*`,
+      `${isAr ? 'الاسم:' : 'Name:'} ${placedOrder.customerName}`,
+      `${isAr ? 'الهاتف:' : 'Phone:'} ${placedOrder.customerPhone}`,
+      placedOrder.customerWhatsApp && placedOrder.customerWhatsApp !== placedOrder.customerPhone ? `${isAr ? 'واتساب:' : 'WhatsApp:'} ${placedOrder.customerWhatsApp}` : '',
+      placedOrder.customerEmail ? `${isAr ? 'البريد:' : 'Email:'} ${placedOrder.customerEmail}` : '',
+      isAr ? `📍 *عنوان التوصيل:*` : `📍 *Delivery Address:*`,
       `${placedOrder.shippingAddress.governorateName} - ${placedOrder.shippingAddress.cityName} - ${placedOrder.shippingAddress.street}`,
       [
-        placedOrder.shippingAddress.buildingNumber ? `عمارة رقم: ${placedOrder.shippingAddress.buildingNumber}` : '',
-        placedOrder.shippingAddress.floor ? `الدور: ${placedOrder.shippingAddress.floor}` : '',
-        placedOrder.shippingAddress.apartmentNumber ? `شقة: ${placedOrder.shippingAddress.apartmentNumber}` : '',
+        placedOrder.shippingAddress.buildingNumber ? (isAr ? `عمارة رقم: ${placedOrder.shippingAddress.buildingNumber}` : `Bldg: ${placedOrder.shippingAddress.buildingNumber}`) : '',
+        placedOrder.shippingAddress.floor ? (isAr ? `الدور: ${placedOrder.shippingAddress.floor}` : `Floor: ${placedOrder.shippingAddress.floor}`) : '',
+        placedOrder.shippingAddress.apartmentNumber ? (isAr ? `شقة: ${placedOrder.shippingAddress.apartmentNumber}` : `Apt: ${placedOrder.shippingAddress.apartmentNumber}`) : '',
       ]
         .filter(Boolean)
         .join(' - '),
-      placedOrder.shippingAddress.landmark ? `علامة مميزة: ${placedOrder.shippingAddress.landmark}` : '',
-      placedOrder.recipientName ? `🎁 اسم المستلم: ${placedOrder.recipientName}` : '',
-      placedOrder.giftMessage ? `💌 رسالة الهدية: "${placedOrder.giftMessage}"` : '',
-      placedOrder.orderNotes ? `📝 ملاحظات خاصة: ${placedOrder.orderNotes}` : '',
+      placedOrder.shippingAddress.landmark ? `${isAr ? 'علامة مميزة:' : 'Landmark:'} ${placedOrder.shippingAddress.landmark}` : '',
+      placedOrder.recipientName ? `${isAr ? '🎁 اسم المستلم:' : '🎁 Recipient:'} ${placedOrder.recipientName}` : '',
+      placedOrder.giftMessage ? `${isAr ? '💌 رسالة الهدية:' : '💌 Gift Message:'} "${placedOrder.giftMessage}"` : '',
+      placedOrder.orderNotes ? `${isAr ? '📝 ملاحظات خاصة:' : '📝 Notes:'} ${placedOrder.orderNotes}` : '',
       `--------------------------------`,
-      `🛍️ *المنتجات المطلوبة:*`,
+      isAr ? `🛍️ *المنتجات المطلوبة:*` : `🛍️ *Ordered Items:*`,
       ...placedOrder.items.map((it, idx) => {
-        const pName = typeof it.name === 'string' ? it.name : (it.name?.[locale] || it.name?.ar || it.name?.en || 'منتج');
+        const pName = typeof it.name === 'string' ? it.name : (it.name?.[locale] || it.name?.ar || it.name?.en || (isAr ? 'منتج' : 'Product'));
         const extras: string[] = [];
-        if (it.customizationSnapshot?.nameToEngrave) extras.push(`حفر: ${it.customizationSnapshot.nameToEngrave}`);
-        if (it.customizationSnapshot?.customerText) extras.push(`عبارة: ${it.customizationSnapshot.customerText}`);
-        if (it.customizationSnapshot?.selectedColor) extras.push(`لون: ${it.customizationSnapshot.selectedColor}`);
-        if (it.customizationSnapshot?.selectedSize) extras.push(`مقاس: ${it.customizationSnapshot.selectedSize}`);
-        if (it.customizationSnapshot?.selectedMaterial) extras.push(`خامة: ${it.customizationSnapshot.selectedMaterial}`);
-        if (it.customizationSnapshot?.selectedShape) extras.push(`شكل: ${it.customizationSnapshot.selectedShape}`);
-        if (it.customizationSnapshot?.uploadedImages?.length) extras.push(`صور طباعة: ${it.customizationSnapshot.uploadedImages.length} صور`);
+        if (it.customizationSnapshot?.nameToEngrave) extras.push(`${isAr ? 'حفر:' : 'Engraving:'} ${it.customizationSnapshot.nameToEngrave}`);
+        if (it.customizationSnapshot?.customerText) extras.push(`${isAr ? 'عبارة:' : 'Text:'} ${it.customizationSnapshot.customerText}`);
+        if (it.customizationSnapshot?.selectedColor) extras.push(`${isAr ? 'لون:' : 'Color:'} ${it.customizationSnapshot.selectedColor}`);
+        if (it.customizationSnapshot?.selectedSize) extras.push(`${isAr ? 'مقاس:' : 'Size:'} ${it.customizationSnapshot.selectedSize}`);
+        if (it.customizationSnapshot?.selectedMaterial) extras.push(`${isAr ? 'خامة:' : 'Material:'} ${it.customizationSnapshot.selectedMaterial}`);
+        if (it.customizationSnapshot?.selectedShape) extras.push(`${isAr ? 'شكل:' : 'Shape:'} ${it.customizationSnapshot.selectedShape}`);
+        if (it.customizationSnapshot?.uploadedImages?.length) extras.push(isAr ? `صور طباعة: ${it.customizationSnapshot.uploadedImages.length} صور` : `Print photos: ${it.customizationSnapshot.uploadedImages.length}`);
         const extrasStr = extras.length > 0 ? ` (${extras.join(' | ')})` : '';
-        return `${idx + 1}. ${pName} × ${it.quantity} = ${it.totalPrice} ج.م${extrasStr}`;
+        return `${idx + 1}. ${pName} × ${it.quantity} = ${formatPrice(it.totalPrice, 'EGP', locale)}${extrasStr}`;
       }),
       `--------------------------------`,
-      `💰 *تفاصيل الحساب والدفع:*`,
-      `طريقة الدفع: ${placedOrder.paymentMethodLabel}`,
-      `إجمالي المنتجات: ${formatPrice(placedOrder.subtotal, 'EGP', locale)}`,
-      `رسوم الشحن والتوصيل: ${placedOrder.shippingFee === 0 ? (isAr ? 'مجاني' : 'Free') : formatPrice(placedOrder.shippingFee, 'EGP', locale)}`,
-      placedOrder.discountAmount > 0 ? `الخصم: -${formatPrice(placedOrder.discountAmount, 'EGP', locale)}` : '',
-      `*الإجمالي الكلي: ${formatPrice(placedOrder.total, 'EGP', locale)}*`,
-      placedOrder.isCodWithAdvance ? `عربون الشحن المحول مسبقاً: ${formatPrice(placedOrder.advanceAmountRequired, 'EGP', locale)} (تم التحويل بنجاح)` : '',
-      placedOrder.isCodWithAdvance ? `*المتبقي دفعه كاش للمندوب عند الاستلام: ${formatPrice(placedOrder.remainingDueOnDelivery, 'EGP', locale)}*` : '',
-      placedOrder.paymentReceipt ? `إيصال التحويل: مرفق ومُسجل بالنظام` : '',
+      isAr ? `💰 *تفاصيل الحساب والدفع:*` : `💰 *Payment Summary:*`,
+      `${isAr ? 'طريقة الدفع:' : 'Payment Method:'} ${placedOrder.paymentMethodLabel}`,
+      `${isAr ? 'إجمالي المنتجات:' : 'Subtotal:'} ${formatPrice(placedOrder.subtotal, 'EGP', locale)}`,
+      `${isAr ? 'رسوم الشحن والتوصيل:' : 'Shipping:'} ${placedOrder.shippingFee === 0 ? (isAr ? 'مجاني' : 'Free') : formatPrice(placedOrder.shippingFee, 'EGP', locale)}`,
+      placedOrder.discountAmount > 0 ? `${isAr ? 'الخصم:' : 'Discount:'} -${formatPrice(placedOrder.discountAmount, 'EGP', locale)}` : '',
+      `*${isAr ? 'الإجمالي الكلي:' : 'Grand Total:'} ${formatPrice(placedOrder.total, 'EGP', locale)}*`,
+      placedOrder.isCodWithAdvance ? (isAr ? `عربون الشحن المحول مسبقاً: ${formatPrice(placedOrder.advanceAmountRequired, 'EGP', locale)} (تم التحويل بنجاح)` : `Advance shipping transferred: ${formatPrice(placedOrder.advanceAmountRequired, 'EGP', locale)} (Transferred)`) : '',
+      placedOrder.isCodWithAdvance ? `*${isAr ? 'المتبقي دفعه كاش للمندوب عند الاستلام:' : 'Remaining cash due to courier on delivery:'} ${formatPrice(placedOrder.remainingDueOnDelivery, 'EGP', locale)}*` : '',
+      placedOrder.paymentReceipt ? (isAr ? `إيصال التحويل: مرفق ومُسجل بالنظام` : `Transfer receipt: Attached & logged`) : '',
       `--------------------------------`,
-      `لأي استفسار تواصل معنا واتساب: ${storeContact.whatsapp}`,
-      storeContact.contactPhone ? `أو اتصل بنا: ${storeContact.contactPhone}` : '',
-      `شكراً لاختياركم ${storeContact.siteNameAr || 'جيفورا'}`,
+      `${isAr ? 'لأي استفسار تواصل معنا واتساب:' : 'For any inquiries, WhatsApp us:'} ${storeContact.whatsapp}`,
+      storeContact.contactPhone ? `${isAr ? 'أو اتصل بنا:' : 'Or call us:'} ${storeContact.contactPhone}` : '',
+      isAr ? `شكراً لاختياركم ${storeName}` : `Thank you for choosing ${storeName}`,
     ].filter(Boolean).join('\n');
 
     navigator.clipboard.writeText(lines);
@@ -1775,7 +1786,7 @@ I would like to follow up on order status and delivery.`
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-[var(--border-color)]">
             <div>
               <span className="text-xl font-extrabold tracking-wider text-[var(--text-main)] uppercase">
-                {storeContact.siteNameAr || 'GIVORA'}
+                {isAr ? (storeContact.siteNameAr || 'GIVORA') : (storeContact.siteNameEn || 'GIVORA')}
               </span>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                 {isAr ? 'متجر المنتجات التريندي وبوكسات الهدايا' : 'Trendy Lifestyle & Gift Boxes Store'}
@@ -1823,7 +1834,7 @@ I would like to follow up on order status and delivery.`
 
             <div className="space-y-2 text-xs">
               <div className="flex justify-between text-[var(--text-secondary)]">
-                <span>{isAr ? `إجمالي المنتجات (${placedOrder.items.length} منتج):` : 'Subtotal:'}</span>
+                <span>{isAr ? `إجمالي المنتجات (${placedOrder.items.length} منتج):` : `Subtotal (${placedOrder.items.length} ${placedOrder.items.length === 1 ? 'item' : 'items'}):`}</span>
                 <span className="font-semibold text-[var(--text-main)]">{formatPrice(placedOrder.subtotal, 'EGP', locale)}</span>
               </div>
 
@@ -1891,7 +1902,7 @@ I would like to follow up on order status and delivery.`
           {/* SECTION 2: ORDERED PRODUCTS WITH DIRECT CLICKABLE LINKS */}
           <div className="space-y-3">
             <h2 className="text-sm font-bold text-[var(--text-main)] flex items-center justify-between">
-              <span>{isAr ? `المنتجات والخدمات المطلوبة (${placedOrder.items.length})` : 'Ordered Products'}</span>
+              <span>{isAr ? `المنتجات والخدمات المطلوبة (${placedOrder.items.length})` : `Ordered Products (${placedOrder.items.length})`}</span>
               <span className="text-[11px] font-normal text-[var(--text-secondary)]">
                 {isAr ? 'اضغط على اسم أو صورة أي منتج لفتح صفحته' : 'Click product to view page'}
               </span>
@@ -1899,7 +1910,7 @@ I would like to follow up on order status and delivery.`
 
             <div className="divide-y divide-[var(--border-color)] border border-[var(--border-color)] rounded-sm overflow-hidden">
               {placedOrder.items.map((item) => {
-                const pName = typeof item.name === 'string' ? item.name : (item.name?.[locale] || item.name?.ar || item.name?.en || 'منتج');
+                const pName = typeof item.name === 'string' ? item.name : (item.name?.[locale] || item.name?.ar || item.name?.en || (isAr ? 'منتج' : 'Product'));
                 const productHref = item.slug ? `/${locale}/products/${item.slug}` : `/${locale}`;
                 const snap = item.customizationSnapshot;
 
@@ -2016,7 +2027,7 @@ I would like to follow up on order status and delivery.`
                       {snap?.uploadedImages && snap.uploadedImages.length > 0 && (
                         <div className="mt-2 space-y-1">
                           <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                            {isAr ? `الصور المرفقة للطباعة (${snap.uploadedImages.length} صور):` : 'Attached Photos for Printing:'}
+                            {isAr ? `الصور المرفقة للطباعة (${snap.uploadedImages.length} صور):` : `Attached Photos for Printing (${snap.uploadedImages.length}):`}
                           </span>
                           <div className="flex flex-wrap gap-2">
                             {snap.uploadedImages.map((img, idx) => (
@@ -2124,9 +2135,9 @@ I would like to follow up on order status and delivery.`
               </p>
               <p className="text-[var(--text-secondary)]">
                 {placedOrder.shippingAddress.street}
-                {placedOrder.shippingAddress.buildingNumber ? `، عمارة ${placedOrder.shippingAddress.buildingNumber}` : ''}
-                {placedOrder.shippingAddress.floor ? `، الدور ${placedOrder.shippingAddress.floor}` : ''}
-                {placedOrder.shippingAddress.apartmentNumber ? `، شقة ${placedOrder.shippingAddress.apartmentNumber}` : ''}
+                {placedOrder.shippingAddress.buildingNumber ? (isAr ? `، عمارة ${placedOrder.shippingAddress.buildingNumber}` : `, Bldg ${placedOrder.shippingAddress.buildingNumber}`) : ''}
+                {placedOrder.shippingAddress.floor ? (isAr ? `، الدور ${placedOrder.shippingAddress.floor}` : `, Floor ${placedOrder.shippingAddress.floor}`) : ''}
+                {placedOrder.shippingAddress.apartmentNumber ? (isAr ? `، شقة ${placedOrder.shippingAddress.apartmentNumber}` : `, Apt ${placedOrder.shippingAddress.apartmentNumber}`) : ''}
               </p>
               {placedOrder.shippingAddress.landmark && (
                 <p className="text-[var(--text-secondary)]">
@@ -2332,7 +2343,7 @@ I would like to follow up on order status and delivery.`
             type="button"
             onClick={() => setRecoveredBannerName(null)}
             className="text-emerald-700 dark:text-emerald-300 hover:opacity-75 p-1"
-            aria-label="Close"
+            aria-label={isAr ? 'إغلاق' : 'Close'}
           >
             <X className="h-4 w-4" />
           </button>
@@ -2399,7 +2410,7 @@ I would like to follow up on order status and delivery.`
               </div>
             ))}
             <div className="pt-2 border-t border-[var(--border-color)] flex justify-between text-[var(--text-secondary)]">
-              <span>{isAr ? `الشحن (${activeGovernorate.name.ar})` : 'Shipping'}</span>
+              <span>{isAr ? `الشحن (${activeGovernorate.name.ar})` : `Shipping (${activeGovernorate.name.en})`}</span>
               <span className="font-bold text-[var(--text-main)]">
                 {isFreeShipping ? (isAr ? 'مجاني' : 'Free') : formatPrice(shippingFee, 'EGP', locale)}
               </span>
@@ -2753,17 +2764,17 @@ I would like to follow up on order status and delivery.`
                       label={isAr ? 'العمارة' : 'Building'}
                       {...register('buildingNumber')}
                       error={errors.buildingNumber?.message}
-                      placeholder={isAr ? 'اختياري' : 'Opt'}
+                      placeholder={isAr ? 'اختياري' : 'Optional'}
                     />
                     <Input
                       label={isAr ? 'الدور' : 'Floor'}
                       {...register('floor')}
-                      placeholder={isAr ? 'اختياري' : 'Opt'}
+                      placeholder={isAr ? 'اختياري' : 'Optional'}
                     />
                     <Input
                       label={isAr ? 'الشقة' : 'Apt'}
                       {...register('apartmentNumber')}
-                      placeholder={isAr ? 'اختياري' : 'Opt'}
+                      placeholder={isAr ? 'اختياري' : 'Optional'}
                     />
                   </div>
 
@@ -3110,7 +3121,7 @@ I would like to follow up on order status and delivery.`
                                   {paymentSettings.wallets.name[locale] || (isAr ? 'محفظة إلكترونية كاش' : 'Mobile Wallets')}
                                 </span>
                                 <p className="text-xs text-[var(--text-secondary)] leading-snug">
-                                  {isAr ? 'فودافون كاش • اتصالات • أورنج • وي باي' : 'Vodafone • Etisalat • Orange • WE'}
+                                  {isAr ? 'فودافون كاش • اتصالات • أورنج • وي باي' : 'Vodafone Cash • Etisalat • Orange • WE Pay'}
                                 </p>
                               </div>
                             </div>
@@ -3642,11 +3653,11 @@ I would like to follow up on order status and delivery.`
                       <span className="text-[var(--text-secondary)] block">{isAr ? 'عنوان التوصيل المعتمد:' : 'Full Destination Address:'}</span>
                       <p className="text-sm font-medium text-[var(--text-main)] leading-relaxed">
                         {activeGovernorate.name[locale]} — {activeCity?.name[locale] || ''}
-                        {streetValue ? `، شارع ${streetValue}` : ''}
-                        {buildingNumberValue ? `، مبنى ${buildingNumberValue}` : ''}
-                        {floorValue ? `، الدور ${floorValue}` : ''}
-                        {apartmentNumberValue ? `، شقة ${apartmentNumberValue}` : ''}
-                        {landmarkValue ? ` (علامة مميزة: ${landmarkValue})` : ''}
+                        {streetValue ? (isAr ? `، شارع ${streetValue}` : `, ${streetValue}`) : ''}
+                        {buildingNumberValue ? (isAr ? `، مبنى ${buildingNumberValue}` : `, Bldg ${buildingNumberValue}`) : ''}
+                        {floorValue ? (isAr ? `، الدور ${floorValue}` : `, Floor ${floorValue}`) : ''}
+                        {apartmentNumberValue ? (isAr ? `، شقة ${apartmentNumberValue}` : `, Apt ${apartmentNumberValue}`) : ''}
+                        {landmarkValue ? (isAr ? ` (علامة مميزة: ${landmarkValue})` : ` (Landmark: ${landmarkValue})`) : ''}
                       </p>
                       <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] pt-1">
                         <Truck className="h-3.5 w-3.5" />
@@ -3836,7 +3847,7 @@ I would like to follow up on order status and delivery.`
               <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-main)] pb-3 border-b border-[var(--border-color)] flex items-center justify-between">
                 <span>{isAr ? 'ملخص الحساب والطلب' : 'Order Breakdown'}</span>
                 <span className="text-xs font-normal text-[var(--text-secondary)] font-mono">
-                  {cartItems.length} {isAr ? 'منتجات' : 'items'}
+                  {cartItems.length} {isAr ? 'منتجات' : cartItems.length === 1 ? 'item' : 'items'}
                 </span>
               </h2>
 

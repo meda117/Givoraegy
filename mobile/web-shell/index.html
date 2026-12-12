@@ -18,11 +18,12 @@
       text-align: center;
       padding: 28px;
     }
-    .card { max-width: 340px; }
+    .card { max-width: 360px; width: 100%; }
     .brand { font-size: 28px; font-weight: 900; letter-spacing: 0.32em; margin-bottom: 14px; }
     .line { width: 48px; height: 2px; background: #D4AF37; margin: 0 auto 22px; border-radius: 99px; }
-    h1 { font-size: 18px; margin: 0 0 10px; font-weight: 800; }
-    p { font-size: 13px; color: #a1a1aa; line-height: 1.75; margin: 0 0 24px; }
+    h1 { font-size: 18px; margin: 0 0 8px; font-weight: 800; }
+    p { font-size: 13px; color: #a1a1aa; line-height: 1.75; margin: 0 0 12px; }
+    .alt { font-size: 12px; color: #71717a; margin: 0 0 24px; line-height: 1.6; }
     button {
       width: 100%;
       background: #ffffff;
@@ -40,9 +41,32 @@
   <div class="card">
     <div class="brand">GIVORA</div>
     <div class="line"></div>
-    <h1>جاري الاتصال بمتجر جيفورا...</h1>
-    <p>تأكد من اتصالك بالإنترنت ثم اضغط إعادة المحاولة للمتابعة.</p>
-    <button onclick="location.reload()">إعادة المحاولة</button>
+    <h1 id="title">جاري الاتصال بمتجر جيفورا...</h1>
+    <p id="desc">تأكد من اتصالك بالإنترنت ثم اضغط إعادة المحاولة للمتابعة.</p>
+    <p id="alt" class="alt" dir="ltr">Connecting to Givora Store — Check your internet connection and tap Retry.</p>
+    <button id="retryBtn" onclick="location.reload()">إعادة المحاولة / Retry</button>
   </div>
+  <script>
+    (function () {
+      var lang = ((navigator.language || navigator.userLanguage || 'ar') + '').toLowerCase();
+      var isEn = lang.indexOf('en') === 0;
+      if (isEn) {
+        document.documentElement.lang = 'en';
+        document.documentElement.dir = 'ltr';
+        document.title = 'GIVORA — Connecting...';
+        var titleEl = document.getElementById('title');
+        var descEl = document.getElementById('desc');
+        var altEl = document.getElementById('alt');
+        var btnEl = document.getElementById('retryBtn');
+        if (titleEl) titleEl.textContent = 'Connecting to Givora Store...';
+        if (descEl) descEl.textContent = 'Please check your internet connection and tap Retry to continue.';
+        if (altEl) {
+          altEl.dir = 'rtl';
+          altEl.textContent = 'تأكد من اتصالك بالإنترنت ثم اضغط إعادة المحاولة للمتابعة.';
+        }
+        if (btnEl) btnEl.textContent = 'Retry / إعادة المحاولة';
+      }
+    })();
+  </script>
 </body>
 </html>

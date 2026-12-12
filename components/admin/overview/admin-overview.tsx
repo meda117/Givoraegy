@@ -66,6 +66,7 @@ const STATUS_CONFIG: Record<string, { label: { ar: string; en: string }; variant
 
 export function AdminOverview({ locale }: { locale: Locale }) {
   const isAr = locale === 'ar';
+  const numLocale = isAr ? 'ar-EG' : 'en-US';
   const CACHE_KEY = 'admin_overview_metrics_v2';
   const cached = getCachedData<{ metrics: OverviewMetrics; recentOrders: Order[] }>(CACHE_KEY);
 
@@ -217,7 +218,7 @@ export function AdminOverview({ locale }: { locale: Locale }) {
           <div>
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/35 text-[#E8C868] text-[10px] font-extrabold uppercase tracking-wider mb-2">
               <Sparkles className="h-3 w-3" />
-              <span>GIVORA EXECUTIVE PANEL</span>
+              <span>{isAr ? 'لوحة جيفورا التنفيذية' : 'GIVORA EXECUTIVE PANEL'}</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
               {isAr ? 'ملخص أداء متجر جيفورا اليوم' : 'Givora Executive Dashboard'}
@@ -256,53 +257,59 @@ export function AdminOverview({ locale }: { locale: Locale }) {
         <div className="relative z-10 grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5 pt-5 border-t border-white/10">
           <Link href={`/${locale}/admin/analytics`} className="p-3.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">
             <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400">
-              <span>زيارات اليوم</span>
+              <span>{isAr ? 'زيارات اليوم' : "Today's Visits"}</span>
               <Eye className="h-3.5 w-3.5 text-[#E8C868]" />
             </div>
             <p className="text-2xl font-black font-mono text-white mt-1.5">
-              {trafficLoading && !traffic ? '...' : (traffic?.todayViews || 0).toLocaleString('ar-EG')}
+              {trafficLoading && !traffic ? '...' : (traffic?.todayViews || 0).toLocaleString(numLocale)}
             </p>
             <p className="text-[10px] text-[#E8C868] font-bold mt-0.5">
-              الإجمالي: {(traffic?.totalViews || 0).toLocaleString('ar-EG')} زيارة
+              {isAr
+                ? `الإجمالي: ${(traffic?.totalViews || 0).toLocaleString('ar-EG')} زيارة`
+                : `Total: ${(traffic?.totalViews || 0).toLocaleString('en-US')} visits`}
             </p>
           </Link>
 
           <Link href={`/${locale}/admin/orders?tab=today`} className="p-3.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">
             <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400">
-              <span>طلبات اليوم</span>
+              <span>{isAr ? 'طلبات اليوم' : "Today's Orders"}</span>
               <ShoppingCart className="h-3.5 w-3.5 text-emerald-400" />
             </div>
             <p className="text-2xl font-black font-mono text-white mt-1.5">
-              {isLoading ? '...' : metrics.todayOrdersCount.toLocaleString('ar-EG')}
+              {isLoading ? '...' : metrics.todayOrdersCount.toLocaleString(numLocale)}
             </p>
             <p className="text-[10px] text-emerald-400 font-bold mt-0.5">
-              {formatPrice(metrics.todayRevenue, 'EGP', locale)} مبيعات اليوم
+              {formatPrice(metrics.todayRevenue, 'EGP', locale)} {isAr ? 'مبيعات اليوم' : "today's sales"}
             </p>
           </Link>
 
           <Link href={`/${locale}/admin/orders`} className="p-3.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">
             <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400">
-              <span>إجمالي المبيعات</span>
+              <span>{isAr ? 'إجمالي المبيعات' : 'Total Revenue'}</span>
               <TrendingUp className="h-3.5 w-3.5 text-sky-400" />
             </div>
             <p className="text-xl sm:text-2xl font-black font-mono text-white mt-1.5 truncate">
               {isLoading ? '...' : formatPrice(metrics.totalRevenue, 'EGP', locale)}
             </p>
             <p className="text-[10px] text-neutral-400 font-semibold mt-0.5">
-              {metrics.ordersCount} طلب • {metrics.pendingCount} قيد التجهيز
+              {isAr
+                ? `${metrics.ordersCount} طلب • ${metrics.pendingCount} قيد التجهيز`
+                : `${metrics.ordersCount} orders • ${metrics.pendingCount} in progress`}
             </p>
           </Link>
 
           <Link href={`/${locale}/admin/products`} className="p-3.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">
             <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400">
-              <span>المنتجات والعملاء</span>
+              <span>{isAr ? 'المنتجات والعملاء' : 'Products & Customers'}</span>
               <Package className="h-3.5 w-3.5 text-amber-400" />
             </div>
             <p className="text-2xl font-black font-mono text-white mt-1.5">
-              {isLoading ? '...' : metrics.productsCount.toLocaleString('ar-EG')}
+              {isLoading ? '...' : metrics.productsCount.toLocaleString(numLocale)}
             </p>
             <p className="text-[10px] text-neutral-400 font-semibold mt-0.5">
-              {metrics.customersCount} عميل مسجّل بالطلبات
+              {isAr
+                ? `${metrics.customersCount} عميل مسجّل بالطلبات`
+                : `${metrics.customersCount} registered order customers`}
             </p>
           </Link>
         </div>
@@ -314,10 +321,16 @@ export function AdminOverview({ locale }: { locale: Locale }) {
           <div>
             <h2 className="text-sm sm:text-base font-extrabold text-[var(--text-main)] flex items-center gap-2">
               <BarChart3 className="h-4 w-4 text-[#D4AF37]" />
-              <span>مصادر الزيارات (تيك توك • فيسبوك • إنستجرام • جوجل)</span>
+              <span>
+                {isAr
+                  ? 'مصادر الزيارات (تيك توك • فيسبوك • إنستجرام • جوجل)'
+                  : 'Traffic Sources (TikTok • Facebook • Instagram • Google)'}
+              </span>
             </h2>
             <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-              {traffic?.selectedViews.toLocaleString('ar-EG') || 0} مشاهدة • {traffic?.selectedUniques.toLocaleString('ar-EG') || 0} زائر فريد في يوم {trafficDate}
+              {isAr
+                ? `${traffic?.selectedViews.toLocaleString('ar-EG') || 0} مشاهدة • ${traffic?.selectedUniques.toLocaleString('ar-EG') || 0} زائر فريد في يوم ${trafficDate}`
+                : `${traffic?.selectedViews.toLocaleString('en-US') || 0} views • ${traffic?.selectedUniques.toLocaleString('en-US') || 0} unique visitors on ${trafficDate}`}
             </p>
           </div>
 
@@ -341,7 +354,7 @@ export function AdminOverview({ locale }: { locale: Locale }) {
               href={`/${locale}/admin/analytics`}
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-extrabold hover:opacity-90"
             >
-              <span>تحليلات مفصّلة</span>
+              <span>{isAr ? 'تحليلات مفصّلة' : 'Detailed Analytics'}</span>
               <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
             </Link>
           </div>
@@ -366,10 +379,10 @@ export function AdminOverview({ locale }: { locale: Locale }) {
               </div>
               <div>
                 <p className="text-lg font-black font-mono text-[var(--text-main)] leading-none">
-                  {s.count.toLocaleString('ar-EG')}
+                  {s.count.toLocaleString(numLocale)}
                 </p>
                 <p className="text-[11px] font-bold text-[var(--text-secondary)] mt-1 truncate">
-                  {s.meta.labelAr}
+                  {isAr ? s.meta.labelAr : s.meta.labelEn}
                 </p>
               </div>
             </Link>
@@ -387,8 +400,12 @@ export function AdminOverview({ locale }: { locale: Locale }) {
             <ShoppingCart className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-extrabold text-[var(--text-main)] truncate">طلبات اليوم</p>
-            <p className="text-[10px] text-[var(--text-secondary)] truncate">متابعة وتأكيد</p>
+            <p className="text-xs font-extrabold text-[var(--text-main)] truncate">
+              {isAr ? 'طلبات اليوم' : "Today's Orders"}
+            </p>
+            <p className="text-[10px] text-[var(--text-secondary)] truncate">
+              {isAr ? 'متابعة وتأكيد' : 'Review & confirm'}
+            </p>
           </div>
         </Link>
 
@@ -400,8 +417,12 @@ export function AdminOverview({ locale }: { locale: Locale }) {
             <Bell className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-extrabold text-[var(--text-main)] truncate">إرسال إشعار</p>
-            <p className="text-[10px] text-[var(--text-secondary)] truncate">عروض للعملاء</p>
+            <p className="text-xs font-extrabold text-[var(--text-main)] truncate">
+              {isAr ? 'إرسال إشعار' : 'Send Notification'}
+            </p>
+            <p className="text-[10px] text-[var(--text-secondary)] truncate">
+              {isAr ? 'عروض للعملاء' : 'Customer offers'}
+            </p>
           </div>
         </Link>
 
@@ -413,8 +434,12 @@ export function AdminOverview({ locale }: { locale: Locale }) {
             <Package className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-extrabold text-[var(--text-main)] truncate">المنتجات والروابط</p>
-            <p className="text-[10px] text-[var(--text-secondary)] truncate">إدارة الكتالوج</p>
+            <p className="text-xs font-extrabold text-[var(--text-main)] truncate">
+              {isAr ? 'المنتجات والروابط' : 'Products & Links'}
+            </p>
+            <p className="text-[10px] text-[var(--text-secondary)] truncate">
+              {isAr ? 'إدارة الكتالوج' : 'Manage catalog'}
+            </p>
           </div>
         </Link>
 
@@ -426,8 +451,12 @@ export function AdminOverview({ locale }: { locale: Locale }) {
             <Truck className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-extrabold text-[var(--text-main)] truncate">شحن المحافظات</p>
-            <p className="text-[10px] text-[var(--text-secondary)] truncate">أسعار التوصيل</p>
+            <p className="text-xs font-extrabold text-[var(--text-main)] truncate">
+              {isAr ? 'شحن المحافظات' : 'Shipping Zones'}
+            </p>
+            <p className="text-[10px] text-[var(--text-secondary)] truncate">
+              {isAr ? 'أسعار التوصيل' : 'Delivery rates'}
+            </p>
           </div>
         </Link>
       </div>

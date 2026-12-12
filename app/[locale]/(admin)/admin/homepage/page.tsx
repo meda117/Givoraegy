@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
+import { useLocale } from 'next-intl';
 import {
   MoveUp,
   MoveDown,
@@ -14,6 +15,7 @@ import {
   Search,
   ShoppingBag,
   X,
+  Languages,
 } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db, adminClientDb, adminAuth } from '@/lib/firebase/client';
@@ -23,32 +25,72 @@ import { Textarea } from '@/components/ui/textarea';
 import { ImageKitUploader } from '@/components/admin/media/imagekit-uploader';
 import type { Locale } from '@/types';
 import { DEFAULT_HERO_SLIDES, type HeroSlide } from '@/components/store/home/hero-banner';
-import type { AnnouncementBarConfig } from '@/components/store/layout/announcement-bar';
+import {
+  STALE_ANNOUNCEMENT_DEFAULTS,
+  type AnnouncementBarConfig,
+} from '@/components/store/layout/announcement-bar';
+
+const ARABIC_CHAR_REGEX = /[\u0600-\u06FF]/;
 
 const DEFAULT_ANNOUNCEMENT: AnnouncementBarConfig = {
   isVisible: true,
   mode: 'countdown',
-  boldText: { ar: 'عروض الموسم الحصرية', en: 'Season Special Offer' },
+  boldText: { ar: 'عروض جيفورا المميزة', en: 'Givora Special Offers' },
   subText: {
-    ar: 'شحن مجاني لكافة محافظات مصر للطلبات فوق 1000 ج.م',
-    en: 'Free shipping across Egypt on orders over 1000 EGP',
+    ar: 'توصيل سريع وآمن لكل محافظات مصر وتغليف شيك يوصلك لحد باب البيت',
+    en: 'Fast nationwide delivery across Egypt with stylish, protective packaging',
   },
-  badge: { ar: 'لفترة محدودة', en: 'Limited Time' },
+  badge: { ar: 'عروض جيفورا', en: 'Givora Specials' },
   link: '/trending-gifts',
   countdownEndDate: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16),
   messages: [
-    { ar: 'شحن مجاني وتوصيل سريع لكافة محافظات ومراكز مصر', en: 'Free shipping & fast delivery across all Egypt' },
+    { ar: 'شحن سريع وآمن لكل محافظات ومراكز مصر لحد باب البيت', en: 'Fast, secure shipping across all Egyptian governorates' },
     { ar: 'تشكيلة واسعة ومتجددة من أجدد المنتجات التريندي وبوكسات الهدايا', en: 'Curated trendy products & gift boxes' },
-    { ar: 'معاينة عند الاستلام وضمان استبدال فوري', en: 'Inspection on delivery & exchange guarantee' },
+    { ar: 'جودة مضمونة وتغليف شيك مع إمكانية الدفع عند الاستلام أو إنستاباي', en: 'Guaranteed quality, stylish packaging & flexible payment options' },
   ],
 };
 
+async function translateArToEn(text: string): Promise<string> {
+  const clean = text.trim();
+  if (!clean) return '';
+  try {
+    const res = await fetch('/api/translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: clean, from: 'ar', to: 'en' }),
+    });
+    if (!res.ok) return clean;
+    const data = await res.json();
+    return typeof data?.translatedText === 'string' && data.translatedText.trim()
+      ? data.translatedText.trim()
+      : clean;
+  } catch {
+    return clean;
+  }
+}
+
+function shouldAutoTranslateEn(
+  ar: string | undefined,
+  en: string | undefined,
+  staleAr?: Set<string>,
+  staleEn?: Set<string>
+): boolean {
+  const cleanAr = (ar || '').trim();
+  const cleanEn = (en || '').trim();
+  if (!cleanAr) return false;
+  if (!cleanEn) return true;
+  if (ARABIC_CHAR_REGEX.test(cleanEn)) return true;
+  if (staleAr && staleEn && !staleAr.has(cleanAr) && staleEn.has(cleanEn)) return true;
+  return false;
+}
+
 export default function AdminHomepageManagement() {
-  const isAr = true;
-  const locale: Locale = 'ar';
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
 
   const [activeTab, setActiveTab] = useState<'hero' | 'announcement' | 'sections'>('hero');
   const [isSaving, setIsSaving] = useState(false);
+  const [isTranslating, setIsTranslating] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   // 1. Hero Slides State
@@ -58,14 +100,15 @@ export default function AdminHomepageManagement() {
 
   // 2. Announcement Bar State
   const [announcement, setAnnouncement] = useState<AnnouncementBarConfig>(DEFAULT_ANNOUNCEMENT);
+  const [enTouched, setEnTouched] = useState<{ bold?: boolean; sub?: boolean; badge?: boolean }>({});
 
   // 3. Sections Ordering State
   const [sections, setSections] = useState([
-    { id: 'announcement', name: { ar: 'شريط الإعلانات العلوي وعداد العروض', en: 'Announcement Bar' }, isVisible: true, order: 1 },
+    { id: 'announcement', name: { ar: 'شريط الإعلانات العلوي وعداد العروض', en: 'Top Announcement Bar & Offer Timer' }, isVisible: true, order: 1 },
     { id: 'hero', name: { ar: 'بنارات الصفحة الرئيسية بعرض الشاشة', en: 'Full-Width Hero Banners' }, isVisible: true, order: 2 },
-    { id: 'categories', name: { ar: 'اختصارات الأقسام الرئيسية', en: 'Main Categories Shortcuts' }, isVisible: true, order: 3 },
+    { id: 'categories', name: { ar: 'اختصارات الأقسام الرئيسية', en: 'Main Category Shortcuts' }, isVisible: true, order: 3 },
     { id: 'showcases', name: { ar: 'معارض المنتجات حسب الأقسام', en: 'Category Product Showcases' }, isVisible: true, order: 4 },
-    { id: 'reviews', name: { ar: 'قسم آراء عملائنا (التقييمات المعتمدة)', en: 'Customer Reviews' }, isVisible: true, order: 5 },
+    { id: 'reviews', name: { ar: 'قسم آراء عملائنا (التقييمات المعتمدة)', en: 'Verified Customer Reviews' }, isVisible: true, order: 5 },
   ]);
 
   useEffect(() => {
@@ -80,7 +123,24 @@ export default function AdminHomepageManagement() {
 
     getDoc(doc(db, 'website_settings', 'announcement_bar')).then((snap) => {
       if (snap.exists()) {
-        setAnnouncement((prev) => ({ ...prev, ...(snap.data() as any) }));
+        const data = snap.data() as Partial<AnnouncementBarConfig>;
+        setAnnouncement((prev) => ({
+          ...prev,
+          ...data,
+          boldText: {
+            ar: data.boldText?.ar ?? prev.boldText.ar,
+            en: data.boldText?.en ?? prev.boldText.en,
+          },
+          subText: {
+            ar: data.subText?.ar ?? prev.subText.ar,
+            en: data.subText?.en ?? prev.subText.en,
+          },
+          badge: {
+            ar: data.badge?.ar ?? prev.badge?.ar ?? '',
+            en: data.badge?.en ?? prev.badge?.en ?? '',
+          },
+          messages: Array.isArray(data.messages) ? data.messages : prev.messages,
+        }));
       }
     });
   }, []);
@@ -118,28 +178,137 @@ export default function AdminHomepageManagement() {
       setTimeout(() => setSavedSuccess(false), 2500);
     } catch (err) {
       console.error('Failed to save hero slides:', err);
-      alert('حصل خطأ أثناء حفظ البانرات. تأكد من تسجيل الدخول كأدمن وجرب تاني.');
+      alert(
+        isAr
+          ? 'حصل خطأ أثناء حفظ البانرات. تأكد من تسجيل الدخول كأدمن وجرب تاني.'
+          : 'Failed to save hero banners. Please make sure you are signed in as admin and try again.'
+      );
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleAutoTranslateAnnouncement = async () => {
+    setIsTranslating(true);
+    try {
+      const [boldEn, subEn, badgeEn, translatedMessages] = await Promise.all([
+        translateArToEn(announcement.boldText.ar),
+        translateArToEn(announcement.subText.ar),
+        announcement.badge?.ar ? translateArToEn(announcement.badge.ar) : Promise.resolve(''),
+        Promise.all(
+          (announcement.messages || []).map(async (m) => ({
+            ar: m.ar,
+            en: m.ar.trim() ? await translateArToEn(m.ar) : '',
+          }))
+        ),
+      ]);
+
+      setAnnouncement((prev) => ({
+        ...prev,
+        boldText: { ...prev.boldText, en: boldEn },
+        subText: { ...prev.subText, en: subEn },
+        badge: { ar: prev.badge?.ar || '', en: badgeEn },
+        messages: translatedMessages,
+      }));
+      setEnTouched({ bold: true, sub: true, badge: true });
+    } finally {
+      setIsTranslating(false);
     }
   };
 
   const handleSaveAnnouncement = async () => {
     setIsSaving(true);
     try {
+      const next: AnnouncementBarConfig = {
+        ...announcement,
+        boldText: { ...announcement.boldText },
+        subText: { ...announcement.subText },
+        badge: { ar: announcement.badge?.ar || '', en: announcement.badge?.en || '' },
+        messages: (announcement.messages || []).map((m) => ({ ...m })),
+      };
+
+      // Auto-sync English whenever Arabic was edited and English is empty, contains Arabic, or still holds a stale default
+      const tasks: Promise<void>[] = [];
+
+      if (
+        !enTouched.bold &&
+        shouldAutoTranslateEn(
+          next.boldText.ar,
+          next.boldText.en,
+          STALE_ANNOUNCEMENT_DEFAULTS.boldAr,
+          STALE_ANNOUNCEMENT_DEFAULTS.boldEn
+        )
+      ) {
+        tasks.push(
+          translateArToEn(next.boldText.ar).then((en) => {
+            next.boldText.en = en;
+          })
+        );
+      }
+
+      if (
+        !enTouched.sub &&
+        shouldAutoTranslateEn(
+          next.subText.ar,
+          next.subText.en,
+          STALE_ANNOUNCEMENT_DEFAULTS.subAr,
+          STALE_ANNOUNCEMENT_DEFAULTS.subEn
+        )
+      ) {
+        tasks.push(
+          translateArToEn(next.subText.ar).then((en) => {
+            next.subText.en = en;
+          })
+        );
+      }
+
+      if (
+        next.badge &&
+        !enTouched.badge &&
+        shouldAutoTranslateEn(
+          next.badge.ar,
+          next.badge.en,
+          STALE_ANNOUNCEMENT_DEFAULTS.badgeAr,
+          STALE_ANNOUNCEMENT_DEFAULTS.badgeEn
+        )
+      ) {
+        tasks.push(
+          translateArToEn(next.badge.ar).then((en) => {
+            if (next.badge) next.badge.en = en;
+          })
+        );
+      }
+
+      if (next.messages && next.messages.length > 0) {
+        next.messages.forEach((m, idx) => {
+          if (shouldAutoTranslateEn(m.ar, m.en)) {
+            tasks.push(
+              translateArToEn(m.ar).then((en) => {
+                if (next.messages?.[idx]) next.messages[idx].en = en;
+              })
+            );
+          }
+        });
+      }
+
+      if (tasks.length > 0) {
+        await Promise.all(tasks);
+      }
+
       await setDoc(
         doc(getWriteDb(), 'website_settings', 'announcement_bar'),
         stripUndefinedDeep({
-          ...announcement,
+          ...next,
           updatedAt: new Date().toISOString(),
         }),
         { merge: true }
       );
+      setAnnouncement(next);
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 2500);
     } catch (err) {
       console.error('Failed to save announcement bar config:', err);
-      alert('حصل خطأ أثناء حفظ الشريط الإعلاني.');
+      alert(isAr ? 'حصل خطأ أثناء حفظ الشريط الإعلاني.' : 'Failed to save announcement bar settings.');
     } finally {
       setIsSaving(false);
     }
@@ -156,7 +325,7 @@ export default function AdminHomepageManagement() {
   };
 
   const deleteSlide = (id: string) => {
-    if (!confirm('هل أنت متأكد من حذف هذا البانر؟')) return;
+    if (!confirm(isAr ? 'هل أنت متأكد من حذف هذا البانر؟' : 'Are you sure you want to delete this banner?')) return;
     const filtered = slides.filter((s) => s.id !== id);
     handleSaveHeroSlides(filtered);
   };
@@ -165,8 +334,8 @@ export default function AdminHomepageManagement() {
     setEditingSlide({
       id: `slide_${Date.now()}`,
       badge: { ar: 'تشكيلة جديدة', en: 'New Collection' },
-      title: { ar: 'اكتب الجملة الرئيسية للبانر هنا', en: 'Hero Banner Headline' },
-      subtitle: { ar: 'جملة تعريفية قصيرة وجذابة تظهر تحت العنوان فوق البانر.', en: 'Short subtitle displayed over the banner.' },
+      title: { ar: 'اكتب الجملة الرئيسية للبانر هنا', en: '' },
+      subtitle: { ar: 'جملة تعريفية قصيرة وجذابة تظهر تحت العنوان فوق البانر.', en: '' },
       desktopImage: '',
       mobileImage: '',
       primaryCtaText: { ar: 'اطلب دلوقتي', en: 'Order Now' },
@@ -177,36 +346,90 @@ export default function AdminHomepageManagement() {
     setShowSlideModal(true);
   };
 
-  const handleSaveModalSlide = (e: React.FormEvent) => {
+  const handleAutoTranslateSlide = async () => {
+    if (!editingSlide) return;
+    setIsTranslating(true);
+    try {
+      const [titleEn, subtitleEn, badgeEn, primaryEn, secondaryEn] = await Promise.all([
+        translateArToEn(editingSlide.title.ar),
+        editingSlide.subtitle?.ar ? translateArToEn(editingSlide.subtitle.ar) : Promise.resolve(''),
+        editingSlide.badge?.ar ? translateArToEn(editingSlide.badge.ar) : Promise.resolve(''),
+        editingSlide.primaryCtaText?.ar ? translateArToEn(editingSlide.primaryCtaText.ar) : Promise.resolve('Order Now'),
+        editingSlide.secondaryCtaText?.ar ? translateArToEn(editingSlide.secondaryCtaText.ar) : Promise.resolve('Search Product'),
+      ]);
+      setEditingSlide((prev) =>
+        prev
+          ? {
+              ...prev,
+              title: { ...prev.title, en: titleEn },
+              subtitle: { ar: prev.subtitle?.ar || '', en: subtitleEn },
+              badge: { ar: prev.badge?.ar || '', en: badgeEn },
+              primaryCtaText: { ar: prev.primaryCtaText?.ar || 'اطلب دلوقتي', en: primaryEn },
+              secondaryCtaText: { ar: prev.secondaryCtaText?.ar || 'ابحث عن منتج', en: secondaryEn },
+            }
+          : prev
+      );
+    } finally {
+      setIsTranslating(false);
+    }
+  };
+
+  const handleSaveModalSlide = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingSlide) return;
     if (!editingSlide.desktopImage?.trim()) {
-      alert('من فضلك ارفع صورة للبانر أو ضع رابط الصورة الأول');
+      alert(isAr ? 'من فضلك ارفع صورة للبانر أو ضع رابط الصورة الأول' : 'Please upload a banner image or paste an image URL first.');
       return;
     }
 
-    const normalized: HeroSlide = {
-      ...editingSlide,
-      badge: editingSlide.badge || { ar: '', en: '' },
-      subtitle: editingSlide.subtitle || { ar: '', en: '' },
-      primaryCtaText: editingSlide.primaryCtaText?.ar
-        ? editingSlide.primaryCtaText
-        : { ar: 'اطلب دلوقتي', en: 'Order Now' },
-      primaryCtaLink: editingSlide.primaryCtaLink?.trim() || '#main-categories',
-      secondaryCtaText: editingSlide.secondaryCtaText?.ar
-        ? editingSlide.secondaryCtaText
-        : { ar: 'ابحث عن منتج', en: 'Search Product' },
-      secondaryCtaLink: editingSlide.secondaryCtaLink?.trim() || '/search',
-    };
+    setIsSaving(true);
+    try {
+      const titleEn = shouldAutoTranslateEn(editingSlide.title.ar, editingSlide.title.en)
+        ? await translateArToEn(editingSlide.title.ar)
+        : editingSlide.title.en;
 
-    const exists = slides.some((s) => s.id === normalized.id);
-    const updated = exists
-      ? slides.map((s) => (s.id === normalized.id ? normalized : s))
-      : [...slides, normalized];
+      const subtitleAr = editingSlide.subtitle?.ar || '';
+      const subtitleEn = shouldAutoTranslateEn(subtitleAr, editingSlide.subtitle?.en)
+        ? await translateArToEn(subtitleAr)
+        : editingSlide.subtitle?.en || '';
 
-    handleSaveHeroSlides(updated);
-    setShowSlideModal(false);
-    setEditingSlide(null);
+      const badgeAr = editingSlide.badge?.ar || '';
+      const badgeEn = shouldAutoTranslateEn(badgeAr, editingSlide.badge?.en)
+        ? await translateArToEn(badgeAr)
+        : editingSlide.badge?.en || '';
+
+      const primaryAr = editingSlide.primaryCtaText?.ar || 'اطلب دلوقتي';
+      const primaryEn = shouldAutoTranslateEn(primaryAr, editingSlide.primaryCtaText?.en)
+        ? await translateArToEn(primaryAr)
+        : editingSlide.primaryCtaText?.en || 'Order Now';
+
+      const secondaryAr = editingSlide.secondaryCtaText?.ar || 'ابحث عن منتج';
+      const secondaryEn = shouldAutoTranslateEn(secondaryAr, editingSlide.secondaryCtaText?.en)
+        ? await translateArToEn(secondaryAr)
+        : editingSlide.secondaryCtaText?.en || 'Search Product';
+
+      const normalized: HeroSlide = {
+        ...editingSlide,
+        title: { ar: editingSlide.title.ar, en: titleEn },
+        badge: { ar: badgeAr, en: badgeEn },
+        subtitle: { ar: subtitleAr, en: subtitleEn },
+        primaryCtaText: { ar: primaryAr, en: primaryEn },
+        primaryCtaLink: editingSlide.primaryCtaLink?.trim() || '#main-categories',
+        secondaryCtaText: { ar: secondaryAr, en: secondaryEn },
+        secondaryCtaLink: editingSlide.secondaryCtaLink?.trim() || '/search',
+      };
+
+      const exists = slides.some((s) => s.id === normalized.id);
+      const updated = exists
+        ? slides.map((s) => (s.id === normalized.id ? normalized : s))
+        : [...slides, normalized];
+
+      await handleSaveHeroSlides(updated);
+      setShowSlideModal(false);
+      setEditingSlide(null);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -215,17 +438,19 @@ export default function AdminHomepageManagement() {
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border-color)]">
         <div>
           <h1 className="text-xl sm:text-3xl font-bold text-[var(--text-main)]">
-            إدارة الصفحة الرئيسية والبنارات
+            {isAr ? 'إدارة الصفحة الرئيسية والبنارات' : 'Homepage & Banners Management'}
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
-            تحكم في بنارات العرض الكامل المتحركة، الجمل اللي بتظهر فوق كل بانر، وشريط الإعلانات العلوي
+            {isAr
+              ? 'تحكم في بنارات العرض الكامل المتحركة، الجمل اللي بتظهر فوق كل بانر، وشريط الإعلانات العلوي بالعربي والإنجليزي'
+              : 'Manage full-width hero banners, overlay copy, and the top announcement bar in both Arabic and English'}
           </p>
         </div>
 
         {savedSuccess && (
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 text-xs font-bold animate-in fade-in">
             <Check className="h-4 w-4" />
-            <span>تم الحفظ وتحديث المتجر بنجاح</span>
+            <span>{isAr ? 'تم الحفظ وتحديث المتجر بنجاح' : 'Saved & storefront updated'}</span>
           </span>
         )}
       </div>
@@ -242,7 +467,7 @@ export default function AdminHomepageManagement() {
           }`}
         >
           <ImageIcon className="h-4 w-4" />
-          <span>بنارات الواجهة الرئيسية</span>
+          <span>{isAr ? 'بنارات الواجهة الرئيسية' : 'Hero Banners'}</span>
           <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--bg-secondary)] font-mono">
             {slides.length}
           </span>
@@ -258,13 +483,13 @@ export default function AdminHomepageManagement() {
           }`}
         >
           <Bell className="h-4 w-4" />
-          <span>الشريط الإعلاني</span>
+          <span>{isAr ? 'الشريط الإعلاني' : 'Announcement Bar'}</span>
           <span
             className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
               announcement.isVisible ? 'bg-emerald-100 text-emerald-800' : 'bg-neutral-200 text-neutral-600'
             }`}
           >
-            {announcement.isVisible ? 'مفعل' : 'معطل'}
+            {announcement.isVisible ? (isAr ? 'مفعل' : 'Active') : (isAr ? 'معطل' : 'Hidden')}
           </span>
         </button>
 
@@ -278,7 +503,7 @@ export default function AdminHomepageManagement() {
           }`}
         >
           <Layout className="h-4 w-4" />
-          <span>ترتيب الأقسام</span>
+          <span>{isAr ? 'ترتيب الأقسام' : 'Sections Order'}</span>
         </button>
       </div>
 
@@ -288,10 +513,12 @@ export default function AdminHomepageManagement() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border-color)]">
             <div>
               <h2 className="text-base font-bold text-[var(--text-main)]">
-                بنارات الواجهة الرئيسية (عرض الشاشة الكامل)
+                {isAr ? 'بنارات الواجهة الرئيسية (عرض الشاشة الكامل)' : 'Full-Width Homepage Hero Banners'}
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                البانرات بتتقلب تلقائياً كل 5 ثواني وعليها الجمل والأزرار في المنتصف — ارفع صور بالعرض (أو صورة مخصصة للموبايل) واكتب الجمل اللي تحبها على كل بانر.
+                {isAr
+                  ? 'البانرات بتتقلب تلقائياً كل 5 ثواني وعليها الجمل والأزرار في المنتصف — ارفع صور بالعرض (أو صورة مخصصة للموبايل) واكتب الجمل بالعربي والإنجليزي.'
+                  : 'Banners rotate automatically every 5 seconds with centered copy & CTAs — upload desktop/mobile images and configure Arabic & English copy.'}
               </p>
             </div>
 
@@ -301,7 +528,7 @@ export default function AdminHomepageManagement() {
               leftIcon={<Plus className="h-4 w-4" />}
               className="font-bold text-xs shrink-0 self-start sm:self-auto"
             >
-              إضافة بانر جديد
+              {isAr ? 'إضافة بانر جديد' : 'Add New Banner'}
             </Button>
           </div>
 
@@ -312,21 +539,20 @@ export default function AdminHomepageManagement() {
                 key={slide.id || index}
                 className="p-4 sm:p-5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4"
               >
-                {/* Live Mini Banner Thumbnail */}
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 min-w-0 flex-1">
                   <div className="w-full sm:w-44 h-28 sm:h-24 rounded-xs bg-neutral-900 border border-[var(--border-color)] overflow-hidden relative flex-shrink-0">
                     {slide.desktopImage ? (
                       <>
-                        <Image src={slide.desktopImage} alt={slide.title.ar} fill className="object-cover" />
+                        <Image src={slide.desktopImage} alt={slide.title[locale] || slide.title.ar} fill className="object-cover" />
                         <div className="absolute inset-0 bg-black/45 flex flex-col items-center justify-center p-2 text-center">
                           <span className="text-[10px] font-extrabold text-white line-clamp-2 leading-tight">
-                            {slide.title.ar}
+                            {slide.title[locale] || slide.title.ar}
                           </span>
                         </div>
                       </>
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-neutral-400 text-xs">
-                        بدون صورة
+                        {isAr ? 'بدون صورة' : 'No image'}
                       </div>
                     )}
                     <span className="absolute top-1.5 start-1.5 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono font-bold">
@@ -335,25 +561,25 @@ export default function AdminHomepageManagement() {
                   </div>
 
                   <div className="space-y-1 min-w-0 flex-1">
-                    {slide.badge?.ar && (
+                    {(slide.badge?.[locale] || slide.badge?.ar) && (
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-secondary)] inline-block">
-                        {slide.badge.ar}
+                        {slide.badge?.[locale] || slide.badge?.ar}
                       </span>
                     )}
                     <h3 className="text-sm font-bold text-[var(--text-main)] line-clamp-1">
-                      {slide.title.ar}
+                      {slide.title[locale] || slide.title.ar}
                     </h3>
-                    {slide.subtitle?.ar && (
+                    {(slide.subtitle?.[locale] || slide.subtitle?.ar) && (
                       <p className="text-xs text-[var(--text-secondary)] line-clamp-2">
-                        {slide.subtitle.ar}
+                        {slide.subtitle?.[locale] || slide.subtitle?.ar}
                       </p>
                     )}
                     <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-[var(--text-secondary)]">
                       <span className="px-2 py-0.5 rounded bg-[var(--bg-secondary)] font-semibold">
-                        الزر 1: {slide.primaryCtaText?.ar || 'اطلب دلوقتي'} ({slide.primaryCtaLink || '#main-categories'})
+                        {isAr ? 'الزر 1:' : 'CTA 1:'} {slide.primaryCtaText?.[locale] || slide.primaryCtaText?.ar || (isAr ? 'اطلب دلوقتي' : 'Order Now')} ({slide.primaryCtaLink || '#main-categories'})
                       </span>
                       <span className="px-2 py-0.5 rounded bg-[var(--bg-secondary)] font-semibold">
-                        الزر 2: {slide.secondaryCtaText?.ar || 'ابحث عن منتج'}
+                        {isAr ? 'الزر 2:' : 'CTA 2:'} {slide.secondaryCtaText?.[locale] || slide.secondaryCtaText?.ar || (isAr ? 'ابحث عن منتج' : 'Search Product')}
                       </span>
                     </div>
                   </div>
@@ -366,7 +592,7 @@ export default function AdminHomepageManagement() {
                     disabled={index === 0}
                     onClick={() => moveSlide(index, 'up')}
                     className="p-2 rounded border border-[var(--border-color)] hover:bg-[var(--bg-secondary)] disabled:opacity-30 cursor-pointer"
-                    title="تحريك لأعلى"
+                    title={isAr ? 'تحريك لأعلى' : 'Move Up'}
                   >
                     <MoveUp className="h-4 w-4" />
                   </button>
@@ -375,7 +601,7 @@ export default function AdminHomepageManagement() {
                     disabled={index === slides.length - 1}
                     onClick={() => moveSlide(index, 'down')}
                     className="p-2 rounded border border-[var(--border-color)] hover:bg-[var(--bg-secondary)] disabled:opacity-30 cursor-pointer"
-                    title="تحريك لأسفل"
+                    title={isAr ? 'تحريك لأسفل' : 'Move Down'}
                   >
                     <MoveDown className="h-4 w-4" />
                   </button>
@@ -398,14 +624,14 @@ export default function AdminHomepageManagement() {
                     leftIcon={<Edit className="h-3.5 w-3.5" />}
                     className="text-xs"
                   >
-                    تعديل
+                    {isAr ? 'تعديل' : 'Edit'}
                   </Button>
 
                   <button
                     type="button"
                     onClick={() => deleteSlide(slide.id)}
                     className="p-2 text-[var(--text-secondary)] hover:text-red-500 rounded cursor-pointer"
-                    title="حذف البانر"
+                    title={isAr ? 'حذف البانر' : 'Delete Banner'}
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -420,13 +646,13 @@ export default function AdminHomepageManagement() {
               <div className="bg-[var(--card-bg)] w-full max-w-2xl rounded-sm border border-[var(--border-color)] p-4 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto space-y-5">
                 <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]">
                   <h3 className="text-base font-bold text-[var(--text-main)]">
-                    تخصيص البانر والنصوص اللي فوقه
+                    {isAr ? 'تخصيص البانر والنصوص (عربي وإنجليزي)' : 'Customize Banner & Copy (AR & EN)'}
                   </h3>
                   <button
                     type="button"
                     onClick={() => setShowSlideModal(false)}
                     className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-main)] cursor-pointer"
-                    aria-label="إغلاق"
+                    aria-label={isAr ? 'إغلاق' : 'Close'}
                   >
                     <X className="h-5 w-5" />
                   </button>
@@ -443,41 +669,40 @@ export default function AdminHomepageManagement() {
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-neutral-500 text-xs">
-                      ارفع صورة البانر لمعاينة الشكل الحقيقي
+                      {isAr ? 'ارفع صورة البانر لمعاينة الشكل الحقيقي' : 'Upload a banner image to preview'}
                     </div>
                   )}
                   <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/45 to-black/75 flex flex-col items-center justify-center text-center p-4 space-y-2">
-                    {editingSlide.badge?.ar && (
+                    {(editingSlide.badge?.[locale] || editingSlide.badge?.ar) && (
                       <span className="px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-[10px] font-bold text-white">
-                        {editingSlide.badge.ar}
+                        {editingSlide.badge?.[locale] || editingSlide.badge?.ar}
                       </span>
                     )}
                     <h4 className="text-base sm:text-xl font-extrabold text-white leading-snug max-w-md line-clamp-2">
-                      {editingSlide.title.ar || 'عنوان البانر الرئيسي'}
+                      {editingSlide.title[locale] || editingSlide.title.ar || (isAr ? 'عنوان البانر الرئيسي' : 'Banner Headline')}
                     </h4>
-                    {editingSlide.subtitle?.ar && (
+                    {(editingSlide.subtitle?.[locale] || editingSlide.subtitle?.ar) && (
                       <p className="text-[11px] text-white/85 max-w-sm line-clamp-2">
-                        {editingSlide.subtitle.ar}
+                        {editingSlide.subtitle?.[locale] || editingSlide.subtitle?.ar}
                       </p>
                     )}
                     <div className="flex items-center gap-2 pt-1">
                       <span className="inline-flex items-center gap-1 px-3 py-1 rounded-xs bg-white text-black text-[11px] font-extrabold">
                         <ShoppingBag className="h-3 w-3" />
-                        {editingSlide.primaryCtaText?.ar || 'اطلب دلوقتي'}
+                        {editingSlide.primaryCtaText?.[locale] || editingSlide.primaryCtaText?.ar || (isAr ? 'اطلب دلوقتي' : 'Order Now')}
                       </span>
                       <span className="inline-flex items-center gap-1 px-3 py-1 rounded-xs bg-white/15 border border-white/40 text-white text-[11px] font-bold">
                         <Search className="h-3 w-3" />
-                        {editingSlide.secondaryCtaText?.ar || 'ابحث عن منتج'}
+                        {editingSlide.secondaryCtaText?.[locale] || editingSlide.secondaryCtaText?.ar || (isAr ? 'ابحث عن منتج' : 'Search Product')}
                       </span>
                     </div>
                   </div>
                 </div>
 
                 <form onSubmit={handleSaveModalSlide} className="space-y-4">
-                  {/* Direct Fast Image Upload for Desktop Banner */}
                   <div className="space-y-2">
                     <ImageKitUploader
-                      label="صورة البانر الرئيسية (ارفع صورة بعرض الشاشة — ضغط ورفع فوري) *"
+                      label={isAr ? 'صورة البانر الرئيسية (ارفع صورة بعرض الشاشة — ضغط ورفع فوري) *' : 'Desktop Banner Image (Full-width upload) *'}
                       folder="/givora/banners"
                       accept="image/*"
                       maxDimension={1920}
@@ -489,20 +714,20 @@ export default function AdminHomepageManagement() {
                       }
                     />
                     <Input
-                      label="أو الصق رابط الصورة مباشرة"
+                      label={isAr ? 'أو الصق رابط الصورة مباشرة' : 'Or paste image URL directly'}
                       value={editingSlide.desktopImage || ''}
                       onChange={(e) =>
                         setEditingSlide({ ...editingSlide, desktopImage: e.target.value })
                       }
                       placeholder="https://ik.imagekit.io/..."
+                      dir="ltr"
                       required
                     />
                   </div>
 
-                  {/* Optional Separate Mobile Banner Image */}
                   <div className="space-y-2 p-3 rounded-sm bg-[var(--bg-secondary)]/50 border border-[var(--border-color)]">
                     <ImageKitUploader
-                      label="صورة مخصصة للموبايل (اختياري — لو سبتها فاضية هتظهر نفس الصورة الأساسية)"
+                      label={isAr ? 'صورة مخصصة للموبايل (اختياري — لو سبتها فاضية هتظهر نفس الصورة الأساسية)' : 'Optional Mobile Banner Image (falls back to desktop image if empty)'}
                       folder="/givora/banners/mobile"
                       accept="image/*"
                       maxDimension={1200}
@@ -516,113 +741,185 @@ export default function AdminHomepageManagement() {
                     {editingSlide.mobileImage && (
                       <div className="flex items-center justify-between text-xs pt-1">
                         <span className="text-emerald-600 dark:text-emerald-400 font-bold truncate max-w-[240px]">
-                          تم إضافة صورة مخصصة للموبايل
+                          {isAr ? 'تم إضافة صورة مخصصة للموبايل' : 'Custom mobile image attached'}
                         </span>
                         <button
                           type="button"
                           onClick={() => setEditingSlide({ ...editingSlide, mobileImage: '' })}
                           className="text-red-500 hover:underline font-bold cursor-pointer"
                         >
-                          إزالة
+                          {isAr ? 'إزالة' : 'Remove'}
                         </button>
                       </div>
                     )}
                   </div>
 
-                  {/* Text over banner */}
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-xs font-bold text-[var(--text-main)]">
+                      {isAr ? 'نصوص البانر (عربي وإنجليزي)' : 'Banner Copy (Arabic & English)'}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      isLoading={isTranslating}
+                      onClick={handleAutoTranslateSlide}
+                      leftIcon={<Languages className="h-3.5 w-3.5" />}
+                      className="text-xs"
+                    >
+                      {isAr ? 'ترجمة تلقائية للإنجليزية' : 'Auto-Translate to English'}
+                    </Button>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="sm:col-span-2">
-                      <Input
-                        label="الجملة الرئيسية فوق البانر (Headline) *"
-                        value={editingSlide.title.ar}
-                        onChange={(e) =>
-                          setEditingSlide({
-                            ...editingSlide,
-                            title: { ar: e.target.value, en: editingSlide.title.en || e.target.value },
-                          })
-                        }
-                        placeholder="مثال: كل اللي يعجبك ويكمّل ذوقك.. في مكان واحد"
-                        required
-                      />
-                    </div>
+                    <Input
+                      label={isAr ? 'الجملة الرئيسية (عربي) *' : 'Headline (Arabic) *'}
+                      value={editingSlide.title.ar}
+                      onChange={(e) =>
+                        setEditingSlide({
+                          ...editingSlide,
+                          title: { ...editingSlide.title, ar: e.target.value },
+                        })
+                      }
+                      placeholder="مثال: كل اللي يعجبك ويكمّل ذوقك.. في مكان واحد"
+                      dir="rtl"
+                      required
+                    />
+                    <Input
+                      label={isAr ? 'الجملة الرئيسية (إنجليزي)' : 'Headline (English)'}
+                      value={editingSlide.title.en}
+                      onChange={(e) =>
+                        setEditingSlide({
+                          ...editingSlide,
+                          title: { ...editingSlide.title, en: e.target.value },
+                        })
+                      }
+                      placeholder="Auto-translated on save if left blank"
+                      dir="ltr"
+                    />
 
-                    <div className="sm:col-span-2">
-                      <Textarea
-                        label="الجملة الفرعية تحت العنوان (Subtitle - اختياري)"
-                        value={editingSlide.subtitle?.ar || ''}
-                        onChange={(e) =>
-                          setEditingSlide({
-                            ...editingSlide,
-                            subtitle: {
-                              ar: e.target.value,
-                              en: editingSlide.subtitle?.en || e.target.value,
-                            },
-                          })
-                        }
-                        rows={2}
-                      />
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <Input
-                        label="شارة صغيرة فوق العنوان (Badge - اختياري)"
-                        value={editingSlide.badge?.ar || ''}
-                        onChange={(e) =>
-                          setEditingSlide({
-                            ...editingSlide,
-                            badge: {
-                              ar: e.target.value,
-                              en: editingSlide.badge?.en || e.target.value,
-                            },
-                          })
-                        }
-                        placeholder="مثال: تشكيلة 2026 الجديدة"
-                      />
-                    </div>
+                    <Textarea
+                      label={isAr ? 'الجملة الفرعية (عربي - اختياري)' : 'Subtitle (Arabic - Optional)'}
+                      value={editingSlide.subtitle?.ar || ''}
+                      onChange={(e) =>
+                        setEditingSlide({
+                          ...editingSlide,
+                          subtitle: { ar: e.target.value, en: editingSlide.subtitle?.en || '' },
+                        })
+                      }
+                      dir="rtl"
+                      rows={2}
+                    />
+                    <Textarea
+                      label={isAr ? 'الجملة الفرعية (إنجليزي - اختياري)' : 'Subtitle (English - Optional)'}
+                      value={editingSlide.subtitle?.en || ''}
+                      onChange={(e) =>
+                        setEditingSlide({
+                          ...editingSlide,
+                          subtitle: { ar: editingSlide.subtitle?.ar || '', en: e.target.value },
+                        })
+                      }
+                      dir="ltr"
+                      rows={2}
+                    />
 
                     <Input
-                      label="نص الزر الأساسي"
+                      label={isAr ? 'الشارة الصغيرة (عربي - اختياري)' : 'Badge (Arabic - Optional)'}
+                      value={editingSlide.badge?.ar || ''}
+                      onChange={(e) =>
+                        setEditingSlide({
+                          ...editingSlide,
+                          badge: { ar: e.target.value, en: editingSlide.badge?.en || '' },
+                        })
+                      }
+                      placeholder="مثال: تشكيلة 2026 الجديدة"
+                      dir="rtl"
+                    />
+                    <Input
+                      label={isAr ? 'الشارة الصغيرة (إنجليزي - اختياري)' : 'Badge (English - Optional)'}
+                      value={editingSlide.badge?.en || ''}
+                      onChange={(e) =>
+                        setEditingSlide({
+                          ...editingSlide,
+                          badge: { ar: editingSlide.badge?.ar || '', en: e.target.value },
+                        })
+                      }
+                      placeholder="e.g. New 2026 Collection"
+                      dir="ltr"
+                    />
+
+                    <Input
+                      label={isAr ? 'نص الزر الأساسي (عربي)' : 'Primary CTA (Arabic)'}
                       value={editingSlide.primaryCtaText?.ar || 'اطلب دلوقتي'}
                       onChange={(e) =>
                         setEditingSlide({
                           ...editingSlide,
-                          primaryCtaText: { ar: e.target.value, en: 'Order Now' },
+                          primaryCtaText: { ar: e.target.value, en: editingSlide.primaryCtaText?.en || '' },
                         })
                       }
+                      dir="rtl"
                     />
                     <Input
-                      label="وجهة الزر الأساسي (#main-categories للأقسام)"
+                      label={isAr ? 'نص الزر الأساسي (إنجليزي)' : 'Primary CTA (English)'}
+                      value={editingSlide.primaryCtaText?.en || ''}
+                      onChange={(e) =>
+                        setEditingSlide({
+                          ...editingSlide,
+                          primaryCtaText: { ar: editingSlide.primaryCtaText?.ar || 'اطلب دلوقتي', en: e.target.value },
+                        })
+                      }
+                      placeholder="Order Now"
+                      dir="ltr"
+                    />
+
+                    <Input
+                      label={isAr ? 'وجهة الزر الأساسي' : 'Primary CTA Link'}
                       value={editingSlide.primaryCtaLink || '#main-categories'}
                       onChange={(e) =>
                         setEditingSlide({ ...editingSlide, primaryCtaLink: e.target.value })
                       }
-                    />
-
-                    <Input
-                      label="نص الزر الثانوي"
-                      value={editingSlide.secondaryCtaText?.ar || 'ابحث عن منتج'}
-                      onChange={(e) =>
-                        setEditingSlide({
-                          ...editingSlide,
-                          secondaryCtaText: { ar: e.target.value, en: 'Search Product' },
-                        })
-                      }
+                      dir="ltr"
                     />
                     <Input
-                      label="وجهة الزر الثانوي"
+                      label={isAr ? 'وجهة الزر الثانوي' : 'Secondary CTA Link'}
                       value={editingSlide.secondaryCtaLink || '/search'}
                       onChange={(e) =>
                         setEditingSlide({ ...editingSlide, secondaryCtaLink: e.target.value })
                       }
+                      dir="ltr"
+                    />
+
+                    <Input
+                      label={isAr ? 'نص الزر الثانوي (عربي)' : 'Secondary CTA (Arabic)'}
+                      value={editingSlide.secondaryCtaText?.ar || 'ابحث عن منتج'}
+                      onChange={(e) =>
+                        setEditingSlide({
+                          ...editingSlide,
+                          secondaryCtaText: { ar: e.target.value, en: editingSlide.secondaryCtaText?.en || '' },
+                        })
+                      }
+                      dir="rtl"
+                    />
+                    <Input
+                      label={isAr ? 'نص الزر الثانوي (إنجليزي)' : 'Secondary CTA (English)'}
+                      value={editingSlide.secondaryCtaText?.en || ''}
+                      onChange={(e) =>
+                        setEditingSlide({
+                          ...editingSlide,
+                          secondaryCtaText: { ar: editingSlide.secondaryCtaText?.ar || 'ابحث عن منتج', en: e.target.value },
+                        })
+                      }
+                      placeholder="Search Product"
+                      dir="ltr"
                     />
                   </div>
 
                   <div className="flex justify-end gap-2 pt-4 border-t border-[var(--border-color)]">
                     <Button type="button" variant="outline" onClick={() => setShowSlideModal(false)}>
-                      إلغاء
+                      {isAr ? 'إلغاء' : 'Cancel'}
                     </Button>
                     <Button type="submit" isLoading={isSaving} className="font-bold">
-                      حفظ البانر وتحديث الموقع
+                      {isAr ? 'حفظ البانر وتحديث الموقع' : 'Save Banner & Update Store'}
                     </Button>
                   </div>
                 </form>
@@ -638,16 +935,20 @@ export default function AdminHomepageManagement() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border-color)]">
             <div>
               <h2 className="text-base font-bold text-[var(--text-main)]">
-                إعدادات الشريط الإعلاني العلوي وعداد العروض
+                {isAr ? 'إعدادات الشريط الإعلاني العلوي وعداد العروض' : 'Top Announcement Bar & Offer Timer'}
               </h2>
               <p className="text-xs text-[var(--text-secondary)]">
-                تحكم في ظهور الشريط ونمط العرض (ثابت، شريط متحرك، سلايدر، أو عداد عروض تنازلي)
+                {isAr
+                  ? 'اكتب النص العربي والإنجليزي بنفسك أو اضغط ترجمة تلقائية — ولن تتغير أي أرقام أو تفاصيل عند التحويل للإنجليزية.'
+                  : 'Edit Arabic & English copy directly or click Auto-Translate — numbers and offer details stay 100% accurate across languages.'}
               </p>
             </div>
 
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-[var(--text-main)]">
-                {announcement.isVisible ? 'الشريط ظاهر بالموقع' : 'الشريط مخفي'}
+                {announcement.isVisible
+                  ? (isAr ? 'الشريط ظاهر بالموقع' : 'Bar Visible')
+                  : (isAr ? 'الشريط مخفي' : 'Bar Hidden')}
               </span>
               <button
                 type="button"
@@ -667,14 +968,30 @@ export default function AdminHomepageManagement() {
 
           <div className="space-y-2">
             <label className="text-xs font-bold text-[var(--text-main)] block">
-              نمط الشريط الإعلاني
+              {isAr ? 'نمط الشريط الإعلاني' : 'Announcement Bar Mode'}
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {[
-                { id: 'countdown', label: 'عداد عروض تنازلي', desc: 'ساعات : دقائق : ثواني' },
-                { id: 'fixed', label: 'شريط ثابت بولد', desc: 'جملة إعلانية بارزة' },
-                { id: 'ticker', label: 'شريط متحرك (ماركي)', desc: 'نصوص تتحرك بنعومة' },
-                { id: 'slider', label: 'سلايدر متقلب', desc: 'تبديل كل 4 ثواني' },
+                {
+                  id: 'countdown',
+                  label: isAr ? 'عداد عروض تنازلي' : 'Countdown Timer',
+                  desc: isAr ? 'ساعات : دقائق : ثواني' : 'Hours : Minutes : Seconds',
+                },
+                {
+                  id: 'fixed',
+                  label: isAr ? 'شريط ثابت بولد' : 'Static Bold Bar',
+                  desc: isAr ? 'جملة إعلانية بارزة' : 'Single highlighted promo line',
+                },
+                {
+                  id: 'ticker',
+                  label: isAr ? 'شريط متحرك (ماركي)' : 'Scrolling Ticker',
+                  desc: isAr ? 'نصوص تتحرك بنعومة' : 'Smooth scrolling marquee',
+                },
+                {
+                  id: 'slider',
+                  label: isAr ? 'سلايدر متقلب' : 'Rotating Slider',
+                  desc: isAr ? 'تبديل كل 4 ثواني' : 'Cycles every 4.5 seconds',
+                },
               ].map((m) => (
                 <button
                   key={m.id}
@@ -693,69 +1010,212 @@ export default function AdminHomepageManagement() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+          {/* Bilingual Copy Controls + Auto Translate Button */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-color)]">
+            <span className="text-xs font-bold text-[var(--text-main)]">
+              {isAr ? 'نصوص الشريط الإعلاني (عربي + إنجليزي)' : 'Announcement Copy (Arabic & English)'}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              isLoading={isTranslating}
+              onClick={handleAutoTranslateAnnouncement}
+              leftIcon={<Languages className="h-3.5 w-3.5" />}
+              className="text-xs font-bold"
+            >
+              {isAr ? 'ترجمة العربي للإنجليزية تلقائياً' : 'Auto-Translate Arabic to English'}
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
-              label="النص العريض البولد (Bold Headline)"
+              label={isAr ? 'النص العريض البولد (عربي) *' : 'Bold Headline (Arabic) *'}
               value={announcement.boldText.ar}
-              onChange={(e) =>
+              onChange={(e) => {
+                setEnTouched((prev) => ({ ...prev, bold: false }));
                 setAnnouncement({
                   ...announcement,
-                  boldText: { ...announcement.boldText, ar: e.target.value },
-                })
-              }
+                  boldText: { ar: e.target.value, en: '' },
+                });
+              }}
+              dir="rtl"
               required
             />
 
             <Input
-              label="شارة العرض (Badge)"
-              value={announcement.badge?.ar || ''}
-              onChange={(e) =>
+              label={isAr ? 'النص العريض البولد (إنجليزي)' : 'Bold Headline (English)'}
+              value={announcement.boldText.en}
+              onChange={(e) => {
+                setEnTouched((prev) => ({ ...prev, bold: true }));
                 setAnnouncement({
                   ...announcement,
-                  badge: { ar: e.target.value, en: e.target.value },
-                })
-              }
+                  boldText: { ...announcement.boldText, en: e.target.value },
+                });
+              }}
+              placeholder={isAr ? 'يُترجم تلقائياً عند الحفظ لو تُرك فارغاً' : 'Auto-translated on save if left blank'}
+              dir="ltr"
             />
 
-            <div className="sm:col-span-2">
-              <Input
-                label="النص التفصيلي المصاحب"
-                value={announcement.subText.ar}
-                onChange={(e) =>
-                  setAnnouncement({
-                    ...announcement,
-                    subText: { ...announcement.subText, ar: e.target.value },
-                  })
-                }
-                required
-              />
-            </div>
+            <Input
+              label={isAr ? 'شارة العرض (عربي - اختياري)' : 'Offer Badge (Arabic - Optional)'}
+              value={announcement.badge?.ar || ''}
+              onChange={(e) => {
+                setEnTouched((prev) => ({ ...prev, badge: false }));
+                setAnnouncement({
+                  ...announcement,
+                  badge: { ar: e.target.value, en: '' },
+                });
+              }}
+              dir="rtl"
+            />
 
             <Input
-              label="رابط الزر / التوجيه"
+              label={isAr ? 'شارة العرض (إنجليزي - اختياري)' : 'Offer Badge (English - Optional)'}
+              value={announcement.badge?.en || ''}
+              onChange={(e) => {
+                setEnTouched((prev) => ({ ...prev, badge: true }));
+                setAnnouncement({
+                  ...announcement,
+                  badge: { ar: announcement.badge?.ar || '', en: e.target.value },
+                });
+              }}
+              placeholder={isAr ? 'يُترجم تلقائياً عند الحفظ' : 'Auto-translated on save'}
+              dir="ltr"
+            />
+
+            <Input
+              label={isAr ? 'النص التفصيلي المصاحب (عربي) *' : 'Supporting Text (Arabic) *'}
+              value={announcement.subText.ar}
+              onChange={(e) => {
+                setEnTouched((prev) => ({ ...prev, sub: false }));
+                setAnnouncement({
+                  ...announcement,
+                  subText: { ar: e.target.value, en: '' },
+                });
+              }}
+              dir="rtl"
+              required
+            />
+
+            <Input
+              label={isAr ? 'النص التفصيلي المصاحب (إنجليزي)' : 'Supporting Text (English)'}
+              value={announcement.subText.en}
+              onChange={(e) => {
+                setEnTouched((prev) => ({ ...prev, sub: true }));
+                setAnnouncement({
+                  ...announcement,
+                  subText: { ...announcement.subText, en: e.target.value },
+                });
+              }}
+              placeholder={isAr ? 'يُترجم تلقائياً عند الحفظ لو تُرك فارغاً' : 'Auto-translated on save if left blank'}
+              dir="ltr"
+            />
+
+            <Input
+              label={isAr ? 'رابط الزر / التوجيه' : 'Target Link / URL'}
               value={announcement.link || ''}
               onChange={(e) => setAnnouncement({ ...announcement, link: e.target.value })}
               placeholder="/trending-gifts"
+              dir="ltr"
             />
 
             {announcement.mode === 'countdown' && (
               <Input
-                label="تاريخ ووقت انتهاء العرض"
+                label={isAr ? 'تاريخ ووقت انتهاء العرض' : 'Countdown End Date & Time'}
                 type="datetime-local"
                 value={announcement.countdownEndDate || ''}
                 onChange={(e) =>
                   setAnnouncement({ ...announcement, countdownEndDate: e.target.value })
                 }
+                dir="ltr"
                 required
               />
             )}
           </div>
 
-          <div className="p-4 rounded-xs border border-[var(--border-color)] bg-[var(--bg-secondary)] space-y-2">
+          {/* Slider / Ticker Additional Messages Editor */}
+          {(announcement.mode === 'slider' || announcement.mode === 'ticker') && (
+            <div className="space-y-3 pt-4 border-t border-[var(--border-color)]">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-xs font-bold text-[var(--text-main)]">
+                    {isAr ? 'رسائل الشريط المتحرك / السلايدر' : 'Slider / Ticker Messages'}
+                  </h3>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    {isAr
+                      ? 'أضف أو عدّل الجمل التي تدور داخل الشريط بالعربي والإنجليزي.'
+                      : 'Add or edit the rotating sentences shown in slider or ticker mode.'}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  leftIcon={<Plus className="h-3.5 w-3.5" />}
+                  onClick={() =>
+                    setAnnouncement((prev) => ({
+                      ...prev,
+                      messages: [...(prev.messages || []), { ar: '', en: '' }],
+                    }))
+                  }
+                >
+                  {isAr ? 'إضافة رسالة' : 'Add Message'}
+                </Button>
+              </div>
+
+              <div className="space-y-2.5">
+                {(announcement.messages || []).map((msg, idx) => (
+                  <div
+                    key={idx}
+                    className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 items-end p-3 rounded-xs border border-[var(--border-color)] bg-[var(--bg-secondary)]/50"
+                  >
+                    <Input
+                      label={`${isAr ? 'الرسالة' : 'Message'} #${idx + 1} (${isAr ? 'عربي' : 'AR'})`}
+                      value={msg.ar}
+                      onChange={(e) => {
+                        const updated = [...(announcement.messages || [])];
+                        updated[idx] = { ar: e.target.value, en: '' };
+                        setAnnouncement({ ...announcement, messages: updated });
+                      }}
+                      dir="rtl"
+                    />
+                    <Input
+                      label={`${isAr ? 'الرسالة' : 'Message'} #${idx + 1} (${isAr ? 'إنجليزي' : 'EN'})`}
+                      value={msg.en}
+                      onChange={(e) => {
+                        const updated = [...(announcement.messages || [])];
+                        updated[idx] = { ...updated[idx], en: e.target.value };
+                        setAnnouncement({ ...announcement, messages: updated });
+                      }}
+                      placeholder={isAr ? 'يُترجم تلقائياً عند الحفظ' : 'Auto-translated on save'}
+                      dir="ltr"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const updated = (announcement.messages || []).filter((_, i) => i !== idx);
+                        setAnnouncement({ ...announcement, messages: updated });
+                      }}
+                      className="p-2.5 text-neutral-400 hover:text-red-500 rounded cursor-pointer"
+                      title={isAr ? 'حذف الرسالة' : 'Delete message'}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Dual Live Preview (AR + EN) */}
+          <div className="p-4 rounded-xs border border-[var(--border-color)] bg-[var(--bg-secondary)] space-y-3">
             <span className="text-[11px] font-bold text-[var(--text-secondary)] uppercase tracking-wider block">
-              معاينة حية كما ستظهر للزوار في قمة الموقع:
+              {isAr ? 'معاينة حية للغتين كما ستظهر للزوار:' : 'Live Bilingual Preview (Arabic & English):'}
             </span>
-            <div className="bg-neutral-950 text-white p-2.5 rounded-xs text-xs font-bold flex flex-wrap items-center justify-center gap-2 text-center">
+
+            <div dir="rtl" className="bg-neutral-950 text-white p-2.5 rounded-xs text-xs font-bold flex flex-wrap items-center justify-center gap-2 text-center">
+              <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/15 text-neutral-300 font-mono">AR</span>
               {announcement.badge?.ar && (
                 <span className="bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full text-[10px]">
                   {announcement.badge.ar}
@@ -763,6 +1223,26 @@ export default function AdminHomepageManagement() {
               )}
               <span className="font-extrabold">{announcement.boldText.ar}:</span>
               <span className="text-neutral-300 font-normal">{announcement.subText.ar}</span>
+              {announcement.mode === 'countdown' && (
+                <span className="bg-neutral-900 border border-neutral-800 px-2 py-0.5 text-amber-300 rounded font-mono" dir="ltr">
+                  23:59:59
+                </span>
+              )}
+            </div>
+
+            <div dir="ltr" className="bg-neutral-950 text-white p-2.5 rounded-xs text-xs font-bold flex flex-wrap items-center justify-center gap-2 text-center">
+              <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/15 text-neutral-300 font-mono">EN</span>
+              {(announcement.badge?.en || announcement.badge?.ar) && (
+                <span className="bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full text-[10px]">
+                  {announcement.badge?.en || `(${isAr ? 'سيُترجم تلقائياً' : 'auto-translated on save'})`}
+                </span>
+              )}
+              <span className="font-extrabold">
+                {announcement.boldText.en || `(${isAr ? 'سيُترجم تلقائياً عند الحفظ' : 'auto-translated on save'})`}:
+              </span>
+              <span className="text-neutral-300 font-normal">
+                {announcement.subText.en || ''}
+              </span>
               {announcement.mode === 'countdown' && (
                 <span className="bg-neutral-900 border border-neutral-800 px-2 py-0.5 text-amber-300 rounded font-mono">
                   23:59:59
@@ -780,7 +1260,7 @@ export default function AdminHomepageManagement() {
               className="font-bold px-8 w-full sm:w-auto"
               rightIcon={<Check className="h-4 w-4" />}
             >
-              حفظ إعدادات الشريط الإعلاني
+              {isAr ? 'حفظ إعدادات الشريط الإعلاني' : 'Save Announcement Bar Settings'}
             </Button>
           </div>
         </div>
@@ -791,10 +1271,12 @@ export default function AdminHomepageManagement() {
         <div className="bg-[var(--card-bg)] p-4 sm:p-6 rounded-sm border border-[var(--border-color)] shadow-xs space-y-4">
           <div className="pb-3 border-b border-[var(--border-color)]">
             <h2 className="text-base font-bold text-[var(--text-main)]">
-              ترتيب وتفعيل أقسام الصفحة الرئيسية
+              {isAr ? 'ترتيب وتفعيل أقسام الصفحة الرئيسية' : 'Homepage Sections Order & Visibility'}
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              تحكم في إظهار أو إخفاء أي قسم أو إعادة ترتيب تسلسله بالصفحة الرئيسية
+              {isAr
+                ? 'تحكم في إظهار أو إخفاء أي قسم أو إعادة ترتيب تسلسله بالصفحة الرئيسية'
+                : 'Show, hide, or reorder homepage sections'}
             </p>
           </div>
 
@@ -809,7 +1291,7 @@ export default function AdminHomepageManagement() {
                     {idx + 1}
                   </span>
                   <span className="text-sm font-bold text-[var(--text-main)]">
-                    {section.name.ar}
+                    {section.name[locale]}
                   </span>
                 </div>
 
@@ -857,7 +1339,7 @@ export default function AdminHomepageManagement() {
                         : 'bg-neutral-100 text-neutral-500 border-neutral-300 dark:bg-neutral-800'
                     }`}
                   >
-                    {section.isVisible ? 'ظاهر' : 'مخفي'}
+                    {section.isVisible ? (isAr ? 'ظاهر' : 'Visible') : (isAr ? 'مخفي' : 'Hidden')}
                   </button>
                 </div>
               </div>

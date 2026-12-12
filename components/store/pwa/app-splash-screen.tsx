@@ -1,9 +1,11 @@
 'use client';
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
+import { useLocale } from 'next-intl';
 import { usePwa } from '@/lib/store/pwa-context';
 
 export function AppSplashScreen() {
+  const isAr = useLocale() !== 'en';
   const { isStandalone, isNativeAndroidApp } = usePwa();
   const [visible, setVisible] = useState(false);
   const [fading, setFading] = useState(false);
@@ -42,6 +44,9 @@ export function AppSplashScreen() {
         <div className="text-center space-y-2">
           <p className="text-xl font-black tracking-[0.32em] text-white uppercase">GIVORA</p>
           <div className="w-10 h-0.5 bg-[#D4AF37] mx-auto rounded-full" />
+          <p className="text-[11px] font-semibold text-neutral-400 pt-1">
+            {isAr ? 'جاري فتح المتجر...' : 'Opening Store...'}
+          </p>
         </div>
       </div>
     </div>

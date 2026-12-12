@@ -1,7 +1,9 @@
 'use client';
 import { useState, useRef } from 'react';
+import { useLocale } from 'next-intl';
 import { UploadCloud, AlertCircle, X, Film, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { uploadToImageKit } from '@/lib/imagekit/service';
+import type { Locale } from '@/types';
 
 export interface UploadedMediaItem {
   url: string;
@@ -35,6 +37,8 @@ export function ImageKitUploader({
   className = '',
   compact = false,
 }: ImageKitUploaderProps) {
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -51,7 +55,11 @@ export function ImageKitUploader({
 
     const oversized = files.find((f) => f.size > maxSizeMB * 1024 * 1024);
     if (oversized) {
-      setError(`حجم الملف "${oversized.name}" كبير جداً. الحد الأقصى المسموح به هو ${maxSizeMB} ميجابايت.`);
+      setError(
+        isAr
+          ? `حجم الملف "${oversized.name}" كبير جداً. الحد الأقصى المسموح به هو ${maxSizeMB} ميجابايت.`
+          : `File "${oversized.name}" is too large. Maximum allowed size is ${maxSizeMB} MB.`
+      );
       return;
     }
 
@@ -97,7 +105,12 @@ export function ImageKitUploader({
       }, 300);
     } catch (err: any) {
       console.error('Upload failed:', err);
-      setError(err?.message || 'فشل رفع الملف إلى ImageKit. جرب مرة تانية.');
+      setError(
+        err?.message ||
+          (isAr
+            ? 'فشل رفع الملف إلى ImageKit. جرب مرة تانية.'
+            : 'Failed to upload file to ImageKit. Please try again.')
+      );
       setIsUploading(false);
       setUploadProgress(null);
       setUploadingCount(0);
@@ -153,8 +166,12 @@ export function ImageKitUploader({
             <Loader2 className="h-6 w-6 text-[var(--text-main)] animate-spin" />
             <p className="text-xs font-bold text-[var(--text-main)]">
               {uploadingCount > 1
-                ? `جاري ضغط ورفع ${uploadingCount} صور بالتوازي... (${uploadProgress ?? 0}%)`
-                : `جاري الضغط والرفع السريع... (${uploadProgress ?? 0}%)`}
+                ? isAr
+                  ? `جاري ضغط ورفع ${uploadingCount} صور بالتوازي... (${uploadProgress ?? 0}%)`
+                  : `Compressing & uploading ${uploadingCount} files... (${uploadProgress ?? 0}%)`
+                : isAr
+                ? `جاري الضغط والرفع السريع... (${uploadProgress ?? 0}%)`
+                : `Compressing & uploading... (${uploadProgress ?? 0}%)`}
             </p>
             {uploadProgress !== null && (
               <div className="w-48 max-w-full h-1.5 bg-[var(--border-color)] rounded-full overflow-hidden">
@@ -173,11 +190,18 @@ export function ImageKitUploader({
             <div>
               <p className="text-xs font-bold text-[var(--text-main)]">
                 {multiple
-                  ? 'اضغط لاختيار صورة أو عدة صور دفعة واحدة، أو اسحبها هنا'
-                  : 'اضغط لاختيار صورة، أو اسحب الملف وأفلته هنا'}
+                  ? isAr
+                    ? 'اضغط لاختيار صورة أو عدة صور دفعة واحدة، أو اسحبها هنا'
+                    : 'Click to select one or more files, or drag & drop here'
+                  : isAr
+                  ? 'اضغط لاختيار صورة، أو اسحب الملف وأفلته هنا'
+                  : 'Click to select a file, or drag & drop it here'}
               </p>
               <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                {hint || 'ضغط تلقائي سريع ورفع مباشر على ImageKit بدون فقدان الجودة'}
+                {hint ||
+                  (isAr
+                    ? 'ضغط تلقائي سريع ورفع مباشر على ImageKit بدون فقدان الجودة'
+                    : 'Fast automatic compression and direct upload to ImageKit without quality loss')}
               </p>
             </div>
           </div>
@@ -203,7 +227,7 @@ export function ImageKitUploader({
               {recentUpload.name}
             </span>
             <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold flex-shrink-0">
-              تم الرفع
+              {isAr ? 'تم الرفع' : 'Uploaded'}
             </span>
           </div>
           <button

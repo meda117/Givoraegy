@@ -129,12 +129,12 @@ const PROGRESS_STATUSES: OrderStatus[] = [
   'delivered',
 ];
 
-const VERIFICATION_CONFIG: Record<PaymentVerificationStatus, { labelAr: string; classes: string }> = {
-  awaiting_receipt: { labelAr: 'في انتظار الإيصال', classes: 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300' },
-  receipt_submitted: { labelAr: 'إيصال بانتظار المراجعة', classes: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700' },
-  under_review: { labelAr: 'قيد التدقيق', classes: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300' },
-  verified: { labelAr: 'تم التحقق من الدفع', classes: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700' },
-  rejected: { labelAr: 'إيصال مرفوض', classes: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border border-red-300 dark:border-red-700' },
+const VERIFICATION_CONFIG: Record<PaymentVerificationStatus, { labelAr: string; labelEn: string; classes: string }> = {
+  awaiting_receipt: { labelAr: 'في انتظار الإيصال', labelEn: 'Awaiting Receipt', classes: 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300' },
+  receipt_submitted: { labelAr: 'إيصال بانتظار المراجعة', labelEn: 'Receipt Pending Review', classes: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700' },
+  under_review: { labelAr: 'قيد التدقيق', labelEn: 'Under Review', classes: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300' },
+  verified: { labelAr: 'تم التحقق من الدفع', labelEn: 'Payment Verified', classes: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700' },
+  rejected: { labelAr: 'إيصال مرفوض', labelEn: 'Receipt Rejected', classes: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border border-red-300 dark:border-red-700' },
 };
 
 interface AdminOrdersClientProps {
@@ -229,7 +229,9 @@ export function AdminOrdersClient({
 
   // Rejection modal state
   const [showRejectModal, setShowRejectModal] = useState(false);
-  const [rejectionReason, setRejectionReason] = useState('المبلغ المحول لا يطابق المطلوب');
+  const [rejectionReason, setRejectionReason] = useState(
+    isAr ? 'المبلغ المحول لا يطابق مصاريف الشحن المطلوبة' : 'Transferred amount does not match the required shipping fee'
+  );
   const [isUpdatingPayment, setIsUpdatingPayment] = useState(false);
 
   // Admin Custom Order Discount (EGP) state
@@ -370,15 +372,25 @@ export function AdminOrdersClient({
       setDepositInput(cleanPaid > 0 ? String(cleanPaid) : '');
       setDepositFeedback(
         isFullPaid
-          ? `تم تسجيل سداد الطلب بالكامل (${cleanPaid.toLocaleString('en-US')} ج.م) — المتبقي عند الاستلام 0 ج.م ✓`
+          ? isAr
+            ? `تم تسجيل سداد الطلب بالكامل (${cleanPaid.toLocaleString('en-US')} ج.م) — المتبقي عند الاستلام 0 ج.م ✓`
+            : `Marked order as fully paid (${cleanPaid.toLocaleString('en-US')} EGP) — Remaining COD: 0 EGP ✓`
           : cleanPaid > 0
-          ? `تم تعديل المبلغ المحوّل إلى ${cleanPaid.toLocaleString('en-US')} ج.م — المتبقي عند الاستلام ${newRemaining.toLocaleString('en-US')} ج.م ✓`
-          : `تم تصفير المبلغ المحوّل — المتبقي عند الاستلام ${orderTotal.toLocaleString('en-US')} ج.م ✓`
+          ? isAr
+            ? `تم تعديل المبلغ المحوّل إلى ${cleanPaid.toLocaleString('en-US')} ج.م — المتبقي عند الاستلام ${newRemaining.toLocaleString('en-US')} ج.م ✓`
+            : `Updated transferred deposit to ${cleanPaid.toLocaleString('en-US')} EGP — Remaining COD: ${newRemaining.toLocaleString('en-US')} EGP ✓`
+          : isAr
+          ? `تم تصفير المبلغ المحوّل — المتبقي عند الاستلام ${orderTotal.toLocaleString('en-US')} ج.م ✓`
+          : `Cleared transferred deposit — Remaining COD: ${orderTotal.toLocaleString('en-US')} EGP ✓`
       );
       setTimeout(() => setDepositFeedback(null), 4000);
     } catch (err: any) {
       console.error('Failed to update transferred deposit amount:', err);
-      alert(`تعذر تعديل المبلغ المحوّل: ${err?.message || ''}`);
+      alert(
+        isAr
+          ? `تعذر تعديل المبلغ المحوّل: ${err?.message || ''}`
+          : `Failed to update transferred deposit: ${err?.message || ''}`
+      );
     } finally {
       setIsApplyingDeposit(false);
     }
@@ -415,7 +427,7 @@ export function AdminOrdersClient({
     try {
       const updates = {
         discountAmount: cleanDiscount,
-        adminDiscountNote: cleanDiscount > 0 ? cleanNote || 'خصم خاص من الإدارة' : '',
+        adminDiscountNote: cleanDiscount > 0 ? cleanNote || (isAr ? 'خصم خاص من الإدارة' : 'Special admin discount') : '',
         total: newTotal,
         remainingAmountDue: newRemaining,
       };
@@ -470,13 +482,17 @@ export function AdminOrdersClient({
       setDiscountNoteInput(updates.adminDiscountNote);
       setDiscountFeedback(
         cleanDiscount > 0
-          ? `تم تطبيق خصم ${cleanDiscount.toLocaleString('en-US')} ج.م بنجاح — الإجمالي الجديد ${newTotal.toLocaleString('en-US')} ج.م ✓`
-          : 'تم إلغاء الخصم وإرجاع السعر الأصلي ✓'
+          ? isAr
+            ? `تم تطبيق خصم ${cleanDiscount.toLocaleString('en-US')} ج.م بنجاح — الإجمالي الجديد ${newTotal.toLocaleString('en-US')} ج.م ✓`
+            : `Applied ${cleanDiscount.toLocaleString('en-US')} EGP discount — New total: ${newTotal.toLocaleString('en-US')} EGP ✓`
+          : isAr
+          ? 'تم إلغاء الخصم وإرجاع السعر الأصلي ✓'
+          : 'Discount removed and original price restored ✓'
       );
       setTimeout(() => setDiscountFeedback(null), 4000);
     } catch (err: any) {
       console.error('Failed to apply discount to order:', err);
-      alert(`تعذر تطبيق الخصم: ${err?.message || ''}`);
+      alert(isAr ? `تعذر تطبيق الخصم: ${err?.message || ''}` : `Failed to apply discount: ${err?.message || ''}`);
     } finally {
       setIsApplyingDiscount(false);
     }
@@ -484,7 +500,7 @@ export function AdminOrdersClient({
 
   // Full-size image modal (receipts or print photos)
   const [viewingReceiptUrl, setViewingReceiptUrl] = useState<string | null>(null);
-  const [viewingImageTitle, setViewingImageTitle] = useState<string>('معاينة الصورة');
+  const [viewingImageTitle, setViewingImageTitle] = useState<string>(isAr ? 'معاينة الصورة' : 'Image Preview');
 
   const copyToClipboard = (text: string, key: string) => {
     const finish = () => {
@@ -526,17 +542,27 @@ export function AdminOrdersClient({
   };
 
   const buildFullOrderSummary = (order: RealAdminOrder): string => {
-    const fmt = (n: number) => `${(Number.isFinite(n) ? n : 0).toLocaleString('en-US')} ج.م`;
-    const statusLabel = STATUS_CONFIG[order.status]?.labelAr || order.status;
+    const cur = isAr ? 'ج.م' : 'EGP';
+    const fmt = (n: number) => `${(Number.isFinite(n) ? n : 0).toLocaleString('en-US')} ${cur}`;
+    const statusLabel =
+      (isAr ? STATUS_CONFIG[order.status]?.labelAr : STATUS_CONFIG[order.status]?.labelEn) || order.status;
     const paymentLabel =
       order.paymentMethod === 'cash_on_delivery'
         ? order.advanceShippingRequired
-          ? 'الدفع عند الاستلام (مع تحويل مقدم الشحن)'
-          : 'الدفع عند الاستلام'
+          ? isAr
+            ? 'الدفع عند الاستلام (مع تحويل مقدم الشحن)'
+            : 'Cash on Delivery (with advance shipping transfer)'
+          : isAr
+          ? 'الدفع عند الاستلام'
+          : 'Cash on Delivery'
         : order.paymentMethod === 'instapay'
-        ? 'إنستاباي (InstaPay)'
+        ? isAr
+          ? 'إنستاباي (InstaPay)'
+          : 'InstaPay'
         : order.paymentMethod === 'wallets'
-        ? 'محفظة إلكترونية'
+        ? isAr
+          ? 'محفظة إلكترونية'
+          : 'Mobile Wallet'
         : order.paymentMethod;
 
     const isPaidFullStatus = order.paymentStatus === 'paid';
@@ -546,25 +572,27 @@ export function AdminOrdersClient({
 
     let paidAmount = 0;
     let remainingAmount = Number(order.total) || 0;
-    let paidNote = 'لم يتم الدفع مسبقاً';
+    let paidNote = isAr ? 'لم يتم الدفع مسبقاً' : 'Not prepaid';
 
     if (isPaidFullStatus) {
       paidAmount = Number(order.total) || 0;
       remainingAmount = 0;
-      paidNote = 'مدفوع بالكامل ومؤكد ✓';
+      paidNote = isAr ? 'مدفوع بالكامل ومؤكد ✓' : 'Fully paid & verified ✓';
     } else if (isDigitalFull) {
       if (order.paymentVerificationStatus === 'verified') {
         paidAmount = Number(order.total) || 0;
         remainingAmount = 0;
-        paidNote = 'مدفوع بالكامل ومؤكد ✓';
+        paidNote = isAr ? 'مدفوع بالكامل ومؤكد ✓' : 'Fully paid & verified ✓';
       } else if (order.paymentReceipt?.url) {
         paidAmount = Number(order.total) || 0;
         remainingAmount = 0;
-        paidNote = 'تم رفع إيصال التحويل بالكامل (قيد المراجعة)';
+        paidNote = isAr
+          ? 'تم رفع إيصال التحويل بالكامل (قيد المراجعة)'
+          : 'Full transfer receipt uploaded (pending review)';
       } else {
         paidAmount = 0;
         remainingAmount = Number(order.total) || 0;
-        paidNote = 'بانتظار التحويل';
+        paidNote = isAr ? 'بانتظار التحويل' : 'Awaiting transfer';
       }
     } else if ((order.advanceShippingRequired || order.paymentStatus === 'advance_paid') && advanceAmt > 0) {
       const rem = Math.max(
@@ -577,24 +605,36 @@ export function AdminOrdersClient({
       if (order.paymentStatus === 'advance_paid' || order.paymentVerificationStatus === 'verified') {
         paidAmount = advanceAmt;
         remainingAmount = rem;
-        paidNote = isLargerDeposit ? 'ديبوزت / مقدم محوّل ومؤكد ✓' : 'مقدم شحن مؤكد ✓';
+        paidNote = isLargerDeposit
+          ? isAr
+            ? 'ديبوزت / مقدم محوّل ومؤكد ✓'
+            : 'Deposit transferred & verified ✓'
+          : isAr
+          ? 'مقدم شحن مؤكد ✓'
+          : 'Advance shipping verified ✓';
       } else if (order.paymentReceipt?.url) {
         paidAmount = advanceAmt;
         remainingAmount = rem;
         paidNote = isLargerDeposit
-          ? 'ديبوزت / مقدم بإيصال مرفوع (قيد المراجعة)'
-          : 'مقدم شحن بإيصال مرفوع (قيد المراجعة)';
+          ? isAr
+            ? 'ديبوزت / مقدم بإيصال مرفوع (قيد المراجعة)'
+            : 'Deposit receipt uploaded (pending review)'
+          : isAr
+          ? 'مقدم شحن بإيصال مرفوع (قيد المراجعة)'
+          : 'Advance shipping receipt uploaded (pending review)';
       } else {
         paidAmount = 0;
         remainingAmount = Number(order.total) || 0;
-        paidNote = `مطلوب مقدم ${fmt(advanceAmt)} — لم يُرفع إيصال بعد`;
+        paidNote = isAr
+          ? `مطلوب مقدم ${fmt(advanceAmt)} — لم يُرفع إيصال بعد`
+          : `Advance ${fmt(advanceAmt)} required — no receipt uploaded yet`;
       }
     }
 
     const totalPieces = order.items.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0);
     const createdStr = (() => {
       try {
-        return new Date(order.createdAt).toLocaleString('ar-EG', {
+        return new Date(order.createdAt).toLocaleString(isAr ? 'ar-EG' : 'en-US', {
           year: 'numeric',
           month: 'short',
           day: 'numeric',
@@ -611,15 +651,17 @@ export function AdminOrdersClient({
       .join(' - ');
     const streetDetails = [
       order.street,
-      order.buildingNumber ? `عمارة ${order.buildingNumber}` : '',
-      order.floor ? `الدور ${order.floor}` : '',
-      order.apartmentNumber ? `شقة ${order.apartmentNumber}` : '',
+      order.buildingNumber ? (isAr ? `عمارة ${order.buildingNumber}` : `Bldg ${order.buildingNumber}`) : '',
+      order.floor ? (isAr ? `الدور ${order.floor}` : `Floor ${order.floor}`) : '',
+      order.apartmentNumber ? (isAr ? `شقة ${order.apartmentNumber}` : `Apt ${order.apartmentNumber}`) : '',
     ]
       .filter(Boolean)
-      .join('، ');
+      .join(isAr ? '، ' : ', ');
 
     const itemLines = order.items.map((item, idx) => {
-      const name = item.productName?.ar || item.productName?.en || 'منتج';
+      const name = isAr
+        ? item.productName?.ar || item.productName?.en || 'منتج'
+        : item.productName?.en || item.productName?.ar || 'Product';
       const qty = Number(item.quantity) || 1;
       const unitTotal = (Number(item.unitPrice) || 0) + (Number(item.customizationPrice) || 0);
       const lineTotal = unitTotal * qty;
@@ -630,57 +672,61 @@ export function AdminOrdersClient({
           if (v) extras.push(`${k}: ${v}`);
         });
       } else {
-        if (snap?.selectedColor) extras.push(`اللون: ${snap.selectedColor}`);
-        if (snap?.selectedSize) extras.push(`المقاس: ${snap.selectedSize}`);
-        if (snap?.selectedMaterial) extras.push(`الخامة: ${snap.selectedMaterial}`);
-        if (snap?.selectedShape) extras.push(`الشكل: ${snap.selectedShape}`);
+        if (snap?.selectedColor) extras.push(`${isAr ? 'اللون' : 'Color'}: ${snap.selectedColor}`);
+        if (snap?.selectedSize) extras.push(`${isAr ? 'المقاس' : 'Size'}: ${snap.selectedSize}`);
+        if (snap?.selectedMaterial) extras.push(`${isAr ? 'الخامة' : 'Material'}: ${snap.selectedMaterial}`);
+        if (snap?.selectedShape) extras.push(`${isAr ? 'الشكل' : 'Shape'}: ${snap.selectedShape}`);
       }
       const engraveText = snap?.nameToEngrave || snap?.customerText || snap?.engravingText;
-      if (engraveText) extras.push(`النقش/التخصيص: ${engraveText}`);
-      if (snap?.engravingDate) extras.push(`التاريخ: ${snap.engravingDate}`);
+      if (engraveText) extras.push(`${isAr ? 'النقش/التخصيص' : 'Engraving/Custom'}: ${engraveText}`);
+      if (snap?.engravingDate) extras.push(`${isAr ? 'التاريخ' : 'Date'}: ${snap.engravingDate}`);
 
       const baseLine = `${idx + 1}. ${name} × ${qty} — ${fmt(lineTotal)}`;
       return extras.length > 0 ? `${baseLine}\n   ↳ ${extras.join(' | ')}` : baseLine;
     });
 
     const lines: string[] = [
-      `📦 تفاصيل الطلب #${order.orderNumber}`,
-      `📅 التاريخ: ${createdStr}`,
-      `📌 الحالة: ${statusLabel}`,
+      `📦 ${isAr ? 'تفاصيل الطلب' : 'Order Details'} #${order.orderNumber}`,
+      `📅 ${isAr ? 'التاريخ' : 'Date'}: ${createdStr}`,
+      `📌 ${isAr ? 'الحالة' : 'Status'}: ${statusLabel}`,
       '',
-      `👤 بيانات العميل:`,
-      `• الاسم: ${order.customerName || '—'}`,
-      `• الموبايل: ${order.phone || '—'}`,
+      `👤 ${isAr ? 'بيانات العميل:' : 'Customer Info:'}`,
+      `• ${isAr ? 'الاسم' : 'Name'}: ${order.customerName || '—'}`,
+      `• ${isAr ? 'الموبايل' : 'Phone'}: ${order.phone || '—'}`,
       ...(order.whatsappNumber && order.whatsappNumber !== order.phone
-        ? [`• واتساب: ${order.whatsappNumber}`]
+        ? [`• ${isAr ? 'واتساب' : 'WhatsApp'}: ${order.whatsappNumber}`]
         : []),
-      ...(order.email ? [`• البريد الإلكتروني: ${order.email}`] : []),
-      ...(order.recipientName ? [`• اسم المستلم: ${order.recipientName}`] : []),
+      ...(order.email ? [`• ${isAr ? 'البريد الإلكتروني' : 'Email'}: ${order.email}`] : []),
+      ...(order.recipientName ? [`• ${isAr ? 'اسم المستلم' : 'Recipient'}: ${order.recipientName}`] : []),
       '',
-      `📍 عنوان التوصيل:`,
-      ...(locationLine ? [`• المنطقة: ${locationLine}`] : []),
-      ...(streetDetails ? [`• العنوان: ${streetDetails}`] : []),
-      ...(order.landmark ? [`• علامة مميزة: ${order.landmark}`] : []),
+      `📍 ${isAr ? 'عنوان التوصيل:' : 'Delivery Address:'}`,
+      ...(locationLine ? [`• ${isAr ? 'المنطقة' : 'Area'}: ${locationLine}`] : []),
+      ...(streetDetails ? [`• ${isAr ? 'العنوان' : 'Address'}: ${streetDetails}`] : []),
+      ...(order.landmark ? [`• ${isAr ? 'علامة مميزة' : 'Landmark'}: ${order.landmark}`] : []),
       '',
-      `🛍️ المنتجات (${totalPieces} قطعة):`,
+      `🛍️ ${isAr ? `المنتجات (${totalPieces} قطعة):` : `Items (${totalPieces} pcs):`}`,
       ...itemLines,
-      ...(order.giftMessage ? ['', `🎁 رسالة الإهداء: ${order.giftMessage}`] : []),
-      ...(order.orderNotes ? [`📝 ملاحظات العميل: ${order.orderNotes}`] : []),
+      ...(order.giftMessage ? ['', `🎁 ${isAr ? 'رسالة الإهداء' : 'Gift Message'}: ${order.giftMessage}`] : []),
+      ...(order.orderNotes ? [`📝 ${isAr ? 'ملاحظات العميل' : 'Customer Notes'}: ${order.orderNotes}`] : []),
       '',
-      `💰 التفاصيل المالية:`,
-      `• طريقة الدفع: ${paymentLabel}`,
-      `• إجمالي المنتجات: ${fmt(order.subtotal)}`,
-      `• مصاريف الشحن: ${order.shippingAmount > 0 ? fmt(order.shippingAmount) : 'مجاني (0 ج.م)'}`,
+      `💰 ${isAr ? 'التفاصيل المالية:' : 'Financial Summary:'}`,
+      `• ${isAr ? 'طريقة الدفع' : 'Payment Method'}: ${paymentLabel}`,
+      `• ${isAr ? 'إجمالي المنتجات' : 'Items Subtotal'}: ${fmt(order.subtotal)}`,
+      `• ${isAr ? 'مصاريف الشحن' : 'Shipping Fee'}: ${
+        order.shippingAmount > 0 ? fmt(order.shippingAmount) : isAr ? 'مجاني (0 ج.م)' : 'Free (0 EGP)'
+      }`,
       ...(order.discountAmount > 0
         ? [
-            `• الخصم: -${fmt(order.discountAmount)}${
+            `• ${isAr ? 'الخصم' : 'Discount'}: -${fmt(order.discountAmount)}${
               order.adminDiscountNote ? ` (${order.adminDiscountNote})` : ''
             }`,
           ]
         : []),
-      `• الإجمالي الكلي: ${fmt(order.total)}`,
-      `• المدفوع مسبقاً: ${fmt(paidAmount)} (${paidNote})`,
-      `• المتبقي عند الاستلام: ${remainingAmount > 0 ? fmt(remainingAmount) : '0 ج.م (مدفوع بالكامل)'}`,
+      `• ${isAr ? 'الإجمالي الكلي' : 'Order Total'}: ${fmt(order.total)}`,
+      `• ${isAr ? 'المدفوع مسبقاً' : 'Prepaid'}: ${fmt(paidAmount)} (${paidNote})`,
+      `• ${isAr ? 'المتبقي عند الاستلام' : 'Remaining COD'}: ${
+        remainingAmount > 0 ? fmt(remainingAmount) : isAr ? '0 ج.م (مدفوع بالكامل)' : '0 EGP (Fully Paid)'
+      }`,
     ];
 
     return lines.join('\n');
@@ -826,7 +872,7 @@ export function AdminOrdersClient({
               orderNumber: o.orderNumber,
               orderDate: o.createdAt,
               total: o.total,
-              productName: item.productName.ar || item.productName.en,
+              productName: isAr ? item.productName.ar || item.productName.en : item.productName.en || item.productName.ar,
               orderId: o.id,
               rawOrder: o,
             });
@@ -1187,7 +1233,7 @@ export function AdminOrdersClient({
                 <span className="relative inline-flex items-center justify-center ms-0.5">
                   <span className="absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-80 animate-ping" />
                   <span className="relative px-1.5 py-0.2 rounded-full bg-red-600 text-white text-[10px] font-black">
-                    {unopenedToday} جديد
+                    {unopenedToday} {isAr ? 'جديد' : 'new'}
                   </span>
                 </span>
               );
@@ -1400,12 +1446,17 @@ export function AdminOrdersClient({
                       {buyer.phone} • {buyer.governorate}
                     </p>
                     <p className="text-[10px] text-neutral-400 mt-0.5">
-                      طلب #{buyer.orderNumber} ({new Date(buyer.orderDate).toLocaleDateString('ar-EG')})
+                      {isAr ? 'طلب' : 'Order'} #{buyer.orderNumber} ({new Date(buyer.orderDate).toLocaleDateString(isAr ? 'ar-EG' : 'en-US')})
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 flex-shrink-0">
                     <a
-                      href={getWhatsAppLink(buyer.rawOrder, `أهلاً يا ${buyer.customerName}، معاك فريق جيفورا بخصوص طلبك السابق لـ (${buyer.productName})...`)}
+                      href={getWhatsAppLink(
+                        buyer.rawOrder,
+                        isAr
+                          ? `أهلاً يا ${buyer.customerName}، معاك فريق جيفورا بخصوص طلبك السابق لـ (${buyer.productName})...`
+                          : `Hello ${buyer.customerName}, this is Givora regarding your previous order for (${buyer.productName})...`
+                      )}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="p-1.5 rounded-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors"
@@ -1473,7 +1524,7 @@ export function AdminOrdersClient({
                           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-80" />
                           <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-600" />
                         </span>
-                        <span>طلب جديد — لم يُفتح بعد</span>
+                        <span>{isAr ? 'طلب جديد — لم يُفتح بعد' : 'New Order — Unopened'}</span>
                       </span>
                     </div>
                   )}
@@ -1509,7 +1560,9 @@ export function AdminOrdersClient({
                       </span>
                       {order.discountAmount > 0 && (
                         <span className="text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400 block">
-                          خصم -{order.discountAmount.toLocaleString('en-US')} ج.م
+                          {isAr
+                            ? `خصم -${order.discountAmount.toLocaleString('en-US')} ج.م`
+                            : `Discount -${order.discountAmount.toLocaleString('en-US')} EGP`}
                         </span>
                       )}
                       <span className="text-[11px] text-neutral-400">
@@ -1541,7 +1594,7 @@ export function AdminOrdersClient({
                         className="h-9 rounded-xs bg-neutral-900 text-white dark:bg-white dark:text-black text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <Eye className="h-3.5 w-3.5" />
-                        <span>التفاصيل</span>
+                        <span>{isAr ? 'التفاصيل' : 'Details'}</span>
                       </button>
                       <button
                         type="button"
@@ -1555,12 +1608,12 @@ export function AdminOrdersClient({
                         {copiedKey === `full_order_${order.id}` ? (
                           <>
                             <Check className="h-3.5 w-3.5 text-emerald-600" />
-                            <span>تم نسخ الطلب ✓</span>
+                            <span>{isAr ? 'تم نسخ الطلب ✓' : 'Order Copied ✓'}</span>
                           </>
                         ) : (
                           <>
                             <Copy className="h-3.5 w-3.5" />
-                            <span>نسخ تفاصيل الطلب</span>
+                            <span>{isAr ? 'نسخ تفاصيل الطلب' : 'Copy Order'}</span>
                           </>
                         )}
                       </button>
@@ -1568,11 +1621,11 @@ export function AdminOrdersClient({
                     <div className="grid grid-cols-3 gap-1.5">
                       <button
                         type="button"
-                        onClick={() => printShippingWaybill(order, storeInfo)}
+                        onClick={() => printShippingWaybill(order, storeInfo, locale)}
                         className="h-9 rounded-xs border border-neutral-300 dark:border-neutral-700 text-neutral-900 dark:text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
                       >
                         <Printer className="h-3.5 w-3.5" />
-                        <span>بوليصة</span>
+                        <span>{isAr ? 'بوليصة' : 'Waybill'}</span>
                       </button>
                       <a
                         href={getWhatsAppLink(order)}
@@ -1581,7 +1634,7 @@ export function AdminOrdersClient({
                         className="h-9 rounded-xs bg-emerald-600 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1"
                       >
                         <MessageCircle className="h-3.5 w-3.5" />
-                        <span>واتساب</span>
+                        <span>{isAr ? 'واتساب' : 'WhatsApp'}</span>
                       </a>
                       <button
                         type="button"
@@ -1590,7 +1643,7 @@ export function AdminOrdersClient({
                         className="h-9 rounded-xs border border-red-300 dark:border-red-900 bg-red-500/10 text-red-600 dark:text-red-400 text-[11px] font-bold inline-flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        <span>حذف</span>
+                        <span>{isAr ? 'حذف' : 'Delete'}</span>
                       </button>
                     </div>
                   </div>
@@ -1684,7 +1737,7 @@ export function AdminOrdersClient({
                       </td>
 
                       <td className="text-xs text-neutral-500 font-mono">
-                        {order.createdAt ? new Date(order.createdAt).toLocaleDateString('ar-EG', {
+                        {order.createdAt ? new Date(order.createdAt).toLocaleDateString(isAr ? 'ar-EG' : 'en-US', {
                           month: 'short',
                           day: 'numeric',
                           hour: '2-digit',
@@ -1696,12 +1749,15 @@ export function AdminOrdersClient({
                         {formatPrice(order.total, 'EGP', locale)}
                         {order.discountAmount > 0 && (
                           <span className="block text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                            خصم: -{order.discountAmount.toLocaleString('en-US')} ج.م
+                            {isAr
+                              ? `خصم: -${order.discountAmount.toLocaleString('en-US')} ج.م`
+                              : `Discount: -${order.discountAmount.toLocaleString('en-US')} EGP`}
                           </span>
                         )}
                         {order.advanceShippingRequired && (
                           <span className="block text-[11px] font-normal text-amber-700 dark:text-amber-400 mt-0.5">
-                            محوّل: {formatPrice(order.advanceShippingAmount || order.shippingAmount, 'EGP', locale)}
+                            {isAr ? 'محوّل:' : 'Paid:'}{' '}
+                            {formatPrice(order.advanceShippingAmount || order.shippingAmount, 'EGP', locale)}
                           </span>
                         )}
                       </td>
@@ -1723,7 +1779,10 @@ export function AdminOrdersClient({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                openImageViewer(order.paymentReceipt!.url, `إيصال طلب #${order.orderNumber}`);
+                                openImageViewer(
+                                  order.paymentReceipt!.url,
+                                  isAr ? `إيصال طلب #${order.orderNumber}` : `Receipt for Order #${order.orderNumber}`
+                                );
                               }}
                               className="w-8 h-8 rounded-xs border border-neutral-200 dark:border-neutral-700 overflow-hidden relative flex-shrink-0 hover:scale-105 transition-transform"
                             >
@@ -1739,7 +1798,7 @@ export function AdminOrdersClient({
                                 verifConf?.classes || 'bg-amber-100 text-amber-800'
                               }`}
                             >
-                              {verifConf?.labelAr || (isAr ? 'مرفوع' : 'Uploaded')}
+                              {verifConf ? (isAr ? verifConf.labelAr : verifConf.labelEn) : isAr ? 'مرفوع' : 'Uploaded'}
                             </span>
                           </div>
                         ) : order.advanceShippingRequired ? (
@@ -1787,7 +1846,7 @@ export function AdminOrdersClient({
 
                             <button
                               type="button"
-                              onClick={() => printShippingWaybill(order, storeInfo)}
+                              onClick={() => printShippingWaybill(order, storeInfo, locale)}
                               className="p-1.5 rounded-xs border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-900 hover:text-white dark:hover:bg-white dark:hover:text-black transition-colors cursor-pointer"
                               title={isAr ? 'طباعة بوليصة شحن' : 'Print Shipping Waybill'}
                             >
@@ -1919,7 +1978,7 @@ export function AdminOrdersClient({
 
                   <button
                     type="button"
-                    onClick={() => printShippingWaybill(selectedOrder, storeInfo)}
+                    onClick={() => printShippingWaybill(selectedOrder, storeInfo, locale)}
                     className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xs bg-neutral-950 hover:bg-neutral-800 text-white dark:bg-white dark:text-black dark:hover:bg-neutral-200 font-extrabold text-xs transition-colors shadow-xs cursor-pointer"
                   >
                     <Printer className="h-4 w-4" />
@@ -2027,23 +2086,29 @@ export function AdminOrdersClient({
               return (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="p-3.5 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A]">
-                    <span className="text-[11px] text-neutral-500 block">إجمالي المنتجات ({totalPieces} قطعة)</span>
+                    <span className="text-[11px] text-neutral-500 block">
+                      {isAr ? `إجمالي المنتجات (${totalPieces} قطعة)` : `Items Subtotal (${totalPieces} pcs)`}
+                    </span>
                     <strong className="text-sm sm:text-base font-black block mt-1">
                       {formatPrice(selectedOrder.subtotal, 'EGP', locale)}
                     </strong>
                     {selectedOrder.discountAmount > 0 && (
                       <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-extrabold block mt-0.5">
-                        خصم: -{formatPrice(selectedOrder.discountAmount, 'EGP', locale)}
+                        {isAr ? 'خصم:' : 'Discount:'} -{formatPrice(selectedOrder.discountAmount, 'EGP', locale)}
                         {selectedOrder.adminDiscountNote ? ` (${selectedOrder.adminDiscountNote})` : ''}
                       </span>
                     )}
                   </div>
 
                   <div className="p-3.5 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A]">
-                    <span className="text-[11px] text-neutral-500 block">مصاريف الشحن</span>
+                    <span className="text-[11px] text-neutral-500 block">
+                      {isAr ? 'مصاريف الشحن' : 'Shipping Fee'}
+                    </span>
                     <strong className="text-sm sm:text-base font-black block mt-1">
                       {selectedOrder.shippingAmount === 0
-                        ? 'مجاني'
+                        ? isAr
+                          ? 'مجاني'
+                          : 'Free'
                         : formatPrice(selectedOrder.shippingAmount, 'EGP', locale)}
                     </strong>
                     <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
@@ -2053,39 +2118,55 @@ export function AdminOrdersClient({
                         (selectedOrder.paymentStatus === 'advance_paid' ||
                           selectedOrder.paymentVerificationStatus === 'verified') && (
                           <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-xs bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                            تم سداده مسبقاً ✓
+                            {isAr ? 'تم سداده مسبقاً ✓' : 'Prepaid ✓'}
                           </span>
                         )}
                     </div>
                   </div>
 
                   <div className="p-3.5 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A]">
-                    <span className="text-[11px] text-neutral-500 block">الإجمالي الكلي للطلب</span>
+                    <span className="text-[11px] text-neutral-500 block">
+                      {isAr ? 'الإجمالي الكلي للطلب' : 'Order Total'}
+                    </span>
                     <strong className="text-sm sm:text-base font-black block mt-1">
                       {formatPrice(selectedOrder.total, 'EGP', locale)}
                     </strong>
                     <span className="text-[11px] text-neutral-500">
                       {selectedOrder.paymentMethod === 'cash_on_delivery'
-                        ? 'الدفع عند الاستلام'
+                        ? isAr
+                          ? 'الدفع عند الاستلام'
+                          : 'Cash on Delivery'
                         : selectedOrder.paymentMethod === 'instapay'
-                        ? 'إنستاباي'
+                        ? isAr
+                          ? 'إنستاباي'
+                          : 'InstaPay'
                         : selectedOrder.paymentMethod === 'wallets'
-                        ? 'محفظة إلكترونية'
+                        ? isAr
+                          ? 'محفظة إلكترونية'
+                          : 'Mobile Wallet'
                         : selectedOrder.paymentMethod}
                     </span>
                   </div>
 
                   <div className="p-3.5 rounded-sm border-2 border-neutral-900 dark:border-white bg-neutral-950 text-white dark:bg-white dark:text-black">
-                    <span className="text-[11px] opacity-75 block font-bold">المطلوب تحصيله من العميل</span>
+                    <span className="text-[11px] opacity-75 block font-bold">
+                      {isAr ? 'المطلوب تحصيله من العميل' : 'Amount to Collect (COD)'}
+                    </span>
                     <strong className="text-base sm:text-lg font-black font-mono block mt-1">
                       {formatPrice(codCollect, 'EGP', locale)}
                     </strong>
                     <span className="text-[10px] opacity-80 block">
                       {codCollect === 0
-                        ? 'مدفوع بالكامل مسبقاً'
+                        ? isAr
+                          ? 'مدفوع بالكامل مسبقاً'
+                          : 'Fully prepaid'
                         : paidDeposit > 0
-                        ? `بعد خصم المحوّل (${paidDeposit.toLocaleString('en-US')} ج.م)`
-                        : 'تحصيل كاش للمندوب'}
+                        ? isAr
+                          ? `بعد خصم المحوّل (${paidDeposit.toLocaleString('en-US')} ج.م)`
+                          : `After deposit (${paidDeposit.toLocaleString('en-US')} EGP)`
+                        : isAr
+                        ? 'تحصيل كاش للمندوب'
+                        : 'Collect cash via courier'}
                     </span>
                   </div>
                 </div>
@@ -2121,7 +2202,9 @@ export function AdminOrdersClient({
                     {selectedOrder.discountAmount > 0 && (
                       <div className="flex items-center gap-2">
                         <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-emerald-600 text-white">
-                          خصم حالي: -{selectedOrder.discountAmount.toLocaleString('en-US')} ج.م
+                          {isAr
+                            ? `خصم حالي: -${selectedOrder.discountAmount.toLocaleString('en-US')} ج.م`
+                            : `Current discount: -${selectedOrder.discountAmount.toLocaleString('en-US')} EGP`}
                         </span>
                         <button
                           type="button"
@@ -2129,7 +2212,7 @@ export function AdminOrdersClient({
                           onClick={() => handleApplyOrderDiscount(selectedOrder, 0, '')}
                           className="text-[11px] font-bold text-red-600 dark:text-red-400 hover:underline cursor-pointer disabled:opacity-50"
                         >
-                          إلغاء الخصم
+                          {isAr ? 'إلغاء الخصم' : 'Remove Discount'}
                         </button>
                       </div>
                     )}
@@ -2138,7 +2221,7 @@ export function AdminOrdersClient({
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                     <div className="sm:col-span-4">
                       <label className="text-[11px] font-bold text-neutral-600 dark:text-neutral-400 block mb-1">
-                        قيمة الخصم (بالجنيه المصري)
+                        {isAr ? 'قيمة الخصم (بالجنيه المصري)' : 'Discount Amount (EGP)'}
                       </label>
                       <div className="relative">
                         <input
@@ -2158,20 +2241,20 @@ export function AdminOrdersClient({
                           className="w-full h-9 px-3 pe-10 rounded-xs border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-950 dark:text-white font-mono font-extrabold text-sm"
                         />
                         <span className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-neutral-500">
-                          ج.م
+                          {isAr ? 'ج.م' : 'EGP'}
                         </span>
                       </div>
                     </div>
 
                     <div className="sm:col-span-5">
                       <label className="text-[11px] font-bold text-neutral-600 dark:text-neutral-400 block mb-1">
-                        وصف / سبب الخصم (اختياري — يظهر في التفاصيل)
+                        {isAr ? 'وصف / سبب الخصم (اختياري — يظهر في التفاصيل)' : 'Discount Note / Reason (optional)'}
                       </label>
                       <input
                         type="text"
                         value={discountNoteInput}
                         onChange={(e) => setDiscountNoteInput(e.target.value)}
-                        placeholder="مثال: خصم خاص للعميل / عميل مميز"
+                        placeholder={isAr ? 'مثال: خصم خاص للعميل / عميل مميز' : 'e.g. VIP customer / special discount'}
                         className="w-full h-9 px-3 rounded-xs border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-950 dark:text-white text-xs font-semibold"
                       />
                     </div>
@@ -2186,7 +2269,7 @@ export function AdminOrdersClient({
                         className="h-9 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold"
                       >
                         <Check className="h-3.5 w-3.5 me-1" />
-                        <span>تطبيق الخصم</span>
+                        <span>{isAr ? 'تطبيق الخصم' : 'Apply Discount'}</span>
                       </Button>
                     </div>
                   </div>
@@ -2194,7 +2277,7 @@ export function AdminOrdersClient({
                   {/* Quick EGP Preset Buttons + Live Total Preview */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-neutral-500 font-bold">خصم سريع:</span>
+                      <span className="text-neutral-500 font-bold">{isAr ? 'خصم سريع:' : 'Quick presets:'}</span>
                       {[20, 30, 50, 100].map((amt) => (
                         <button
                           key={amt}
@@ -2202,22 +2285,22 @@ export function AdminOrdersClient({
                           onClick={() => setDiscountInput(String(Math.min(maxAllowed, amt)))}
                           className="px-2 py-0.5 rounded-xs border border-emerald-500/35 bg-white dark:bg-neutral-900 hover:bg-emerald-600 hover:text-white text-emerald-700 dark:text-emerald-300 font-mono font-bold transition-colors cursor-pointer"
                         >
-                          {amt} ج.م
+                          {amt} {isAr ? 'ج.م' : 'EGP'}
                         </button>
                       ))}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3 font-bold text-neutral-700 dark:text-neutral-300">
                       <span>
-                        الإجمالي بعد الخصم:{' '}
+                        {isAr ? 'الإجمالي بعد الخصم:' : 'Total after discount:'}{' '}
                         <strong className="font-mono text-neutral-950 dark:text-white">
-                          {previewTotal.toLocaleString('en-US')} ج.م
+                          {previewTotal.toLocaleString('en-US')} {isAr ? 'ج.م' : 'EGP'}
                         </strong>
                       </span>
                       <span>
-                        المتبقي عند الاستلام:{' '}
+                        {isAr ? 'المتبقي عند الاستلام:' : 'Remaining COD:'}{' '}
                         <strong className="font-mono text-emerald-700 dark:text-emerald-400">
-                          {previewRemaining.toLocaleString('en-US')} ج.م
+                          {previewRemaining.toLocaleString('en-US')} {isAr ? 'ج.م' : 'EGP'}
                         </strong>
                       </span>
                     </div>
@@ -2261,7 +2344,9 @@ export function AdminOrdersClient({
                     {currentPaid > 0 && (
                       <div className="flex items-center gap-2">
                         <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-600 text-white">
-                          المحوّل حالياً: {currentPaid.toLocaleString('en-US')} ج.م
+                          {isAr
+                            ? `المحوّل حالياً: ${currentPaid.toLocaleString('en-US')} ج.م`
+                            : `Currently paid: ${currentPaid.toLocaleString('en-US')} EGP`}
                         </span>
                         <button
                           type="button"
@@ -2269,7 +2354,7 @@ export function AdminOrdersClient({
                           onClick={() => handleApplyTransferredDeposit(selectedOrder, 0)}
                           className="text-[11px] font-bold text-red-600 dark:text-red-400 hover:underline cursor-pointer disabled:opacity-50"
                         >
-                          تصفير
+                          {isAr ? 'تصفير' : 'Reset'}
                         </button>
                       </div>
                     )}
@@ -2278,7 +2363,9 @@ export function AdminOrdersClient({
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                     <div className="sm:col-span-5">
                       <label className="text-[11px] font-bold text-neutral-600 dark:text-neutral-400 block mb-1">
-                        المبلغ الفعلي اللي العميل حوله (ديبوزت / مقدم)
+                        {isAr
+                          ? 'المبلغ الفعلي اللي العميل حوله (ديبوزت / مقدم)'
+                          : 'Actual Amount Transferred by Customer (Deposit)'}
                       </label>
                       <div className="relative">
                         <input
@@ -2298,24 +2385,26 @@ export function AdminOrdersClient({
                           className="w-full h-9 px-3 pe-10 rounded-xs border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-950 dark:text-white font-mono font-extrabold text-sm"
                         />
                         <span className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-neutral-500">
-                          ج.م
+                          {isAr ? 'ج.م' : 'EGP'}
                         </span>
                       </div>
                     </div>
 
                     <div className="sm:col-span-4 text-[11px] font-bold text-neutral-700 dark:text-neutral-300 pb-1.5 space-y-0.5">
                       <div>
-                        إجمالي الطلب:{' '}
+                        {isAr ? 'إجمالي الطلب:' : 'Order Total:'}{' '}
                         <strong className="font-mono text-neutral-950 dark:text-white">
-                          {orderTotal.toLocaleString('en-US')} ج.م
+                          {orderTotal.toLocaleString('en-US')} {isAr ? 'ج.م' : 'EGP'}
                         </strong>
                       </div>
                       <div>
-                        المتبقي عند الاستلام:{' '}
+                        {isAr ? 'المتبقي عند الاستلام:' : 'Remaining COD:'}{' '}
                         <strong className="font-mono text-amber-800 dark:text-amber-300">
                           {previewRemaining > 0
-                            ? `${previewRemaining.toLocaleString('en-US')} ج.م`
-                            : '0 ج.م (مدفوع بالكامل)'}
+                            ? `${previewRemaining.toLocaleString('en-US')} ${isAr ? 'ج.م' : 'EGP'}`
+                            : isAr
+                            ? '0 ج.م (مدفوع بالكامل)'
+                            : '0 EGP (Fully Paid)'}
                         </strong>
                       </div>
                     </div>
@@ -2330,21 +2419,23 @@ export function AdminOrdersClient({
                         className="h-9 bg-amber-600 hover:bg-amber-700 text-white font-extrabold"
                       >
                         <Check className="h-3.5 w-3.5 me-1" />
-                        <span>حفظ المبلغ المحوّل</span>
+                        <span>{isAr ? 'حفظ المبلغ المحوّل' : 'Save Deposit'}</span>
                       </Button>
                     </div>
                   </div>
 
                   {/* Quick Deposit Presets */}
                   <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
-                    <span className="text-neutral-500 font-bold">اختيار سريع:</span>
+                    <span className="text-neutral-500 font-bold">{isAr ? 'اختيار سريع:' : 'Quick select:'}</span>
                     {selectedOrder.shippingAmount > 0 && (
                       <button
                         type="button"
                         onClick={() => setDepositInput(String(selectedOrder.shippingAmount))}
                         className="px-2 py-0.5 rounded-xs border border-amber-500/35 bg-white dark:bg-neutral-900 hover:bg-amber-600 hover:text-white text-amber-800 dark:text-amber-300 font-bold transition-colors cursor-pointer"
                       >
-                        سعر الشحن ({selectedOrder.shippingAmount.toLocaleString('en-US')} ج.م)
+                        {isAr
+                          ? `سعر الشحن (${selectedOrder.shippingAmount.toLocaleString('en-US')} ج.م)`
+                          : `Shipping (${selectedOrder.shippingAmount.toLocaleString('en-US')} EGP)`}
                       </button>
                     )}
                     {halfOrder > 0 && halfOrder < orderTotal && (
@@ -2353,7 +2444,9 @@ export function AdminOrdersClient({
                         onClick={() => setDepositInput(String(halfOrder))}
                         className="px-2 py-0.5 rounded-xs border border-amber-500/35 bg-white dark:bg-neutral-900 hover:bg-amber-600 hover:text-white text-amber-800 dark:text-amber-300 font-bold transition-colors cursor-pointer"
                       >
-                        نصف المبلغ ({halfOrder.toLocaleString('en-US')} ج.م)
+                        {isAr
+                          ? `نصف المبلغ (${halfOrder.toLocaleString('en-US')} ج.م)`
+                          : `Half (${halfOrder.toLocaleString('en-US')} EGP)`}
                       </button>
                     )}
                     {orderTotal > 0 && (
@@ -2362,7 +2455,9 @@ export function AdminOrdersClient({
                         onClick={() => setDepositInput(String(orderTotal))}
                         className="px-2 py-0.5 rounded-xs border border-emerald-500/40 bg-white dark:bg-neutral-900 hover:bg-emerald-600 hover:text-white text-emerald-700 dark:text-emerald-300 font-bold transition-colors cursor-pointer"
                       >
-                        مدفوع بالكامل ({orderTotal.toLocaleString('en-US')} ج.م)
+                        {isAr
+                          ? `مدفوع بالكامل (${orderTotal.toLocaleString('en-US')} ج.م)`
+                          : `Full Amount (${orderTotal.toLocaleString('en-US')} EGP)`}
                       </button>
                     )}
                   </div>
@@ -2392,7 +2487,9 @@ export function AdminOrdersClient({
                       VERIFICATION_CONFIG[selectedOrder.paymentVerificationStatus || 'receipt_submitted']?.classes
                     }`}
                   >
-                    {VERIFICATION_CONFIG[selectedOrder.paymentVerificationStatus || 'receipt_submitted']?.labelAr}
+                    {isAr
+                      ? VERIFICATION_CONFIG[selectedOrder.paymentVerificationStatus || 'receipt_submitted']?.labelAr
+                      : VERIFICATION_CONFIG[selectedOrder.paymentVerificationStatus || 'receipt_submitted']?.labelEn}
                   </span>
                 </div>
 
@@ -2408,11 +2505,16 @@ export function AdminOrdersClient({
                     <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
                       <button
                         type="button"
-                        onClick={() => openImageViewer(selectedOrder.paymentReceipt!.url, 'إيصال التحويل')}
+                        onClick={() =>
+                          openImageViewer(
+                            selectedOrder.paymentReceipt!.url,
+                            isAr ? 'إيصال التحويل' : 'Transfer Receipt'
+                          )
+                        }
                         className="px-3 py-1.5 rounded-xs bg-white text-black font-bold text-xs flex items-center gap-1 shadow-md"
                       >
                         <Eye className="h-3.5 w-3.5" />
-                        <span>تكبير</span>
+                        <span>{isAr ? 'تكبير' : 'Zoom'}</span>
                       </button>
                       <a
                         href={selectedOrder.paymentReceipt.url}
@@ -2421,7 +2523,7 @@ export function AdminOrdersClient({
                         className="px-3 py-1.5 rounded-xs bg-black text-white font-bold text-xs flex items-center gap-1 shadow-md"
                       >
                         <Download className="h-3.5 w-3.5" />
-                        <span>تحميل</span>
+                        <span>{isAr ? 'تحميل' : 'Download'}</span>
                       </a>
                     </div>
                   </div>
@@ -2430,11 +2532,11 @@ export function AdminOrdersClient({
                   <div className="md:col-span-7 space-y-3">
                     <div className="p-3 rounded-xs bg-white dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800 space-y-1.5">
                       <div className="flex justify-between">
-                        <span className="text-neutral-500">إجمالي الطلب:</span>
+                        <span className="text-neutral-500">{isAr ? 'إجمالي الطلب:' : 'Order Total:'}</span>
                         <strong className="font-bold">{formatPrice(selectedOrder.total, 'EGP', locale)}</strong>
                       </div>
                       <div className="flex justify-between text-amber-800 dark:text-amber-300">
-                        <span>المبلغ المحوّل / الديبوزت:</span>
+                        <span>{isAr ? 'المبلغ المحوّل / الديبوزت:' : 'Transferred / Deposit:'}</span>
                         <strong>
                           {formatPrice(
                             selectedOrder.paymentStatus === 'paid'
@@ -2446,7 +2548,7 @@ export function AdminOrdersClient({
                         </strong>
                       </div>
                       <div className="flex justify-between pt-1 border-t border-neutral-100 dark:border-neutral-800 font-bold">
-                        <span>المتبقي كاش عند الاستلام:</span>
+                        <span>{isAr ? 'المتبقي كاش عند الاستلام:' : 'Remaining COD:'}</span>
                         <strong>
                           {formatPrice(
                             selectedOrder.paymentStatus === 'paid'
@@ -2467,7 +2569,9 @@ export function AdminOrdersClient({
 
                     {selectedOrder.paymentReceipt.rejectionReason && (
                       <div className="p-2.5 rounded-xs bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300">
-                        <span className="font-bold block mb-0.5">سبب الرفض المسجل:</span>
+                        <span className="font-bold block mb-0.5">
+                          {isAr ? 'سبب الرفض المسجل:' : 'Recorded Rejection Reason:'}
+                        </span>
                         <span>{selectedOrder.paymentReceipt.rejectionReason}</span>
                       </div>
                     )}
@@ -2482,7 +2586,7 @@ export function AdminOrdersClient({
                         className="bg-emerald-600 hover:bg-emerald-700 text-white"
                       >
                         <Check className="h-3.5 w-3.5 me-1" />
-                        <span>تأكيد الدفع واعتماد الطلب</span>
+                        <span>{isAr ? 'تأكيد الدفع واعتماد الطلب' : 'Verify Payment & Confirm Order'}</span>
                       </Button>
 
                       <Button
@@ -2492,7 +2596,7 @@ export function AdminOrdersClient({
                         onClick={() => setShowRejectModal(true)}
                       >
                         <XCircle className="h-3.5 w-3.5 me-1" />
-                        <span>رفض الإيصال</span>
+                        <span>{isAr ? 'رفض الإيصال' : 'Reject Receipt'}</span>
                       </Button>
                     </div>
                   </div>
@@ -2507,23 +2611,34 @@ export function AdminOrdersClient({
                 <h4 className="font-bold text-sm pb-1.5 border-b border-neutral-100 dark:border-neutral-800 flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
                     <Phone className="h-3.5 w-3.5" />
-                    <span>بيانات العميل</span>
+                    <span>{isAr ? 'بيانات العميل' : 'Customer Details'}</span>
                   </span>
                   <a
                     href={`tel:${selectedOrder.phone}`}
                     className="text-xs text-neutral-500 hover:text-black dark:hover:text-white flex items-center gap-1"
                   >
                     <Phone className="h-3 w-3" />
-                    <span>اتصال</span>
+                    <span>{isAr ? 'اتصال' : 'Call'}</span>
                   </a>
                 </h4>
-                <p><span className="text-neutral-500">الاسم:</span> <strong>{selectedOrder.customerName}</strong></p>
-                <p><span className="text-neutral-500">الموبايل:</span> <span className="font-mono">{selectedOrder.phone}</span></p>
-                <p><span className="text-neutral-500">الواتساب:</span> <span className="font-mono">{selectedOrder.whatsappNumber || selectedOrder.phone}</span></p>
-                
+                <p>
+                  <span className="text-neutral-500">{isAr ? 'الاسم:' : 'Name:'}</span>{' '}
+                  <strong>{selectedOrder.customerName}</strong>
+                </p>
+                <p>
+                  <span className="text-neutral-500">{isAr ? 'الموبايل:' : 'Phone:'}</span>{' '}
+                  <span className="font-mono">{selectedOrder.phone}</span>
+                </p>
+                <p>
+                  <span className="text-neutral-500">{isAr ? 'الواتساب:' : 'WhatsApp:'}</span>{' '}
+                  <span className="font-mono">{selectedOrder.whatsappNumber || selectedOrder.phone}</span>
+                </p>
+
                 {/* Customer Email */}
                 <div className="pt-1 border-t border-neutral-100 dark:border-neutral-800">
-                  <span className="text-neutral-500 block mb-1">البريد الإلكتروني للعميل:</span>
+                  <span className="text-neutral-500 block mb-1">
+                    {isAr ? 'البريد الإلكتروني للعميل:' : 'Customer Email:'}
+                  </span>
                   {selectedOrder.email ? (
                     <div className="flex items-center justify-between gap-2 p-1.5 rounded-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700">
                       <a
@@ -2536,20 +2651,31 @@ export function AdminOrdersClient({
                         type="button"
                         onClick={() => copyToClipboard(selectedOrder.email!, 'cust_email')}
                         className="px-2 py-0.5 rounded-xs bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 text-[10px] font-bold flex items-center gap-1"
-                        title="نسخ الإيميل"
+                        title={isAr ? 'نسخ الإيميل' : 'Copy email'}
                       >
                         {copiedKey === 'cust_email' ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                        <span>{copiedKey === 'cust_email' ? 'تم النسخ' : 'نسخ'}</span>
+                        <span>
+                          {copiedKey === 'cust_email'
+                            ? isAr
+                              ? 'تم النسخ'
+                              : 'Copied'
+                            : isAr
+                            ? 'نسخ'
+                            : 'Copy'}
+                        </span>
                       </button>
                     </div>
                   ) : (
-                    <span className="text-neutral-400 text-xs italic">غير مسجل بالطلب</span>
+                    <span className="text-neutral-400 text-xs italic">
+                      {isAr ? 'غير مسجل بالطلب' : 'Not provided'}
+                    </span>
                   )}
                 </div>
 
                 {selectedOrder.recipientName && (
                   <p className="pt-1 border-t border-neutral-100 dark:border-neutral-800">
-                    <span className="text-neutral-500">اسم المستلم:</span> <strong>{selectedOrder.recipientName}</strong>
+                    <span className="text-neutral-500">{isAr ? 'اسم المستلم:' : 'Recipient:'}</span>{' '}
+                    <strong>{selectedOrder.recipientName}</strong>
                   </p>
                 )}
               </div>
@@ -2559,17 +2685,17 @@ export function AdminOrdersClient({
                 <h4 className="font-bold text-sm pb-1.5 border-b border-neutral-100 dark:border-neutral-800 flex items-center justify-between gap-1.5">
                   <span className="flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5" />
-                    <span>عنوان التوصيل</span>
+                    <span>{isAr ? 'عنوان التوصيل' : 'Delivery Address'}</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => {
                       const fullAddr = [
-                        `العميل: ${selectedOrder.recipientName || selectedOrder.customerName}`,
-                        `الموبايل: ${selectedOrder.phone}`,
+                        `${isAr ? 'العميل' : 'Customer'}: ${selectedOrder.recipientName || selectedOrder.customerName}`,
+                        `${isAr ? 'الموبايل' : 'Phone'}: ${selectedOrder.phone}`,
                         `${selectedOrder.governorateName} - ${selectedOrder.cityName}${selectedOrder.districtName ? ` - ${selectedOrder.districtName}` : ''}`,
-                        `${selectedOrder.street}${selectedOrder.buildingNumber ? ` - عمارة ${selectedOrder.buildingNumber}` : ''}${selectedOrder.floor ? ` - دور ${selectedOrder.floor}` : ''}${selectedOrder.apartmentNumber ? ` - شقة ${selectedOrder.apartmentNumber}` : ''}`,
-                        selectedOrder.landmark ? `علامة مميزة: ${selectedOrder.landmark}` : '',
+                        `${selectedOrder.street}${selectedOrder.buildingNumber ? (isAr ? ` - عمارة ${selectedOrder.buildingNumber}` : ` - Bldg ${selectedOrder.buildingNumber}`) : ''}${selectedOrder.floor ? (isAr ? ` - دور ${selectedOrder.floor}` : ` - Floor ${selectedOrder.floor}`) : ''}${selectedOrder.apartmentNumber ? (isAr ? ` - شقة ${selectedOrder.apartmentNumber}` : ` - Apt ${selectedOrder.apartmentNumber}`) : ''}`,
+                        selectedOrder.landmark ? `${isAr ? 'علامة مميزة' : 'Landmark'}: ${selectedOrder.landmark}` : '',
                       ]
                         .filter(Boolean)
                         .join('\n');
@@ -2580,23 +2706,44 @@ export function AdminOrdersClient({
                     {copiedKey === 'full_address' ? (
                       <>
                         <Check className="h-3 w-3 text-emerald-600" />
-                        <span className="text-emerald-600">تم نسخ العنوان</span>
+                        <span className="text-emerald-600">{isAr ? 'تم نسخ العنوان' : 'Address Copied'}</span>
                       </>
                     ) : (
                       <>
                         <Copy className="h-3 w-3" />
-                        <span>نسخ للمندوب</span>
+                        <span>{isAr ? 'نسخ للمندوب' : 'Copy for Courier'}</span>
                       </>
                     )}
                   </button>
                 </h4>
-                <p><span className="text-neutral-500">المحافظة:</span> <strong>{selectedOrder.governorateName}</strong> - {selectedOrder.cityName}</p>
-                {selectedOrder.districtName && <p><span className="text-neutral-500">المنطقة / الحي:</span> {selectedOrder.districtName}</p>}
-                <p><span className="text-neutral-500">الشارع والعمارة:</span> {selectedOrder.street} - {selectedOrder.buildingNumber}</p>
-                {(selectedOrder.floor || selectedOrder.apartmentNumber) && (
-                  <p><span className="text-neutral-500">الدور / الشقة:</span> دور {selectedOrder.floor || '—'} - شقة {selectedOrder.apartmentNumber || '—'}</p>
+                <p>
+                  <span className="text-neutral-500">{isAr ? 'المحافظة:' : 'Governorate:'}</span>{' '}
+                  <strong>{selectedOrder.governorateName}</strong> - {selectedOrder.cityName}
+                </p>
+                {selectedOrder.districtName && (
+                  <p>
+                    <span className="text-neutral-500">{isAr ? 'المنطقة / الحي:' : 'District / Area:'}</span>{' '}
+                    {selectedOrder.districtName}
+                  </p>
                 )}
-                {selectedOrder.landmark && <p><span className="text-neutral-500">علامة مميزة:</span> {selectedOrder.landmark}</p>}
+                <p>
+                  <span className="text-neutral-500">{isAr ? 'الشارع والعمارة:' : 'Street & Building:'}</span>{' '}
+                  {selectedOrder.street} - {selectedOrder.buildingNumber}
+                </p>
+                {(selectedOrder.floor || selectedOrder.apartmentNumber) && (
+                  <p>
+                    <span className="text-neutral-500">{isAr ? 'الدور / الشقة:' : 'Floor / Apt:'}</span>{' '}
+                    {isAr
+                      ? `دور ${selectedOrder.floor || '—'} - شقة ${selectedOrder.apartmentNumber || '—'}`
+                      : `Floor ${selectedOrder.floor || '—'} - Apt ${selectedOrder.apartmentNumber || '—'}`}
+                  </p>
+                )}
+                {selectedOrder.landmark && (
+                  <p>
+                    <span className="text-neutral-500">{isAr ? 'علامة مميزة:' : 'Landmark:'}</span>{' '}
+                    {selectedOrder.landmark}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -2609,7 +2756,7 @@ export function AdminOrdersClient({
                     <div className="flex items-center justify-between">
                       <h4 className="font-bold text-xs flex items-center gap-1.5 text-neutral-900 dark:text-white">
                         <Gift className="h-4 w-4 text-neutral-700 dark:text-neutral-300" />
-                        <span>رسالة الهدية المرفقة مع الطلب:</span>
+                        <span>{isAr ? 'رسالة الهدية المرفقة مع الطلب:' : 'Attached Gift Message:'}</span>
                       </h4>
                       <button
                         type="button"
@@ -2617,7 +2764,15 @@ export function AdminOrdersClient({
                         className="px-2 py-0.5 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-[10px] font-bold flex items-center gap-1"
                       >
                         {copiedKey === 'gift_msg' ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                        <span>{copiedKey === 'gift_msg' ? 'تم النسخ' : 'نسخ'}</span>
+                        <span>
+                          {copiedKey === 'gift_msg'
+                            ? isAr
+                              ? 'تم النسخ'
+                              : 'Copied'
+                            : isAr
+                            ? 'نسخ'
+                            : 'Copy'}
+                        </span>
                       </button>
                     </div>
                     <p className="text-xs text-neutral-800 dark:text-neutral-200 leading-relaxed font-arabic bg-white/70 dark:bg-neutral-900/70 p-2.5 rounded-xs border border-neutral-200 dark:border-neutral-800">
@@ -2632,7 +2787,7 @@ export function AdminOrdersClient({
                     <div className="flex items-center justify-between">
                       <h4 className="font-bold text-xs flex items-center gap-1.5 text-neutral-900 dark:text-white">
                         <FileText className="h-4 w-4 text-neutral-600 dark:text-neutral-400" />
-                        <span>ملاحظات العميل على الطلب:</span>
+                        <span>{isAr ? 'ملاحظات العميل على الطلب:' : 'Customer Order Notes:'}</span>
                       </h4>
                       <button
                         type="button"
@@ -2640,7 +2795,15 @@ export function AdminOrdersClient({
                         className="px-2 py-0.5 rounded-xs border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-[10px] font-bold flex items-center gap-1"
                       >
                         {copiedKey === 'order_notes' ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                        <span>{copiedKey === 'order_notes' ? 'تم النسخ' : 'نسخ'}</span>
+                        <span>
+                          {copiedKey === 'order_notes'
+                            ? isAr
+                              ? 'تم النسخ'
+                              : 'Copied'
+                            : isAr
+                            ? 'نسخ'
+                            : 'Copy'}
+                        </span>
                       </button>
                     </div>
                     <p className="text-xs text-neutral-800 dark:text-neutral-200 leading-relaxed bg-white dark:bg-black/50 p-2.5 rounded-xs border border-neutral-200 dark:border-neutral-700">
@@ -2654,7 +2817,9 @@ export function AdminOrdersClient({
             {/* ORDER ITEMS & CUSTOMIZATION DETAILS (PRINTING / ENGRAVING / VARIANTS) */}
             <div className="space-y-3">
               <h4 className="font-bold text-xs uppercase tracking-wider text-neutral-500">
-                المنتجات المطلوبة في هذا الطلب ({selectedOrder.items.length})
+                {isAr
+                  ? `المنتجات المطلوبة في هذا الطلب (${selectedOrder.items.length})`
+                  : `Ordered Items (${selectedOrder.items.length})`}
               </h4>
               <div className="space-y-3">
                 {selectedOrder.items.map((item, idx) => {
@@ -2685,9 +2850,13 @@ export function AdminOrdersClient({
                               {item.productName[locale] || item.productName.ar}
                             </span>
                             <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-neutral-500 font-mono">
-                              <span>الكمية: <strong>{item.quantity}</strong></span>
+                              <span>
+                                {isAr ? 'الكمية:' : 'Qty:'} <strong>{item.quantity}</strong>
+                              </span>
                               <span>•</span>
-                              <span>سعر القطعة: {formatPrice(item.unitPrice, 'EGP', locale)}</span>
+                              <span>
+                                {isAr ? 'سعر القطعة:' : 'Unit Price:'} {formatPrice(item.unitPrice, 'EGP', locale)}
+                              </span>
                             </div>
                           </div>
                         </div>
@@ -2702,22 +2871,26 @@ export function AdminOrdersClient({
                         <div className="p-2.5 rounded-xs bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 flex flex-wrap gap-3 text-xs">
                           {snap.selectedColor && (
                             <div>
-                              <span className="text-neutral-500">اللون:</span> <strong>{snap.selectedColor}</strong>
+                              <span className="text-neutral-500">{isAr ? 'اللون:' : 'Color:'}</span>{' '}
+                              <strong>{snap.selectedColor}</strong>
                             </div>
                           )}
                           {snap.selectedSize && (
                             <div>
-                              <span className="text-neutral-500">المقاس / الحجم:</span> <strong>{snap.selectedSize}</strong>
+                              <span className="text-neutral-500">{isAr ? 'المقاس / الحجم:' : 'Size:'}</span>{' '}
+                              <strong>{snap.selectedSize}</strong>
                             </div>
                           )}
                           {snap.selectedShape && (
                             <div>
-                              <span className="text-neutral-500">الشكل:</span> <strong>{snap.selectedShape}</strong>
+                              <span className="text-neutral-500">{isAr ? 'الشكل:' : 'Shape:'}</span>{' '}
+                              <strong>{snap.selectedShape}</strong>
                             </div>
                           )}
                           {snap.selectedMaterial && (
                             <div>
-                              <span className="text-neutral-500">الخامة:</span> <strong>{snap.selectedMaterial}</strong>
+                              <span className="text-neutral-500">{isAr ? 'الخامة:' : 'Material:'}</span>{' '}
+                              <strong>{snap.selectedMaterial}</strong>
                             </div>
                           )}
                           {snap.selectedAttributes &&
@@ -2735,7 +2908,9 @@ export function AdminOrdersClient({
                           <div className="flex items-center justify-between">
                             <span className="font-bold text-xs flex items-center gap-1.5 text-neutral-900 dark:text-white">
                               <Type className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />
-                              <span>نص الحفر بالليزر المطلوب تنفيذه:</span>
+                              <span>
+                                {isAr ? 'نص الحفر بالليزر المطلوب تنفيذه:' : 'Requested Laser Engraving Text:'}
+                              </span>
                             </span>
                             <button
                               type="button"
@@ -2743,7 +2918,15 @@ export function AdminOrdersClient({
                               className="px-2.5 py-1 rounded-xs bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-600 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-[11px] font-bold flex items-center gap-1 transition-colors"
                             >
                               {copiedKey === `eng_${idx}` ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                              <span>{copiedKey === `eng_${idx}` ? 'تم نسخ النص' : 'نسخ النص'}</span>
+                              <span>
+                                {copiedKey === `eng_${idx}`
+                                  ? isAr
+                                    ? 'تم نسخ النص'
+                                    : 'Text Copied'
+                                  : isAr
+                                  ? 'نسخ النص'
+                                  : 'Copy Text'}
+                              </span>
                             </button>
                           </div>
                           <div className="p-2.5 rounded-xs bg-white dark:bg-black border border-neutral-300 dark:border-neutral-700">
@@ -2753,7 +2936,8 @@ export function AdminOrdersClient({
                           </div>
                           {engravingDate && (
                             <p className="text-[11px] text-neutral-500">
-                              تاريخ الحفر المطلوب: <strong className="text-neutral-800 dark:text-neutral-200 font-mono">{engravingDate}</strong>
+                              {isAr ? 'تاريخ الحفر المطلوب:' : 'Requested Engraving Date:'}{' '}
+                              <strong className="text-neutral-800 dark:text-neutral-200 font-mono">{engravingDate}</strong>
                             </p>
                           )}
                         </div>
@@ -2765,10 +2949,16 @@ export function AdminOrdersClient({
                           <div className="flex items-center justify-between">
                             <span className="font-bold text-xs flex items-center gap-1.5 text-neutral-900 dark:text-white">
                               <Printer className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />
-                              <span>الصور المطلوب طباعتها على هذا المنتج ({uploadedImages.length} صور):</span>
+                              <span>
+                                {isAr
+                                  ? `الصور المطلوب طباعتها على هذا المنتج (${uploadedImages.length} صور):`
+                                  : `Photos to Print on This Item (${uploadedImages.length}):`}
+                              </span>
                             </span>
                             <span className="text-[11px] text-neutral-500">
-                              اضغط لتكبير الصورة أو تحميلها بجودة الطباعة
+                              {isAr
+                                ? 'اضغط لتكبير الصورة أو تحميلها بجودة الطباعة'
+                                : 'Click to zoom or download print-quality photo'}
                             </span>
                           </div>
                           <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
@@ -2781,9 +2971,16 @@ export function AdminOrdersClient({
                                 <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5 p-1">
                                   <button
                                     type="button"
-                                    onClick={() => openImageViewer(img.url, `صورة طباعة #${imgIdx + 1} - ${item.productName.ar}`)}
+                                    onClick={() =>
+                                      openImageViewer(
+                                        img.url,
+                                        isAr
+                                          ? `صورة طباعة #${imgIdx + 1} - ${item.productName.ar}`
+                                          : `Print Photo #${imgIdx + 1} - ${item.productName.en || item.productName.ar}`
+                                      )
+                                    }
                                     className="p-1.5 rounded-xs bg-white text-black hover:bg-neutral-100"
-                                    title="تكبير"
+                                    title={isAr ? 'تكبير' : 'Zoom'}
                                   >
                                     <Eye className="h-3.5 w-3.5" />
                                   </button>
@@ -2793,7 +2990,7 @@ export function AdminOrdersClient({
                                     rel="noopener noreferrer"
                                     download
                                     className="p-1.5 rounded-xs bg-black text-white hover:bg-neutral-800"
-                                    title="تحميل"
+                                    title={isAr ? 'تحميل' : 'Download'}
                                   >
                                     <Download className="h-3.5 w-3.5" />
                                   </a>
@@ -2817,21 +3014,31 @@ export function AdminOrdersClient({
         <Modal
           isOpen={showRejectModal}
           onClose={() => setShowRejectModal(false)}
-          title="سبب رفض إيصال التحويل"
+          title={isAr ? 'سبب رفض إيصال التحويل' : 'Receipt Rejection Reason'}
           size="sm"
         >
           <div className="space-y-4 text-xs">
             <p className="text-neutral-600 dark:text-neutral-400">
-              حدد سبب رفض الإيصال ليتم إرساله للعميل وتحديث حالة الطلب:
+              {isAr
+                ? 'حدد سبب رفض الإيصال ليتم إرساله للعميل وتحديث حالة الطلب:'
+                : 'Select the reason for rejecting this receipt to notify the customer and update order status:'}
             </p>
 
             <div className="space-y-2">
-              {[
-                'المبلغ المحول لا يطابق مصاريف الشحن المطلوبة',
-                'صورة الإيصال غير واضحة أو غير مكتملة البيانات',
-                'رقم العملية مكرر أو غير موجود على سيستم المحفظة',
-                'تم التحويل لحساب أو رقم خاطئ',
-              ].map((reason) => (
+              {(isAr
+                ? [
+                    'المبلغ المحول لا يطابق مصاريف الشحن المطلوبة',
+                    'صورة الإيصال غير واضحة أو غير مكتملة البيانات',
+                    'رقم العملية مكرر أو غير موجود على سيستم المحفظة',
+                    'تم التحويل لحساب أو رقم خاطئ',
+                  ]
+                : [
+                    'Transferred amount does not match the required shipping fee',
+                    'Receipt screenshot is unclear or missing required details',
+                    'Duplicate transaction reference or not found in wallet records',
+                    'Transfer was sent to an incorrect account or number',
+                  ]
+              ).map((reason) => (
                 <label key={reason} className="flex items-center gap-2 p-2 rounded-xs border border-neutral-200 dark:border-neutral-800 cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-900">
                   <input
                     type="radio"
@@ -2852,14 +3059,14 @@ export function AdminOrdersClient({
                 isLoading={isUpdatingPayment}
                 onClick={() => handleRejectPayment(selectedOrder)}
               >
-                تأكيد رفض الإيصال
+                {isAr ? 'تأكيد رفض الإيصال' : 'Confirm Rejection'}
               </Button>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setShowRejectModal(false)}
               >
-                إلغاء
+                {isAr ? 'إلغاء' : 'Cancel'}
               </Button>
             </div>
           </div>
@@ -2892,7 +3099,7 @@ export function AdminOrdersClient({
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xs bg-black text-white dark:bg-white dark:text-black font-bold text-xs"
               >
                 <Download className="h-4 w-4" />
-                <span>تحميل الصورة بالحجم الكامل</span>
+                <span>{isAr ? 'تحميل الصورة بالحجم الكامل' : 'Download Full-Resolution Image'}</span>
               </a>
             </div>
           </div>

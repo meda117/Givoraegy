@@ -195,7 +195,7 @@ export function CartPageClient({ locale }: CartPageClientProps) {
         <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
           {isAr
             ? `عندك ${items.length} ${items.length === 1 ? 'منتج مضاف' : 'منتجات مضافة'} في سلتك`
-            : `You have ${items.length} item${items.length > 1 ? 's' : ''} in your cart`}
+            : `You have ${items.length} item${items.length === 1 ? '' : 's'} in your cart`}
         </p>
       </div>
 
@@ -242,13 +242,13 @@ export function CartPageClient({ locale }: CartPageClientProps) {
               >
                 {/* Product image */}
                 <Link
-                  href={`/${locale}/products/${item.productSlug[locale]}`}
+                  href={`/${locale}/products/${item.productSlug[locale] || item.productSlug.ar}`}
                   className="w-24 h-24 sm:w-28 sm:h-28 flex-shrink-0 rounded-sm bg-[var(--bg-secondary)] overflow-hidden relative border border-[var(--border-color)]"
                 >
                   {item.productImage ? (
                     <Image
                       src={item.productImage}
-                      alt={item.productName[locale] || ''}
+                      alt={item.productName[locale] || item.productName.ar || ''}
                       fill
                       className="object-cover"
                     />
@@ -263,15 +263,15 @@ export function CartPageClient({ locale }: CartPageClientProps) {
                 <div className="flex-1 min-w-0 flex flex-col justify-between">
                   <div>
                     <div className="flex items-start justify-between gap-3">
-                      <Link href={`/${locale}/products/${item.productSlug[locale]}`}>
+                      <Link href={`/${locale}/products/${item.productSlug[locale] || item.productSlug.ar}`}>
                         <h3 className="text-sm sm:text-base font-medium text-[var(--text-main)] hover:text-[var(--text-secondary)] transition-colors line-clamp-2">
-                          {item.productName[locale]}
+                          {item.productName[locale] || item.productName.ar}
                         </h3>
                       </Link>
                       <button
                         onClick={() => removeItem(item.id)}
                         className="text-[var(--text-secondary)] hover:text-red-500 transition-colors p-1"
-                        aria-label="Remove item"
+                        aria-label={isAr ? 'حذف المنتج' : 'Remove item'}
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -370,7 +370,7 @@ export function CartPageClient({ locale }: CartPageClientProps) {
                                   rel="noopener noreferrer"
                                   className="w-6 h-6 rounded border border-[var(--border-color)] overflow-hidden relative inline-block"
                                 >
-                                  <Image src={img.url} alt="Custom" fill className="object-cover" />
+                                  <Image src={img.url} alt={isAr ? 'صورة مخصصة' : 'Custom image'} fill className="object-cover" />
                                 </a>
                               ))}
                             </div>
@@ -391,7 +391,7 @@ export function CartPageClient({ locale }: CartPageClientProps) {
                       <button
                         onClick={() => updateQty(item.id, -1)}
                         className="w-7 h-7 rounded-sm border border-[var(--border-color)] text-[var(--text-main)] flex items-center justify-center hover:bg-[var(--bg-secondary)] transition-colors"
-                        aria-label="Decrease quantity"
+                        aria-label={isAr ? 'تقليل الكمية' : 'Decrease quantity'}
                       >
                         <Minus className="h-3 w-3" />
                       </button>
@@ -399,7 +399,7 @@ export function CartPageClient({ locale }: CartPageClientProps) {
                       <button
                         onClick={() => updateQty(item.id, 1)}
                         className="w-7 h-7 rounded-sm border border-[var(--border-color)] text-[var(--text-main)] flex items-center justify-center hover:bg-[var(--bg-secondary)] transition-colors"
-                        aria-label="Increase quantity"
+                        aria-label={isAr ? 'زيادة الكمية' : 'Increase quantity'}
                       >
                         <Plus className="h-3 w-3" />
                       </button>
@@ -411,7 +411,7 @@ export function CartPageClient({ locale }: CartPageClientProps) {
                       </span>
                       {item.customizationPrice > 0 && (
                         <p className="text-[11px] text-[var(--text-secondary)]">
-                          {isAr ? `شامل تخصيص ${formatPrice(item.customizationPrice, 'EGP', locale)}` : `Includes customization`}
+                          {isAr ? `شامل تخصيص ${formatPrice(item.customizationPrice, 'EGP', locale)}` : `Includes ${formatPrice(item.customizationPrice, 'EGP', locale)} customization`}
                         </p>
                       )}
                     </div>

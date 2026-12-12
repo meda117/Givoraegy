@@ -114,25 +114,31 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'تعذر تحديث الروابط');
+        throw new Error(json?.error || (isAr ? 'تعذر تحديث الروابط' : 'Failed to update links'));
       }
       invalidateCache(CACHE_KEY);
       await fetchProducts(false);
       setShortenFeedback(
         json.updatedCount > 0
-          ? `تم تقصير وتحديث روابط ${json.updatedCount} منتج بنجاح! كل الروابط القديمة ما زالت تعمل تلقائياً.`
-          : 'كل روابط المنتجات مختصرة واحترافية بالفعل.'
+          ? isAr
+            ? `تم تقصير وتحديث روابط ${json.updatedCount} منتج بنجاح! كل الروابط القديمة ما زالت تعمل تلقائياً.`
+            : `Shortened and updated links for ${json.updatedCount} products! All previous links continue to redirect automatically.`
+          : isAr
+          ? 'كل روابط المنتجات مختصرة واحترافية بالفعل.'
+          : 'All product links are already clean and shortened.'
       );
       setTimeout(() => setShortenFeedback(null), 6000);
     } catch (err: any) {
-      alert(err?.message || 'حدث خطأ أثناء تقصير الروابط');
+      alert(err?.message || (isAr ? 'حدث خطأ أثناء تقصير الروابط' : 'An error occurred while shortening links'));
     } finally {
       setIsShorteningSlugs(false);
     }
   };
 
   const openProductPush = (product: RealProductItem) => {
-    const pName = product.name?.ar || product.name?.en || 'منتج مميز من جيفورا';
+    const pName =
+      (isAr ? product.name?.ar || product.name?.en : product.name?.en || product.name?.ar) ||
+      (isAr ? 'منتج مميز من جيفورا' : 'Featured GIVORA Product');
     const base = Number(product.basePrice) || 0;
     const disc = Number(product.discountedPrice) || 0;
     const hasSale = disc > 0 && disc < base;
@@ -143,15 +149,23 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
 
     setPushDraft({
       type: hasSale ? 'discount' : 'new_product',
-      contextLabel: `إشعار إعلاني للمنتج: ${pName}`,
+      contextLabel: isAr ? `إشعار إعلاني للمنتج: ${pName}` : `Promo push for product: ${pName}`,
       title: hasSale
-        ? `عرض خاص بخصم ${pct}% في GIVORA — ${pName}`
-        : `اختيار مميز من GIVORA — ${pName}`,
+        ? isAr
+          ? `عرض خاص بخصم ${pct}% في GIVORA — ${pName}`
+          : `Special ${pct}% OFF at GIVORA — ${pName}`
+        : isAr
+        ? `اختيار مميز من GIVORA — ${pName}`
+        : `Featured from GIVORA — ${pName}`,
       body: hasSale
-        ? `اطلبه الآن بسعر ${disc} ج.م بدلاً من ${base} ج.م قبل انتهاء العرض — توصيل سريع لكل مصر!`
-        : `متوفر الآن بسعر ${base} ج.م في تطبيق GIVORA — اكتشف تفاصيله واطلبه قبل نفاد الكمية!`,
+        ? isAr
+          ? `اطلبه الآن بسعر ${disc} ج.م بدلاً من ${base} ج.م قبل انتهاء العرض — توصيل سريع لكل مصر!`
+          : `Order now for ${disc} EGP instead of ${base} EGP before the offer ends — fast delivery across Egypt!`
+        : isAr
+        ? `متوفر الآن بسعر ${base} ج.م في تطبيق GIVORA — اكتشف تفاصيله واطلبه قبل نفاد الكمية!`
+        : `Available now for ${base} EGP in the GIVORA app — explore details and order while stock lasts!`,
       image: coverImg,
-      url: `/ar/products/${encodeURIComponent(slug)}`,
+      url: `/${locale}/products/${encodeURIComponent(slug)}`,
     });
   };
 
@@ -176,7 +190,7 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
           costPrice: data.costPrice,
           inventory: data.inventory ?? 0,
           mainCategory: data.mainCategory || 'general',
-          updatedAt: data.updatedAt ? new Date(data.updatedAt).toLocaleDateString('ar-EG') : '—',
+          updatedAt: data.updatedAt ? new Date(data.updatedAt).toLocaleDateString(isAr ? 'ar-EG' : 'en-US') : '—',
           createdAt: data.createdAt,
           images: data.images || [],
         };
@@ -201,7 +215,7 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
             costPrice: data.costPrice,
             inventory: data.inventory ?? 0,
             mainCategory: data.mainCategory || 'general',
-            updatedAt: data.updatedAt ? new Date(data.updatedAt).toLocaleDateString('ar-EG') : '—',
+            updatedAt: data.updatedAt ? new Date(data.updatedAt).toLocaleDateString(isAr ? 'ar-EG' : 'en-US') : '—',
             createdAt: data.createdAt,
             images: data.images || [],
           };
@@ -268,7 +282,10 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
           deletedOk = true;
         } else {
           const errJson = await res.json().catch(() => ({}));
-          errorMessage = errJson?.error || errorMessage || 'تعذر حذف المنتج من قاعدة البيانات';
+          errorMessage =
+            errJson?.error ||
+            errorMessage ||
+            (isAr ? 'تعذر حذف المنتج من قاعدة البيانات' : 'Failed to delete product from database');
         }
       } catch (serverErr: any) {
         errorMessage = serverErr?.message || errorMessage;
@@ -415,7 +432,9 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
               : 'border-[var(--border-color)] bg-[var(--card-bg)] hover:border-black/30'
           }`}
         >
-          <span className="text-xs font-bold text-[var(--text-secondary)] block">إجمالي المنتجات</span>
+          <span className="text-xs font-bold text-[var(--text-secondary)] block">
+            {isAr ? 'إجمالي المنتجات' : 'Total Products'}
+          </span>
           <span className="text-xl font-black text-[var(--text-main)] block mt-1">{totalCount}</span>
         </button>
 
@@ -428,7 +447,9 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
               : 'border-[var(--border-color)] bg-[var(--card-bg)] hover:border-emerald-500/30'
           }`}
         >
-          <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 block">منشور بالمتجر</span>
+          <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 block">
+            {isAr ? 'منشور بالمتجر' : 'Published'}
+          </span>
           <span className="text-xl font-black text-emerald-700 dark:text-emerald-300 block mt-1">{publishedCount}</span>
         </button>
 
@@ -441,7 +462,9 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
               : 'border-[var(--border-color)] bg-[var(--card-bg)] hover:border-neutral-400'
           }`}
         >
-          <span className="text-xs font-bold text-neutral-500 block">مسودات قيد التجهيز</span>
+          <span className="text-xs font-bold text-neutral-500 block">
+            {isAr ? 'مسودات قيد التجهيز' : 'Drafts'}
+          </span>
           <span className="text-xl font-black text-neutral-800 dark:text-neutral-200 block mt-1">{draftCount}</span>
         </button>
 
@@ -454,7 +477,9 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
               : 'border-[var(--border-color)] bg-[var(--card-bg)] hover:border-amber-400'
           }`}
         >
-          <span className="text-xs font-bold text-amber-600 dark:text-amber-400 block">نقص مخزون (≤ 5)</span>
+          <span className="text-xs font-bold text-amber-600 dark:text-amber-400 block">
+            {isAr ? 'نقص مخزون (≤ 5)' : 'Low Stock (≤ 5)'}
+          </span>
           <span className="text-xl font-black text-amber-600 dark:text-amber-400 block mt-1">{lowStockCount}</span>
         </button>
       </div>
@@ -596,10 +621,10 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
                         type="button"
                         onClick={() => openProductPush(product)}
                         className="px-2.5 py-1.5 rounded-xs bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-bold inline-flex items-center gap-1 cursor-pointer hover:opacity-90"
-                        title="إرسال إشعار إعلاني بهذا المنتج"
+                        title={isAr ? 'إرسال إشعار إعلاني بهذا المنتج' : 'Send push notification for this product'}
                       >
                         <BellRing className="h-3.5 w-3.5 text-[#D4AF37]" />
-                        <span>إشعار</span>
+                        <span>{isAr ? 'إشعار' : 'Push'}</span>
                       </button>
                       <Link
                         href={`/${locale}/admin/products/new?edit=${product.id}`}
@@ -612,8 +637,8 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
                         type="button"
                         onClick={() => handleCopyShortLink(product)}
                         className="p-1.5 rounded-xs border border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300 cursor-pointer"
-                        title="نسخ الرابط المختصر"
-                        aria-label="نسخ الرابط المختصر"
+                        title={isAr ? 'نسخ الرابط المختصر' : 'Copy short link'}
+                        aria-label={isAr ? 'نسخ الرابط المختصر' : 'Copy short link'}
                       >
                         {copiedId === product.id ? (
                           <Check className="h-3.5 w-3.5 text-emerald-500" />
@@ -625,7 +650,7 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
                         href={`/${locale}/products/${encodeURIComponent(getPreferredProductSlug(product))}`}
                         target="_blank"
                         className="p-1.5 rounded-xs border border-neutral-200 dark:border-neutral-700 text-neutral-500"
-                        aria-label="معاينة"
+                        aria-label={isAr ? 'معاينة' : 'Preview'}
                       >
                         <Eye className="h-3.5 w-3.5" />
                       </Link>
@@ -652,7 +677,7 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
                           type="button"
                           onClick={() => setDeleteConfirmId(product.id)}
                           className="p-1.5 rounded-xs border border-red-200 dark:border-red-900/50 text-red-500"
-                          aria-label="حذف"
+                          aria-label={isAr ? 'حذف' : 'Delete'}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -799,10 +824,14 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
                             type="button"
                             onClick={() => openProductPush(product)}
                             className="inline-flex items-center gap-1 px-2 py-1 rounded-xs bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 hover:opacity-90 text-[11px] font-bold transition-opacity cursor-pointer"
-                            title="إرسال إشعار إعلاني بهذا المنتج لكل عملاء التطبيق"
+                            title={
+                              isAr
+                                ? 'إرسال إشعار إعلاني بهذا المنتج لكل عملاء التطبيق'
+                                : 'Send push notification for this product to all app customers'
+                            }
                           >
                             <BellRing className="h-3 w-3 text-[#D4AF37]" />
-                            <span>إرسال إشعار</span>
+                            <span>{isAr ? 'إرسال إشعار' : 'Send Push'}</span>
                           </button>
 
                           <Link href={`/${locale}/admin/products/new?edit=${product.id}`}>
@@ -818,7 +847,15 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
                             type="button"
                             onClick={() => handleCopyShortLink(product)}
                             className="p-1.5 text-neutral-500 hover:text-black dark:hover:text-white rounded-xs transition-colors cursor-pointer"
-                            title={copiedId === product.id ? 'تم نسخ الرابط المختصر!' : 'نسخ الرابط المختصر (/p/...)'}
+                            title={
+                              copiedId === product.id
+                                ? isAr
+                                  ? 'تم نسخ الرابط المختصر!'
+                                  : 'Short link copied!'
+                                : isAr
+                                ? 'نسخ الرابط المختصر (/p/...)'
+                                : 'Copy short link (/p/...)'
+                            }
                           >
                             {copiedId === product.id ? (
                               <Check className="h-3.5 w-3.5 text-emerald-500" />

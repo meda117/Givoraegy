@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect, useMemo } from 'react';
 import Image from 'next/image';
+import { useLocale } from 'next-intl';
 import {
   Bell,
   Send,
@@ -32,6 +33,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { subscribeToPush, getRealNotificationPermission, isPushSupported, getClientAppFlavor } from '@/lib/push/client';
 import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import { usePwa } from '@/lib/store/pwa-context';
+import type { Locale } from '@/types';
 
 interface BroadcastRecord {
   id: string;
@@ -62,36 +64,44 @@ interface DeviceRecord {
 const CAMPAIGN_TEMPLATES = [
   {
     id: 'offer' as const,
-    label: 'عرض خاص',
+    labelAr: 'عرض خاص',
+    labelEn: 'Special Offer',
     icon: Tag,
-    title: 'عرض حصري لفترة محدودة من GIVORA',
-    body: 'اكتشف أقوى عروض جيفورا اليوم قبل انتهاء الكمية — اطلب الآن وتوصيل سريع لكل مصر!',
-    url: '/ar',
+    titleAr: 'عرض حصري لفترة محدودة من GIVORA',
+    titleEn: 'Exclusive Limited-Time Offer from GIVORA',
+    bodyAr: 'اكتشف أقوى عروض جيفورا اليوم قبل انتهاء الكمية — اطلب الآن وتوصيل سريع لكل مصر!',
+    bodyEn: "Discover today's best GIVORA offers before stock runs out — order now with fast delivery across Egypt!",
   },
   {
     id: 'discount' as const,
-    label: 'خصومات',
+    labelAr: 'خصومات',
+    labelEn: 'Discounts',
     icon: Percent,
-    title: 'خصومات تصل إلى 30% في GIVORA',
-    body: 'تشكيلة مختارة من أجدد المنتجات بأسعار مخفضة لفترة محدودة — لحّق خصمك دلوقتي!',
-    url: '/ar',
+    titleAr: 'خصومات تصل إلى 30% في GIVORA',
+    titleEn: 'Up to 30% Off at GIVORA',
+    bodyAr: 'تشكيلة مختارة من أجدد المنتجات بأسعار مخفضة لفترة محدودة — لحّق خصمك دلوقتي!',
+    bodyEn: 'Selected trending items at special discounted prices for a limited time — claim your discount now!',
   },
   {
     id: 'new_product' as const,
-    label: 'منتج جديد',
+    labelAr: 'منتج جديد',
+    labelEn: 'New Arrival',
     icon: Package,
-    title: 'وصل حديثاً في GIVORA — كوليكشن جديد',
-    body: 'منتجات تريندي جديدة نزلت دلوقتي على التطبيق — كن أول من يقتنيها!',
-    url: '/ar',
+    titleAr: 'وصل حديثاً في GIVORA — كوليكشن جديد',
+    titleEn: 'Just Arrived at GIVORA — New Collection',
+    bodyAr: 'منتجات تريندي جديدة نزلت دلوقتي على التطبيق — كن أول من يقتنيها!',
+    bodyEn: 'Brand-new trending products just dropped on the app — be the first to shop them!',
   },
 ];
 
 export default function AdminNotificationsPage() {
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
   const { isStandalone } = usePwa();
   const [campaignType, setCampaignType] = useState<'offer' | 'discount' | 'new_product' | 'custom'>('offer');
   const [broadcastTitle, setBroadcastTitle] = useState('');
   const [broadcastBody, setBroadcastBody] = useState('');
-  const [broadcastUrl, setBroadcastUrl] = useState('/ar');
+  const [broadcastUrl, setBroadcastUrl] = useState(`/${locale}`);
   const [broadcastImage, setBroadcastImage] = useState('');
 
   const [isSending, setIsSending] = useState(false);
@@ -273,15 +283,19 @@ export default function AdminNotificationsPage() {
         body: JSON.stringify({
           type: 'custom',
           target: 'admins',
-          title: 'إشعار تجريبي — GIVORA',
-          body: 'وصل الإشعار التجريبي إلى جهازك بنجاح.',
-          url: '/ar/admin/notifications',
+          title: isAr ? 'إشعار تجريبي — GIVORA' : 'Test Notification — GIVORA',
+          body: isAr
+            ? 'وصل الإشعار التجريبي إلى جهازك بنجاح.'
+            : 'Test notification delivered to your device successfully.',
+          url: `/${locale}/admin/notifications`,
           logToHistory: false,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data?.success) {
-        throw new Error(data?.error || 'تعذر إرسال الإشعار التجريبي');
+        throw new Error(
+          data?.error || (isAr ? 'تعذر إرسال الإشعار التجريبي' : 'Failed to send test notification')
+        );
       }
       setSentFeedback({
         delivered: Number(data.deliveredCount) || 0,
@@ -292,7 +306,9 @@ export default function AdminNotificationsPage() {
       }
       await loadStatsAndHistory();
     } catch (err: any) {
-      setSendError(err?.message || 'تعذر إرسال الإشعار التجريبي');
+      setSendError(
+        err?.message || (isAr ? 'تعذر إرسال الإشعار التجريبي' : 'Failed to send test notification')
+      );
     } finally {
       setIsTestingSelf(false);
     }
@@ -300,9 +316,9 @@ export default function AdminNotificationsPage() {
 
   const applyTemplate = (tpl: (typeof CAMPAIGN_TEMPLATES)[number]) => {
     setCampaignType(tpl.id);
-    setBroadcastTitle(tpl.title);
-    setBroadcastBody(tpl.body);
-    setBroadcastUrl(tpl.url);
+    setBroadcastTitle(isAr ? tpl.titleAr : tpl.titleEn);
+    setBroadcastBody(isAr ? tpl.bodyAr : tpl.bodyEn);
+    setBroadcastUrl(`/${locale}`);
   };
 
   const handleSendBroadcast = async (e: React.FormEvent) => {
@@ -322,7 +338,7 @@ export default function AdminNotificationsPage() {
           target: includeAdmins ? 'all' : 'customers',
           title: broadcastTitle.trim(),
           body: broadcastBody.trim(),
-          url: broadcastUrl.trim() || '/ar',
+          url: broadcastUrl.trim() || `/${locale}`,
           image: broadcastImage.trim() || '',
           logToHistory: true,
         }),
@@ -330,7 +346,7 @@ export default function AdminNotificationsPage() {
 
       const data = await res.json();
       if (!res.ok || !data?.success) {
-        throw new Error(data?.error || 'تعذر إرسال الإشعار');
+        throw new Error(data?.error || (isAr ? 'تعذر إرسال الإشعار' : 'Failed to send notification'));
       }
 
       setSentFeedback({
@@ -345,7 +361,9 @@ export default function AdminNotificationsPage() {
       setBroadcastImage('');
       await loadStatsAndHistory();
     } catch (err: any) {
-      setSendError(err?.message || 'حدث خطأ أثناء إرسال الإشعار');
+      setSendError(
+        err?.message || (isAr ? 'حدث خطأ أثناء إرسال الإشعار' : 'An error occurred while sending the notification')
+      );
     } finally {
       setIsSending(false);
     }
@@ -357,10 +375,12 @@ export default function AdminNotificationsPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--border-color)]">
         <div>
           <h1 className="text-2xl font-bold text-[var(--text-main)]">
-            إشعارات تطبيق GIVORA
+            {isAr ? 'إشعارات تطبيق GIVORA' : 'GIVORA Push Notifications'}
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
-            إرسال العروض والتنبيهات الفورية لعملاء التطبيق ومتابعة نسب الوصول والتفاعل
+            {isAr
+              ? 'إرسال العروض والتنبيهات الفورية لعملاء التطبيق ومتابعة نسب الوصول والتفاعل'
+              : 'Send instant offers and alerts to app customers and track delivery and click-through rates'}
           </p>
         </div>
 
@@ -371,7 +391,7 @@ export default function AdminNotificationsPage() {
             onClick={loadStatsAndHistory}
             leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
           >
-            تحديث الإحصائيات
+            {isAr ? 'تحديث الإحصائيات' : 'Refresh Stats'}
           </Button>
           <Button
             variant="outline"
@@ -380,7 +400,7 @@ export default function AdminNotificationsPage() {
             isLoading={isTestingSelf}
             leftIcon={<Send className="h-3.5 w-3.5 rtl:rotate-180" />}
           >
-            اختبار إشعار لجهازي الآن
+            {isAr ? 'اختبار إشعار لجهازي الآن' : 'Send Test to My Device'}
           </Button>
           <button
             type="button"
@@ -401,8 +421,12 @@ export default function AdminNotificationsPage() {
             )}
             <span>
               {adminPushActive
-                ? 'تنبيهات الطلبات مفعّلة على جهازك'
-                : 'تفعيل تنبيهات الطلبات على جهازي'}
+                ? isAr
+                  ? 'تنبيهات الطلبات مفعّلة على جهازك'
+                  : 'Order Alerts Active on Your Device'
+                : isAr
+                ? 'تفعيل تنبيهات الطلبات على جهازي'
+                : 'Enable Order Alerts on My Device'}
             </span>
           </button>
         </div>
@@ -415,11 +439,15 @@ export default function AdminNotificationsPage() {
             <Users className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-[11px] font-semibold text-[var(--text-secondary)]">أجهزة العملاء المفعّلة</p>
+            <p className="text-[11px] font-semibold text-[var(--text-secondary)]">
+              {isAr ? 'أجهزة العملاء المفعّلة' : 'Active Customer Devices'}
+            </p>
             <p className="text-xl font-black text-[var(--text-main)]">{stats.customerSubscribers}</p>
             {(stats.customerAndroidCount > 0 || stats.customerWebCount > 0) && (
               <p className="text-[10px] text-[var(--text-secondary)] font-semibold mt-0.5">
-                {stats.customerAndroidCount} تطبيق أندرويد • {stats.customerWebCount} ويب/آيفون
+                {isAr
+                  ? `${stats.customerAndroidCount} تطبيق أندرويد • ${stats.customerWebCount} ويب/آيفون`
+                  : `${stats.customerAndroidCount} Android App • ${stats.customerWebCount} Web/iOS`}
               </p>
             )}
           </div>
@@ -430,7 +458,9 @@ export default function AdminNotificationsPage() {
             <CheckCircle2 className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-[11px] font-semibold text-[var(--text-secondary)]">إجمالي الاستلام الناجح</p>
+            <p className="text-[11px] font-semibold text-[var(--text-secondary)]">
+              {isAr ? 'إجمالي الاستلام الناجح' : 'Total Delivered'}
+            </p>
             <p className="text-xl font-black text-emerald-600 dark:text-emerald-400">{analyticsSummary.totalDelivered}</p>
           </div>
         </div>
@@ -440,7 +470,11 @@ export default function AdminNotificationsPage() {
             <MousePointerClick className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-[11px] font-semibold text-[var(--text-secondary)]">إجمالي الضغطات ({analyticsSummary.ctr}%)</p>
+            <p className="text-[11px] font-semibold text-[var(--text-secondary)]">
+              {isAr
+                ? `إجمالي الضغطات (${analyticsSummary.ctr}%)`
+                : `Total Clicks (${analyticsSummary.ctr}%)`}
+            </p>
             <p className="text-xl font-black text-blue-600 dark:text-blue-400">{analyticsSummary.totalClicks}</p>
           </div>
         </div>
@@ -450,11 +484,15 @@ export default function AdminNotificationsPage() {
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-[11px] font-semibold text-[var(--text-secondary)]">أجهزة الإدارة المفعّلة</p>
+            <p className="text-[11px] font-semibold text-[var(--text-secondary)]">
+              {isAr ? 'أجهزة الإدارة المفعّلة' : 'Active Admin Devices'}
+            </p>
             <p className="text-xl font-black text-[var(--text-main)]">{stats.adminSubscribers}</p>
             {(stats.adminAndroidCount > 0 || stats.adminWebCount > 0) && (
               <p className="text-[10px] text-[var(--text-secondary)] font-semibold mt-0.5">
-                {stats.adminAndroidCount} تطبيق الإدارة • {stats.adminWebCount} ويب
+                {isAr
+                  ? `${stats.adminAndroidCount} تطبيق الإدارة • ${stats.adminWebCount} ويب`
+                  : `${stats.adminAndroidCount} Admin App • ${stats.adminWebCount} Web`}
               </p>
             )}
           </div>
@@ -467,13 +505,21 @@ export default function AdminNotificationsPage() {
           <div className="space-y-1">
             <p className="text-xs font-extrabold text-[#E8C868]">
               {clientFlavor === 'admin_apk'
-                ? 'أنت داخل تطبيق الإدارة — اضغط لتفعيل ربط إشعارات التطبيق الآن'
-                : 'لا يوجد جهاز مسجّل من تطبيق الإدارة (GIVORA-Admin) بعد'}
+                ? isAr
+                  ? 'أنت داخل تطبيق الإدارة — اضغط لتفعيل ربط إشعارات التطبيق الآن'
+                  : 'You are inside the Admin App — tap to link push notifications now'
+                : isAr
+                ? 'لا يوجد جهاز مسجّل من تطبيق الإدارة (GIVORA-Admin) بعد'
+                : 'No GIVORA-Admin app device registered yet'}
             </p>
             <p className="text-[11px] text-neutral-300 leading-relaxed">
               {clientFlavor === 'admin_apk'
-                ? 'بمجرد الربط ستصلك إشعارات الطلبات الجديدة من تطبيق الإدارة فقط بدلاً من متصفح Chrome.'
-                : 'حالياً أنت فاتح لوحة التحكم من المتصفح (Chrome)، لذلك تصلك الطلبات من Chrome. افتح تطبيق GIVORA-Admin الرسمي وسيتحوّل الاستلام للتطبيق تلقائياً.'}
+                ? isAr
+                  ? 'بمجرد الربط ستصلك إشعارات الطلبات الجديدة من تطبيق الإدارة فقط بدلاً من متصفح Chrome.'
+                  : 'Once linked, new order alerts will be delivered directly via the Admin App instead of Chrome.'
+                : isAr
+                ? 'حالياً أنت فاتح لوحة التحكم من المتصفح (Chrome)، لذلك تصلك الطلبات من Chrome. افتح تطبيق GIVORA-Admin الرسمي وسيتحوّل الاستلام للتطبيق تلقائياً.'
+                : 'You are currently accessing the dashboard from a browser (Chrome), so order alerts go to Chrome. Open the official GIVORA-Admin app to switch delivery automatically.'}
             </p>
             {clientFlavor === 'admin_apk' && nativeFcmError && (
               <p className="text-[10px] font-mono text-amber-300/90 break-all pt-0.5" dir="ltr">
@@ -489,14 +535,20 @@ export default function AdminNotificationsPage() {
                 disabled={enablingAdminPush}
                 className="px-3.5 py-2 rounded-sm bg-white text-neutral-950 text-xs font-extrabold hover:opacity-90 cursor-pointer disabled:opacity-60"
               >
-                {enablingAdminPush ? 'جاري الربط...' : 'ربط تطبيق الإدارة الآن'}
+                {enablingAdminPush
+                  ? isAr
+                    ? 'جاري الربط...'
+                    : 'Linking...'
+                  : isAr
+                  ? 'ربط تطبيق الإدارة الآن'
+                  : 'Link Admin App Now'}
               </button>
             ) : (
               <a
                 href="https://github.com/meda117/Givoraegy/releases/download/android-latest/GIVORA-Admin.apk"
                 className="px-3.5 py-2 rounded-sm bg-white text-neutral-950 text-xs font-extrabold hover:opacity-90"
               >
-                تحميل آخر نسخة من GIVORA-Admin
+                {isAr ? 'تحميل آخر نسخة من GIVORA-Admin' : 'Download Latest GIVORA-Admin'}
               </a>
             )}
           </div>
@@ -509,7 +561,9 @@ export default function AdminNotificationsPage() {
           <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-3">
             <h2 className="text-sm font-bold text-[var(--text-main)] flex items-center gap-2">
               <Send className="h-4 w-4" />
-              <span>إنشاء وإرسال إشعار بريميم للعملاء</span>
+              <span>
+                {isAr ? 'إنشاء وإرسال إشعار بريميم للعملاء' : 'Compose & Send Customer Push Notification'}
+              </span>
             </h2>
             <span
               className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
@@ -519,8 +573,12 @@ export default function AdminNotificationsPage() {
               }`}
             >
               {stats.fcmReady
-                ? 'متصل (أندرويد + ويب)'
-                : `ويب فقط (${stats.fcmDiagnostic || 'fcm_off'})`}
+                ? isAr
+                  ? 'متصل (أندرويد + ويب)'
+                  : 'Connected (Android + Web)'
+                : isAr
+                ? `ويب فقط (${stats.fcmDiagnostic || 'fcm_off'})`
+                : `Web Only (${stats.fcmDiagnostic || 'fcm_off'})`}
             </span>
           </div>
 
@@ -540,7 +598,7 @@ export default function AdminNotificationsPage() {
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
-                  <span>قالب {tpl.label}</span>
+                  <span>{isAr ? `قالب ${tpl.labelAr}` : `${tpl.labelEn} Template`}</span>
                 </button>
               );
             })}
@@ -550,7 +608,9 @@ export default function AdminNotificationsPage() {
             <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-sm text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
               <Check className="h-4 w-4 shrink-0" />
               <span>
-                تم إرسال الإشعار بنجاح! استقبله {sentFeedback.delivered} من أصل {sentFeedback.total} جهاز مفعّل.
+                {isAr
+                  ? `تم إرسال الإشعار بنجاح! استقبله ${sentFeedback.delivered} من أصل ${sentFeedback.total} جهاز مفعّل.`
+                  : `Notification sent successfully! Delivered to ${sentFeedback.delivered} of ${sentFeedback.total} active devices.`}
               </span>
             </div>
           )}
@@ -564,15 +624,23 @@ export default function AdminNotificationsPage() {
 
           <form onSubmit={handleSendBroadcast} className="space-y-4">
             <Input
-              label="عنوان الإشعار"
-              placeholder="مثال: خصم خاص 25% في GIVORA لفترة محدودة!"
+              label={isAr ? 'عنوان الإشعار' : 'Notification Title'}
+              placeholder={
+                isAr
+                  ? 'مثال: خصم خاص 25% في GIVORA لفترة محدودة!'
+                  : 'e.g. Special 25% Off at GIVORA for a limited time!'
+              }
               value={broadcastTitle}
               onChange={(e) => setBroadcastTitle(e.target.value)}
               required
             />
             <Textarea
-              label="تفاصيل الإشعار"
-              placeholder="اكتب تفاصيل العرض أو المنتج الجديد بشكل جذاب..."
+              label={isAr ? 'تفاصيل الإشعار' : 'Notification Message'}
+              placeholder={
+                isAr
+                  ? 'اكتب تفاصيل العرض أو المنتج الجديد بشكل جذاب...'
+                  : 'Write an engaging message about your offer or new arrival...'
+              }
               value={broadcastBody}
               onChange={(e) => setBroadcastBody(e.target.value)}
               rows={3}
@@ -580,15 +648,15 @@ export default function AdminNotificationsPage() {
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input
-                label="الرابط عند الضغط على الإشعار"
-                placeholder="/ar أو /ar/products/..."
+                label={isAr ? 'الرابط عند الضغط على الإشعار' : 'Click Destination URL'}
+                placeholder={isAr ? '/ar أو /ar/products/...' : '/en or /en/products/...'}
                 value={broadcastUrl}
                 onChange={(e) => setBroadcastUrl(e.target.value)}
                 leftElement={<LinkIcon className="h-3.5 w-3.5" />}
                 dir="ltr"
               />
               <Input
-                label="رابط صورة العرض أو المنتج (اختياري)"
+                label={isAr ? 'رابط صورة العرض أو المنتج (اختياري)' : 'Offer / Product Image URL (Optional)'}
                 placeholder="https://ik.imagekit.io/..."
                 value={broadcastImage}
                 onChange={(e) => setBroadcastImage(e.target.value)}
@@ -600,7 +668,7 @@ export default function AdminNotificationsPage() {
             {/* Live Lock-Screen Notification Preview */}
             <div className="p-4 rounded-xl bg-[#09090B] border border-neutral-800 space-y-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block">
-                معاينة شكل الإشعار على موبايل العميل
+                {isAr ? 'معاينة شكل الإشعار على موبايل العميل' : 'Customer Lock-Screen Preview'}
               </span>
               <div className="rounded-xl bg-white/10 backdrop-blur-md border border-white/15 p-3.5 text-white space-y-2">
                 <div className="flex items-start gap-3">
@@ -610,12 +678,16 @@ export default function AdminNotificationsPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-extrabold text-white truncate">
-                        {broadcastTitle || 'عنوان الإشعار يظهر هنا — GIVORA'}
+                        {broadcastTitle ||
+                          (isAr ? 'عنوان الإشعار يظهر هنا — GIVORA' : 'Notification Title Appears Here — GIVORA')}
                       </span>
-                      <span className="text-[10px] text-neutral-400 shrink-0">الآن</span>
+                      <span className="text-[10px] text-neutral-400 shrink-0">{isAr ? 'الآن' : 'Now'}</span>
                     </div>
                     <p className="text-[11px] text-neutral-300 mt-0.5 line-clamp-2 leading-relaxed">
-                      {broadcastBody || 'تفاصيل العرض أو الخصم أو المنتج الجديد تظهر هنا بشكل واضح وفخم على شاشة قفل العميل.'}
+                      {broadcastBody ||
+                        (isAr
+                          ? 'تفاصيل العرض أو الخصم أو المنتج الجديد تظهر هنا بشكل واضح وفخم على شاشة قفل العميل.'
+                          : "Your offer, discount, or new product message appears clearly on the customer's lock screen.")}
                     </p>
                   </div>
                 </div>
@@ -634,7 +706,7 @@ export default function AdminNotificationsPage() {
                 onChange={(e) => setIncludeAdmins(e.target.checked)}
                 className="accent-neutral-950 dark:accent-white h-4 w-4 rounded-xs"
               />
-              <span>إرسال نسخة لأجهزة الإدارة أيضاً</span>
+              <span>{isAr ? 'إرسال نسخة لأجهزة الإدارة أيضاً' : 'Also send a copy to admin devices'}</span>
             </label>
 
             <Button
@@ -643,7 +715,7 @@ export default function AdminNotificationsPage() {
               isLoading={isSending}
               leftIcon={<Send className="h-4 w-4 rtl:rotate-180" />}
             >
-              إرسال الإشعار الآن
+              {isAr ? 'إرسال الإشعار الآن' : 'Send Notification Now'}
             </Button>
           </form>
         </div>
@@ -653,9 +725,15 @@ export default function AdminNotificationsPage() {
           <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-3">
             <h2 className="text-sm font-bold text-[var(--text-main)] flex items-center gap-2">
               <Clock className="h-4 w-4" />
-              <span>سجل الإشعارات وإحصائيات الاستلام والضغطات</span>
+              <span>
+                {isAr
+                  ? 'سجل الإشعارات وإحصائيات الاستلام والضغطات'
+                  : 'Notification History & Delivery Analytics'}
+              </span>
             </h2>
-            <span className="text-xs text-[var(--text-secondary)] font-semibold">{history.length} إشعار</span>
+            <span className="text-xs text-[var(--text-secondary)] font-semibold">
+              {isAr ? `${history.length} إشعار` : `${history.length} sent`}
+            </span>
           </div>
 
           {isLoading ? (
@@ -678,7 +756,7 @@ export default function AdminNotificationsPage() {
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="text-xs font-extrabold text-[var(--text-main)] leading-snug">{item.title}</h3>
                       <span className="text-[10px] text-[var(--text-secondary)] font-mono shrink-0">
-                        {new Date(item.sentAt).toLocaleString('ar-EG', {
+                        {new Date(item.sentAt).toLocaleString(isAr ? 'ar-EG' : 'en-EG', {
                           dateStyle: 'short',
                           timeStyle: 'short',
                         })}
@@ -691,7 +769,7 @@ export default function AdminNotificationsPage() {
                     <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border-color)]">
                       <div className="p-2 rounded-xs bg-emerald-500/10 border border-emerald-500/20 text-center">
                         <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 block">
-                          استقبله بنجاح
+                          {isAr ? 'استقبله بنجاح' : 'Delivered'}
                         </span>
                         <strong className="text-sm font-black text-emerald-700 dark:text-emerald-300 font-mono">
                           {delivered}
@@ -701,7 +779,7 @@ export default function AdminNotificationsPage() {
 
                       <div className="p-2 rounded-xs bg-blue-500/10 border border-blue-500/20 text-center">
                         <span className="text-[10px] font-semibold text-blue-700 dark:text-blue-400 block">
-                          ضغطوا عليه
+                          {isAr ? 'ضغطوا عليه' : 'Clicked'}
                         </span>
                         <strong className="text-sm font-black text-blue-700 dark:text-blue-300 font-mono">
                           {clicks}
@@ -710,7 +788,7 @@ export default function AdminNotificationsPage() {
 
                       <div className="p-2 rounded-xs bg-neutral-200/60 dark:bg-neutral-800 border border-neutral-300/60 dark:border-neutral-700 text-center">
                         <span className="text-[10px] font-semibold text-[var(--text-secondary)] block">
-                          نسبة التفاعل
+                          {isAr ? 'نسبة التفاعل' : 'CTR'}
                         </span>
                         <strong className="text-sm font-black text-[var(--text-main)] font-mono">
                           {ctr}%
@@ -724,8 +802,12 @@ export default function AdminNotificationsPage() {
           ) : (
             <EmptyState
               icon={<Bell className="h-8 w-8 text-[var(--text-secondary)]" />}
-              title="لا توجد إشعارات مرسلة بعد"
-              description="أي إشعار ترسله من هنا أو من صفحة المنتجات أو الكوبونات هيظهر هنا مع عدد اللي استقبلوه وعدد اللي ضغطوا عليه."
+              title={isAr ? 'لا توجد إشعارات مرسلة بعد' : 'No notifications sent yet'}
+              description={
+                isAr
+                  ? 'أي إشعار ترسله من هنا أو من صفحة المنتجات أو الكوبونات هيظهر هنا مع عدد اللي استقبلوه وعدد اللي ضغطوا عليه.'
+                  : 'Any notification sent from here, Products, or Coupons will appear here with real-time delivery and click metrics.'
+              }
             />
           )}
         </div>
@@ -738,15 +820,18 @@ export default function AdminNotificationsPage() {
             <div>
               <h2 className="text-sm font-bold text-[var(--text-main)] flex items-center gap-2">
                 <Smartphone className="h-4 w-4" />
-                <span>الأجهزة المفعّلة للإشعارات</span>
+                <span>{isAr ? 'الأجهزة المفعّلة للإشعارات' : 'Registered Push Devices'}</span>
               </h2>
               <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                حساب الإدارة: <span className="font-mono font-bold text-[var(--text-main)]">{stats.adminEmail || 'Admin'}</span>
+                {isAr ? 'حساب الإدارة:' : 'Admin Account:'}{' '}
+                <span className="font-mono font-bold text-[var(--text-main)]">{stats.adminEmail || 'Admin'}</span>
               </p>
             </div>
             {stats.reclassifiedCount > 0 && (
               <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
-                تم تصحيح {stats.reclassifiedCount} جهاز ونقلهم للعملاء تلقائياً ✓
+                {isAr
+                  ? `تم تصحيح ${stats.reclassifiedCount} جهاز ونقلهم للعملاء تلقائياً ✓`
+                  : `Auto-reclassified ${stats.reclassifiedCount} device(s) as customer ✓`}
               </span>
             )}
           </div>
@@ -769,28 +854,45 @@ export default function AdminNotificationsPage() {
                             : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
                         }`}
                       >
-                        {isAdminDev ? 'إدارة' : 'عميل'}
+                        {isAdminDev ? (isAr ? 'إدارة' : 'Admin') : isAr ? 'عميل' : 'Customer'}
                       </span>
                       <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--text-secondary)]">
                         {dev.platform === 'android' ? (
                           <>
                             <Smartphone className="h-3 w-3 text-emerald-600" />
-                            <span>تطبيق أندرويد</span>
+                            <span>{isAr ? 'تطبيق أندرويد' : 'Android App'}</span>
                           </>
                         ) : (
                           <>
                             <Globe className="h-3 w-3" />
-                            <span>{dev.platform === 'ios' ? 'آيفون' : 'متصفح'}</span>
+                            <span>
+                              {dev.platform === 'ios'
+                                ? isAr
+                                  ? 'آيفون'
+                                  : 'iOS'
+                                : isAr
+                                ? 'متصفح'
+                                : 'Browser'}
+                            </span>
                           </>
                         )}
                       </span>
                     </div>
                     <p className="text-[11px] font-semibold text-[var(--text-main)] truncate" dir="ltr">
-                      {dev.email || dev.phone || (isAdminDev ? stats.adminEmail || 'جهاز إدارة' : 'عميل التطبيق')}
+                      {dev.email ||
+                        dev.phone ||
+                        (isAdminDev
+                          ? stats.adminEmail || (isAr ? 'جهاز إدارة' : 'Admin Device')
+                          : isAr
+                          ? 'عميل التطبيق'
+                          : 'App Customer')}
                     </p>
                     {dev.updatedAt && (
                       <p className="text-[10px] text-[var(--text-secondary)] font-mono">
-                        {new Date(dev.updatedAt).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' })}
+                        {new Date(dev.updatedAt).toLocaleString(isAr ? 'ar-EG' : 'en-EG', {
+                          dateStyle: 'short',
+                          timeStyle: 'short',
+                        })}
                       </p>
                     )}
                   </div>
@@ -801,7 +903,7 @@ export default function AdminNotificationsPage() {
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleDeviceAction(dev.id, 'move_to_customer')}
-                        title="تحويل هذا الجهاز إلى عميل"
+                        title={isAr ? 'تحويل هذا الجهاز إلى عميل' : 'Move this device to customer'}
                         className="p-1.5 rounded-xs border border-[var(--border-color)] text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-800 cursor-pointer disabled:opacity-50"
                       >
                         <ArrowRightLeft className="h-3.5 w-3.5" />
@@ -811,7 +913,7 @@ export default function AdminNotificationsPage() {
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleDeviceAction(dev.id, 'delete_device')}
-                      title="حذف الجهاز"
+                      title={isAr ? 'حذف الجهاز' : 'Delete device'}
                       className="p-1.5 rounded-xs border border-[var(--border-color)] text-neutral-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer disabled:opacity-50"
                     >
                       <Trash2 className="h-3.5 w-3.5" />

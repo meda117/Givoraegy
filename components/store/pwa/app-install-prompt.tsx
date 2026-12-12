@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
+import { useLocale } from 'next-intl';
 import { Download, X, Share, PlusSquare, Truck, CheckCircle2, MoreVertical, Smartphone } from 'lucide-react';
 import { usePwa } from '@/lib/store/pwa-context';
 
@@ -11,7 +12,8 @@ const DISMISS_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
 export function AppInstallPrompt() {
   const pathname = usePathname();
-  const locale = pathname.startsWith('/en') ? 'en' : 'ar';
+  const nextIntlLocale = useLocale();
+  const locale = nextIntlLocale === 'en' || pathname.startsWith('/en') ? 'en' : 'ar';
   const isAr = locale === 'ar';
   const isHiddenPath = pathname.includes('/admin') || pathname.includes('/auth');
 
@@ -189,7 +191,7 @@ export function AppInstallPrompt() {
                 type="button"
                 onClick={closeInstallGuide}
                 className="p-1.5 rounded-full text-neutral-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                aria-label="Close"
+                aria-label={isAr ? 'إغلاق' : 'Close'}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -248,7 +250,9 @@ export function AppInstallPrompt() {
                 <div className="space-y-3">
                   <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 text-xs font-bold text-emerald-900 dark:text-emerald-200">
                     {isAdminGuide
-                      ? 'جاري تحميل تطبيق إدارة GIVORA على جهازك...'
+                      ? isAr
+                        ? 'جاري تحميل تطبيق إدارة GIVORA على جهازك...'
+                        : 'Downloading the GIVORA Admin App...'
                       : isAr
                       ? 'جاري تحميل تطبيق GIVORA على جهازك...'
                       : 'Downloading the GIVORA App...'}
@@ -280,7 +284,9 @@ export function AppInstallPrompt() {
                       </p>
                       <p className="text-neutral-500 dark:text-neutral-400">
                         {isAdminGuide
-                          ? 'افتح التطبيق وسجّل دخولك لمتابعة الطلبات والتنبيهات.'
+                          ? isAr
+                            ? 'افتح التطبيق وسجّل دخولك لمتابعة الطلبات والتنبيهات.'
+                            : 'Open the app and sign in to manage orders and notifications.'
                           : isAr
                           ? 'افتح تطبيق GIVORA للاستمتاع بعروضنا الحصرية ومتابعة طلباتك.'
                           : 'Open GIVORA to explore exclusive offers & track your orders.'}
@@ -296,7 +302,9 @@ export function AppInstallPrompt() {
                     <Download className="h-4 w-4" />
                     <span>
                       {isAdminGuide
-                        ? 'إعادة تحميل تطبيق الإدارة'
+                        ? isAr
+                          ? 'إعادة تحميل تطبيق الإدارة'
+                          : 'Re-download Admin App'
                         : isAr
                         ? 'لم يبدأ التحميل؟ اضغط هنا'
                         : 'Download did not start? Tap here'}

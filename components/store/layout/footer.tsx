@@ -267,7 +267,7 @@ export function StoreFooter({ initialGlobal }: StoreFooterProps = {}) {
               {mainCategories.map((cat) => (
                 <li key={cat.id}>
                   <Link href={`/${locale}/${cat.slug || cat.id}`} className="hover:text-white transition-colors block">
-                    {cat.name?.[locale as 'ar' | 'en'] || cat.name?.ar}
+                    {cat.name?.[locale as 'ar' | 'en'] || cat.name?.ar || cat.name?.en}
                   </Link>
                 </li>
               ))}

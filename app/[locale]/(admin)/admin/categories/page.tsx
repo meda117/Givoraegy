@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useLocale } from 'next-intl';
 import {
   Plus,
   Trash2,
@@ -31,8 +32,8 @@ import {
 import type { MainCategoryConfig, SubCategoryConfig, Locale } from '@/types';
 
 export default function AdminCategoriesPage() {
-  const isAr = true;
-  const locale: Locale = 'ar';
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
 
   const [mainCategories, setMainCategories] = useState<MainCategoryConfig[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -500,12 +501,14 @@ export default function AdminCategoriesPage() {
                         <h2 className="text-base font-bold text-neutral-900 dark:text-white truncate">
                           {mainCat.name?.[locale] || mainCat.name?.ar}
                         </h2>
-                        <span className="text-xs text-neutral-400 font-mono">
-                          ({mainCat.name?.en})
-                        </span>
-                        {mainCat.badge?.ar && (
+                        {(isAr ? mainCat.name?.en : mainCat.name?.ar) && (
+                          <span className="text-xs text-neutral-400 font-mono">
+                            ({isAr ? mainCat.name?.en : mainCat.name?.ar})
+                          </span>
+                        )}
+                        {(mainCat.badge?.[locale] || mainCat.badge?.ar) && (
                           <span className="px-2 py-0.5 rounded-xs bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[10px] font-bold border border-amber-500/30">
-                            {mainCat.badge.ar}
+                            {mainCat.badge?.[locale] || mainCat.badge?.ar}
                           </span>
                         )}
                         <span
@@ -524,9 +527,9 @@ export default function AdminCategoriesPage() {
                             : 'Hidden'}
                         </span>
                       </div>
-                      {mainCat.description?.ar && (
+                      {(mainCat.description?.[locale] || mainCat.description?.ar) && (
                         <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 line-clamp-1">
-                          {mainCat.description.ar}
+                          {mainCat.description?.[locale] || mainCat.description?.ar}
                         </p>
                       )}
                     </div>
@@ -617,11 +620,13 @@ export default function AdminCategoriesPage() {
                         <span className="text-xs font-bold text-neutral-800 dark:text-neutral-200">
                           {isAr ? 'الأقسام الفرعية التابعة لقسم:' : 'Subcategories of:'}{' '}
                           <strong className="text-black dark:text-white">
-                            {mainCat.name?.ar}
+                            {mainCat.name?.[locale] || mainCat.name?.ar}
                           </strong>
                         </span>
                         <span className="text-[11px] text-neutral-400">
-                          (تظهر في القائمة المنسدلة في الهيدر والفلترة)
+                          {isAr
+                            ? '(تظهر في القائمة المنسدلة في الهيدر والفلترة)'
+                            : '(Displayed in header dropdown and store filters)'}
                         </span>
                       </div>
 
@@ -650,11 +655,13 @@ export default function AdminCategoriesPage() {
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2">
                                   <span className="text-xs font-bold text-neutral-900 dark:text-white">
-                                    {sub.name?.ar}
+                                    {sub.name?.[locale] || sub.name?.ar}
                                   </span>
-                                  <span className="text-[11px] text-neutral-400 font-mono">
-                                    ({sub.name?.en})
-                                  </span>
+                                  {(isAr ? sub.name?.en : sub.name?.ar) && (
+                                    <span className="text-[11px] text-neutral-400 font-mono">
+                                      ({isAr ? sub.name?.en : sub.name?.ar})
+                                    </span>
+                                  )}
                                 </div>
                                 <span className="text-[10px] text-neutral-400 font-mono block">
                                   slug: {sub.slug}
@@ -695,7 +702,7 @@ export default function AdminCategoriesPage() {
                                     ? 'border-neutral-200 text-neutral-600 dark:border-neutral-700 dark:text-neutral-300'
                                     : 'border-red-200 text-red-600 bg-red-50 dark:bg-red-950/20'
                                 }`}
-                                title={sub.isVisible ? 'إخفاء' : 'إظهار'}
+                                title={sub.isVisible ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'إظهار' : 'Show')}
                               >
                                 {sub.isVisible ? (
                                   <Eye className="h-3.5 w-3.5" />
@@ -789,7 +796,15 @@ export default function AdminCategoriesPage() {
                     className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-40"
                   >
                     <Globe className="h-3 w-3" />
-                    <span>{isTranslatingMain ? 'جاري الترجمة...' : 'ترجمة تلقائية'}</span>
+                    <span>
+                      {isTranslatingMain
+                        ? isAr
+                          ? 'جاري الترجمة...'
+                          : 'Translating...'
+                        : isAr
+                        ? 'ترجمة تلقائية'
+                        : 'Auto-Translate'}
+                    </span>
                   </button>
                 </div>
                 <Input
@@ -863,7 +878,9 @@ export default function AdminCategoriesPage() {
                       <Image src={mainImageUrl} alt={mainNameAr || 'Category'} fill className="object-cover" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400">تم اختيار صورة الغلاف</p>
+                      <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                        {isAr ? 'تم اختيار صورة الغلاف' : 'Cover image selected'}
+                      </p>
                       <p className="text-[11px] text-neutral-500 truncate">{mainImageUrl}</p>
                     </div>
                     <button
@@ -871,7 +888,7 @@ export default function AdminCategoriesPage() {
                       onClick={() => setMainImageUrl('')}
                       className="text-xs font-bold text-red-500 hover:underline px-2 cursor-pointer"
                     >
-                      حذف
+                      {isAr ? 'حذف' : 'Remove'}
                     </button>
                   </div>
                 )}
@@ -944,7 +961,15 @@ export default function AdminCategoriesPage() {
                     className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-40"
                   >
                     <Globe className="h-3 w-3" />
-                    <span>{isTranslatingSub ? 'جاري الترجمة...' : 'ترجمة تلقائية'}</span>
+                    <span>
+                      {isTranslatingSub
+                        ? isAr
+                          ? 'جاري الترجمة...'
+                          : 'Translating...'
+                        : isAr
+                        ? 'ترجمة تلقائية'
+                        : 'Auto-Translate'}
+                    </span>
                   </button>
                 </div>
                 <Input

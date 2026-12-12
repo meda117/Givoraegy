@@ -2,6 +2,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { useLocale } from 'next-intl';
 import {
   User,
   Package,
@@ -49,7 +50,8 @@ import { DevicePushStatusCard } from '@/components/store/pwa/device-push-status-
 import type { Locale, Order, Product } from '@/types';
 
 export default function AccountPage() {
-  const locale: Locale = 'ar';
+  const rawLocale = useLocale();
+  const locale: Locale = rawLocale === 'en' ? 'en' : 'ar';
   const isAr = locale === 'ar';
 
   const {
@@ -91,7 +93,7 @@ export default function AccountPage() {
   // Address Modal state
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
   const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
-  const [addrTitle, setAddrTitle] = useState('المنزل');
+  const [addrTitle, setAddrTitle] = useState(isAr ? 'المنزل' : 'Home');
   const [addrFullName, setAddrFullName] = useState('');
   const [addrPhone, setAddrPhone] = useState('');
   const [addrGovId, setAddrGovId] = useState('cairo');
@@ -250,7 +252,7 @@ export default function AccountPage() {
   // Open Address Modal for New
   const handleOpenNewAddress = () => {
     setEditingAddressId(null);
-    setAddrTitle('المنزل');
+    setAddrTitle(isAr ? 'المنزل' : 'Home');
     setAddrFullName(customer?.displayName || '');
     setAddrPhone(customer?.phone || '');
     setAddrGovId(customer?.governorate || 'cairo');
@@ -298,12 +300,12 @@ export default function AccountPage() {
     setIsSavingAddress(true);
     const success = await saveAddress(
       {
-        title: addrTitle.trim() || 'العنوان',
+        title: addrTitle.trim() || (isAr ? 'العنوان' : 'Address'),
         fullName: addrFullName.trim(),
         phone: addrPhone.trim(),
         governorate: addrGovId,
         city: addrCityId,
-        streetAddress: addrStreet.trim() + (addrBuilding.trim() ? ` - عمارة ${addrBuilding.trim()}` : ''),
+        streetAddress: addrStreet.trim() + (addrBuilding.trim() ? (isAr ? ` - عمارة ${addrBuilding.trim()}` : ` - Bldg ${addrBuilding.trim()}`) : ''),
         isDefault: addrIsDefault,
       },
       editingAddressId || undefined
@@ -564,7 +566,7 @@ export default function AccountPage() {
                   {customer.displayName ? customer.displayName.charAt(0) : 'G'}
                 </div>
               )}
-              <div className="absolute -bottom-1 -end-1 w-5 h-5 rounded-full bg-emerald-500 border-2 border-white dark:border-[#1A1A1A] flex items-center justify-center text-white" title="نشط">
+              <div className="absolute -bottom-1 -end-1 w-5 h-5 rounded-full bg-emerald-500 border-2 border-white dark:border-[#1A1A1A] flex items-center justify-center text-white" title={isAr ? 'نشط' : 'Active'}>
                 <Check className="h-3 w-3 stroke-[3]" />
               </div>
             </div>
@@ -956,7 +958,7 @@ export default function AccountPage() {
                               <div className="flex items-center gap-2">
                                 <span className="w-1.5 h-1.5 rounded-full bg-neutral-400 shrink-0" />
                                 <span className="text-neutral-800 dark:text-neutral-200 font-medium">
-                                  {typeof item.name === 'object' ? (item.name[locale] || item.name.ar) : item.name}
+                                  {typeof item.name === 'object' ? (item.name[locale] || item.name.ar || item.name.en) : item.name}
                                 </span>
                                 <span className="text-neutral-400 text-[11px] font-mono">
                                   × {item.quantity}
@@ -976,14 +978,16 @@ export default function AccountPage() {
                             <span>
                               {order.shippingAddress?.cityName || order.shippingAddress?.governorateName
                                 ? `${order.shippingAddress.governorateName} - ${order.shippingAddress.cityName}`
-                                : (order.shippingAddress?.street || 'العنوان المسجل')}
+                                : (order.shippingAddress?.street || (isAr ? 'العنوان المسجل' : 'Saved Address'))}
                             </span>
                           </div>
 
                           {/* Quick WhatsApp Inquiry */}
                           <a
                             href={`https://wa.me/201017772647?text=${encodeURIComponent(
-                              `مرحباً جيفورا، استفسر بخصوص طلبي رقم (${order.orderNumber || order.id})`
+                              isAr
+                                ? `مرحباً جيفورا، استفسر بخصوص طلبي رقم (${order.orderNumber || order.id})`
+                                : `Hello Givora, I'm inquiring about my order #${order.orderNumber || order.id}`
                             )}`}
                             target="_blank"
                             rel="noopener noreferrer"
@@ -1154,8 +1158,8 @@ export default function AccountPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
                   {wishlistProducts.map((prod) => {
                     const cover = prod.images?.find((img) => img.isCover) || prod.images?.[0];
-                    const name = prod.name[locale] || prod.name.ar;
-                    const slug = prod.slug ? (prod.slug[locale] || prod.slug.ar) : prod.id;
+                    const name = prod.name[locale] || prod.name.ar || prod.name.en;
+                    const slug = prod.slug ? (prod.slug[locale] || prod.slug.ar || prod.slug.en) : prod.id;
 
                     return (
                       <div
@@ -1347,7 +1351,16 @@ export default function AccountPage() {
               <div>
                 <p className="text-[11px] text-neutral-500">{isAr ? 'حالة الطلب' : 'Status'}</p>
                 <span className="inline-block mt-0.5 text-xs font-bold px-2.5 py-0.5 rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 font-mono">
-                  {selectedOrderDetails.status || 'new'}
+                  {({
+                    new: isAr ? 'طلب جديد' : 'New',
+                    confirmed: isAr ? 'تم التأكيد' : 'Confirmed',
+                    preparing: isAr ? 'جاري التجهيز' : 'Preparing',
+                    ready_for_shipping: isAr ? 'جاهز للشحن' : 'Ready for Shipping',
+                    shipped: isAr ? 'تم الشحن' : 'Shipped',
+                    delivered: isAr ? 'تم التسليم' : 'Delivered',
+                    cancelled: isAr ? 'ملغي' : 'Cancelled',
+                    returned: isAr ? 'مرتجع' : 'Returned',
+                  } as Record<string, string>)[selectedOrderDetails.status || 'new'] || selectedOrderDetails.status || (isAr ? 'طلب جديد' : 'New')}
                 </span>
               </div>
               <div>
@@ -1356,9 +1369,11 @@ export default function AccountPage() {
                   {(selectedOrderDetails.paymentMethod as string) === 'cash_on_delivery'
                     ? (isAr ? 'الدفع عند الاستلام' : 'Cash on Delivery')
                     : (selectedOrderDetails.paymentMethod as string) === 'instapay'
-                    ? 'إنستاباي InstaPay'
+                    ? (isAr ? 'إنستاباي InstaPay' : 'InstaPay')
                     : (selectedOrderDetails.paymentMethod as string) === 'wallets'
-                    ? 'محفظة إلكترونية'
+                    ? (isAr ? 'محفظة إلكترونية' : 'Mobile Wallet')
+                    : (selectedOrderDetails.paymentMethod as string) === 'manual_transfer'
+                    ? (isAr ? 'تحويل بنكي' : 'Bank Transfer')
                     : selectedOrderDetails.paymentMethod}
                 </span>
               </div>
@@ -1384,7 +1399,7 @@ export default function AccountPage() {
                       )}
                       <div>
                         <p className="text-xs font-bold text-neutral-900 dark:text-white">
-                          {typeof item.name === 'object' ? (item.name[locale] || item.name.ar) : item.name}
+                          {typeof item.name === 'object' ? (item.name[locale] || item.name.ar || item.name.en) : item.name}
                         </p>
                         <p className="text-[11px] text-neutral-500 font-mono mt-0.5">
                           {formatPrice(item.unitPrice || 0, 'EGP', locale)} × {item.quantity}
@@ -1398,7 +1413,9 @@ export default function AccountPage() {
                         {item.customizationSnapshot?.uploadedImages?.length > 0 && (
                           <p className="text-[10px] text-neutral-500 mt-0.5">
                             {isAr ? 'صور مرفقة للطباعة: ' : 'Uploaded photos: '}
-                            <span className="font-semibold text-neutral-900 dark:text-white">{item.customizationSnapshot.uploadedImages.length} صور</span>
+                            <span className="font-semibold text-neutral-900 dark:text-white">
+                              {item.customizationSnapshot.uploadedImages.length} {isAr ? 'صور' : 'photos'}
+                            </span>
                           </p>
                         )}
                       </div>
@@ -1427,8 +1444,8 @@ export default function AccountPage() {
                   {selectedOrderDetails.shippingAddress.governorateName} - {selectedOrderDetails.shippingAddress.cityName}
                   <br />
                   {selectedOrderDetails.shippingAddress.street}
-                  {selectedOrderDetails.shippingAddress.buildingNumber ? ` - عمارة ${selectedOrderDetails.shippingAddress.buildingNumber}` : ''}
-                  {selectedOrderDetails.shippingAddress.apartmentNumber ? ` - شقة ${selectedOrderDetails.shippingAddress.apartmentNumber}` : ''}
+                  {selectedOrderDetails.shippingAddress.buildingNumber ? (isAr ? ` - عمارة ${selectedOrderDetails.shippingAddress.buildingNumber}` : ` - Bldg ${selectedOrderDetails.shippingAddress.buildingNumber}`) : ''}
+                  {selectedOrderDetails.shippingAddress.apartmentNumber ? (isAr ? ` - شقة ${selectedOrderDetails.shippingAddress.apartmentNumber}` : ` - Apt ${selectedOrderDetails.shippingAddress.apartmentNumber}`) : ''}
                 </p>
               </div>
             )}

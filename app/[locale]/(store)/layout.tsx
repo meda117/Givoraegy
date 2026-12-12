@@ -33,7 +33,17 @@ export interface StoreGlobalSettings {
   liveViewersEnabled?: boolean;
 }
 
-export default async function StoreLayout({ children }: { children: React.ReactNode }) {
+export default async function StoreLayout({
+  children,
+  params,
+}: {
+  children: React.ReactNode;
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
+  const loc = locale === 'en' ? 'en' : 'ar';
+  const isAr = loc === 'ar';
+
   const [initialAnnouncement, initialGlobal, initialPixels, catalogProducts] = await Promise.all([
     getWebsiteSettingRest<AnnouncementBarConfig>('announcement_bar'),
     getWebsiteSettingRest<StoreGlobalSettings>('global'),
@@ -62,13 +72,17 @@ export default async function StoreLayout({ children }: { children: React.ReactN
         <div className="max-w-md space-y-5">
           <div className="text-2xl font-black tracking-[0.28em] uppercase">GIVORA</div>
           <div className="w-12 h-0.5 bg-[#D4AF37] mx-auto" />
-          <h1 className="text-2xl sm:text-3xl font-extrabold">المتجر تحت الصيانة مؤقتاً</h1>
+          <h1 className="text-2xl sm:text-3xl font-extrabold">
+            {isAr ? 'المتجر تحت الصيانة مؤقتاً' : 'Store Temporarily Under Maintenance'}
+          </h1>
           <p className="text-sm text-neutral-400 leading-relaxed">
-            بنجهّز لكم تحديثات ومنتجات جديدة مميزة — هنرجعلكم في أقرب وقت ممكن.
+            {isAr
+              ? 'بنجهّز لكم تحديثات ومنتجات جديدة مميزة — هنرجعلكم في أقرب وقت ممكن.'
+              : 'We are preparing exciting updates and fresh collections — we will be right back soon.'}
           </p>
           {(initialGlobal.whatsapp || initialGlobal.contactPhone) && (
             <p className="text-xs text-neutral-400 pt-2">
-              للتواصل العاجل:{' '}
+              {isAr ? 'للتواصل العاجل:' : 'For urgent inquiries:'}{' '}
               <span className="font-mono font-bold text-white" dir="ltr">
                 {initialGlobal.whatsapp || initialGlobal.contactPhone}
               </span>
@@ -106,7 +120,7 @@ export default async function StoreLayout({ children }: { children: React.ReactN
     url: siteOrigin,
     potentialAction: {
       '@type': 'SearchAction',
-      target: `${siteOrigin}/ar/search?q={search_term_string}`,
+      target: `${siteOrigin}/${loc}/search?q={search_term_string}`,
       'query-input': 'required name=search_term_string',
     },
   };

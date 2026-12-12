@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useLocale } from 'next-intl';
 import { Shield, Plus, Trash2, RefreshCw, UserCheck, CheckCircle2 } from 'lucide-react';
 import { collection, getDocs, setDoc, deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import { adminClientDb as db } from '@/lib/firebase/client';
@@ -26,8 +27,8 @@ const ROLE_LABELS: Record<AdminRole, { ar: string; en: string }> = {
 };
 
 export default function AdminUsersPage() {
-  const isAr = true;
-  const locale: Locale = 'ar';
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
   const [admins, setAdmins] = useState<AdminEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -44,12 +45,12 @@ export default function AdminUsersPage() {
         const data = d.data();
         return {
           id: d.id,
-          name: data.name || (data.email ? data.email.split('@')[0] : 'مشرف جيفورا'),
+          name: data.name || (data.email ? data.email.split('@')[0] : isAr ? 'مشرف جيفورا' : 'Givora Admin'),
           email: data.email || '',
           role: (data.role as AdminRole) || 'product_manager',
           isActive: data.isActive !== false,
           lastLogin: data.lastLoginAt
-            ? new Date(data.lastLoginAt).toLocaleString('ar-EG')
+            ? new Date(data.lastLoginAt).toLocaleString(isAr ? 'ar-EG' : 'en-EG')
             : isAr ? 'نشط' : 'Active',
           createdAt: data.createdAt,
         };
@@ -256,7 +257,7 @@ export default function AdminUsersPage() {
                         <button
                           onClick={() => handleDelete(admin.id)}
                           className="p-1.5 text-neutral-400 hover:text-red-500 rounded-xs transition-colors"
-                          aria-label="Delete"
+                          aria-label={isAr ? 'حذف' : 'Delete'}
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>

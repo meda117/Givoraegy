@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useLocale } from 'next-intl';
 import { Heart } from 'lucide-react';
 import { collection, getDocs, doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
@@ -11,7 +12,8 @@ import { useWishlistStore } from '@/lib/store/wishlist';
 import type { Locale, Product } from '@/types';
 
 export default function WishlistPage() {
-  const locale: Locale = 'ar';
+  const rawLocale = useLocale();
+  const locale: Locale = rawLocale === 'en' ? 'en' : 'ar';
   const isAr = locale === 'ar';
   const [mounted, setMounted] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
@@ -77,7 +79,7 @@ export default function WishlistPage() {
         <p className="text-xs text-[var(--text-secondary)]">
           {isAr
             ? `عندك ${products.length} ${products.length === 1 ? 'هدية مميزة' : 'هدايا مميزة'} محفوظة في قائمتك`
-            : `You have ${products.length} saved gift${products.length > 1 ? 's' : ''}`}
+            : `You have ${products.length} saved gift${products.length === 1 ? '' : 's'}`}
         </p>
       </div>
 

@@ -814,7 +814,7 @@ function ProductDetailView({
             <div className="absolute top-3.5 start-3.5 flex flex-col gap-1.5 z-10 pointer-events-none">
               {hasDiscount && (
                 <span className="inline-flex items-center gap-1 bg-red-600 text-white text-xs font-black px-3 py-1 rounded-xs tracking-wider shadow-md">
-                  <span>SALE</span>
+                  <span>{isAr ? 'خصم' : 'SALE'}</span>
                   <span>-{discountPct}%</span>
                 </span>
               )}
@@ -841,7 +841,7 @@ function ProductDetailView({
                     ? 'bg-red-600 text-white border-red-600'
                     : 'bg-white/95 dark:bg-black/85 text-neutral-800 dark:text-white border-neutral-200 dark:border-neutral-700 hover:scale-105'
                 )}
-                aria-label="المفضلة"
+                aria-label={isAr ? 'المفضلة' : 'Wishlist'}
               >
                 <Heart className="h-4 w-4" fill={isWishlisted ? 'currentColor' : 'none'} />
               </button>
@@ -849,7 +849,7 @@ function ProductDetailView({
                 type="button"
                 onClick={handleShare}
                 className="w-10 h-10 rounded-full bg-white/95 dark:bg-black/85 text-neutral-800 dark:text-white border border-neutral-200 dark:border-neutral-700 flex items-center justify-center shadow-sm hover:scale-105 transition-all cursor-pointer"
-                aria-label="مشاركة الرابط"
+                aria-label={isAr ? 'مشاركة الرابط' : 'Share link'}
                 title={isAr ? 'مشاركة رابط الهدية' : 'Share product link'}
               >
                 {copiedLink ? <Check className="h-4 w-4 text-emerald-600" /> : <Share2 className="h-4 w-4" />}
@@ -866,7 +866,7 @@ function ProductDetailView({
                     setCurrentImageIndex((i) => (i === 0 ? imagesList.length - 1 : i - 1));
                   }}
                   className="absolute start-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 dark:bg-black/85 text-neutral-900 dark:text-white border border-neutral-200 dark:border-neutral-700 flex items-center justify-center hover:bg-white dark:hover:bg-neutral-900 transition-colors shadow-sm cursor-pointer"
-                  aria-label="الصورة السابقة"
+                  aria-label={isAr ? 'الصورة السابقة' : 'Previous image'}
                 >
                   <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
                 </button>
@@ -877,7 +877,7 @@ function ProductDetailView({
                     setCurrentImageIndex((i) => (i === imagesList.length - 1 ? 0 : i + 1));
                   }}
                   className="absolute end-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 dark:bg-black/85 text-neutral-900 dark:text-white border border-neutral-200 dark:border-neutral-700 flex items-center justify-center hover:bg-white dark:hover:bg-neutral-900 transition-colors shadow-sm cursor-pointer"
-                  aria-label="الصورة التالية"
+                  aria-label={isAr ? 'الصورة التالية' : 'Next image'}
                 >
                   <ChevronRight className="h-4 w-4 rtl:rotate-180" />
                 </button>
@@ -1270,7 +1270,7 @@ function ProductDetailView({
                   type="button"
                   onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                   className="w-9 h-full flex items-center justify-center text-base font-bold text-neutral-800 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
-                  aria-label="تقليل الكمية"
+                  aria-label={isAr ? 'تقليل الكمية' : 'Decrease quantity'}
                 >
                   −
                 </button>
@@ -1281,7 +1281,7 @@ function ProductDetailView({
                   type="button"
                   onClick={() => setQuantity((q) => Math.min(20, q + 1))}
                   className="w-9 h-full flex items-center justify-center text-base font-bold text-neutral-800 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
-                  aria-label="زيادة الكمية"
+                  aria-label={isAr ? 'زيادة الكمية' : 'Increase quantity'}
                 >
                   +
                 </button>
@@ -1536,7 +1536,7 @@ function ProductDetailView({
                   className="inline-flex items-center gap-1 text-xs font-black text-emerald-900 dark:text-emerald-200 underline underline-offset-4"
                 >
                   <span>{isAr ? 'افتح السلة' : 'View Cart'}</span>
-                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <ArrowLeft className="h-3.5 w-3.5 ltr:rotate-180" />
                 </Link>
               </div>
             )}

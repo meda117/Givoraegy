@@ -3,6 +3,7 @@
 // Prints crisply on A4, A5, and 10x15cm thermal shipping label printers
 // ============================================================
 import type { RealAdminOrder } from './admin-orders-client';
+import type { Locale } from '@/types';
 
 export interface WaybillStoreInfo {
   siteNameAr?: string;
@@ -66,16 +67,21 @@ function generateBarcodeSvg(code: string): string {
 
 export function printShippingWaybill(
   order: RealAdminOrder,
-  storeInfo: WaybillStoreInfo = {}
+  storeInfo: WaybillStoreInfo = {},
+  locale: Locale = 'ar'
 ) {
   if (typeof window === 'undefined') return;
 
+  const isAr = locale === 'ar';
+  const cur = isAr ? 'ج.م' : 'EGP';
   const storeNameAr = storeInfo.siteNameAr || 'جيفورا';
   const storeNameEn = storeInfo.siteNameEn || 'GIVORA';
   const storePhone = storeInfo.contactPhone || storeInfo.whatsapp || '01026027582';
   const storeWebsite = storeInfo.website || 'www.givoraegy.com';
 
-  const hidePrices = (order.orderNotes || '').includes('إخفاء الأسعار');
+  const hidePrices =
+    (order.orderNotes || '').includes('إخفاء الأسعار') ||
+    (order.orderNotes || '').toLowerCase().includes('hide price');
   const isPaidFull = order.paymentStatus === 'paid';
   const paidDeposit = isPaidFull
     ? Number(order.total) || 0
@@ -96,30 +102,41 @@ export function printShippingWaybill(
 
   const totalPieces = order.items.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0);
 
-  const paymentMethodAr =
-    isPaidFull
+  const paymentMethodLabel = isPaidFull
+    ? isAr
       ? 'مدفوع بالكامل مسبقاً'
-      : order.paymentMethod === 'cash_on_delivery'
-      ? paidDeposit > 0
-        ? paidDeposit > (Number(order.shippingAmount) || 0)
+      : 'Fully Prepaid'
+    : order.paymentMethod === 'cash_on_delivery'
+    ? paidDeposit > 0
+      ? paidDeposit > (Number(order.shippingAmount) || 0)
+        ? isAr
           ? 'الدفع عند الاستلام (ديبوزت محوّل مسبقاً)'
-          : 'الدفع عند الاستلام (مقدم شحن محوّل)'
-        : 'الدفع كاش عند الاستلام'
-      : order.paymentMethod === 'instapay'
+          : 'Cash on Delivery (Deposit Prepaid)'
+        : isAr
+        ? 'الدفع عند الاستلام (مقدم شحن محوّل)'
+        : 'Cash on Delivery (Advance Shipping Paid)'
+      : isAr
+      ? 'الدفع كاش عند الاستلام'
+      : 'Cash on Delivery (COD)'
+    : order.paymentMethod === 'instapay'
+    ? isAr
       ? 'إنستاباي (InstaPay)'
-      : order.paymentMethod === 'wallets'
+      : 'InstaPay'
+    : order.paymentMethod === 'wallets'
+    ? isAr
       ? 'محفظة إلكترونية'
-      : order.paymentMethod;
+      : 'Mobile Wallet'
+    : order.paymentMethod;
 
   const formattedDate = order.createdAt
-    ? new Date(order.createdAt).toLocaleDateString('ar-EG', {
+    ? new Date(order.createdAt).toLocaleDateString(isAr ? 'ar-EG' : 'en-US', {
         year: 'numeric',
         month: 'short',
         day: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
       })
-    : new Date().toLocaleDateString('ar-EG');
+    : new Date().toLocaleDateString(isAr ? 'ar-EG' : 'en-US');
 
   const fullAddressParts = [
     order.governorateName,
@@ -129,19 +146,19 @@ export function printShippingWaybill(
 
   const streetDetailsParts = [
     order.street,
-    order.buildingNumber ? `عمارة ${order.buildingNumber}` : '',
-    order.floor ? `الدور ${order.floor}` : '',
-    order.apartmentNumber ? `شقة ${order.apartmentNumber}` : '',
+    order.buildingNumber ? (isAr ? `عمارة ${order.buildingNumber}` : `Bldg ${order.buildingNumber}`) : '',
+    order.floor ? (isAr ? `الدور ${order.floor}` : `Floor ${order.floor}`) : '',
+    order.apartmentNumber ? (isAr ? `شقة ${order.apartmentNumber}` : `Apt ${order.apartmentNumber}`) : '',
   ].filter(Boolean);
 
   const itemsRowsHtml = order.items
     .map((item, idx) => {
       const snap = item.customizationSnapshot || {};
       const attrs: string[] = [];
-      if (snap.selectedColor) attrs.push(`اللون: ${snap.selectedColor}`);
-      if (snap.selectedSize) attrs.push(`المقاس: ${snap.selectedSize}`);
-      if (snap.selectedMaterial) attrs.push(`الخامة: ${snap.selectedMaterial}`);
-      if (snap.selectedShape) attrs.push(`الشكل: ${snap.selectedShape}`);
+      if (snap.selectedColor) attrs.push(`${isAr ? 'اللون' : 'Color'}: ${snap.selectedColor}`);
+      if (snap.selectedSize) attrs.push(`${isAr ? 'المقاس' : 'Size'}: ${snap.selectedSize}`);
+      if (snap.selectedMaterial) attrs.push(`${isAr ? 'الخامة' : 'Material'}: ${snap.selectedMaterial}`);
+      if (snap.selectedShape) attrs.push(`${isAr ? 'الشكل' : 'Shape'}: ${snap.selectedShape}`);
       if (snap.selectedAttributes) {
         Object.entries(snap.selectedAttributes).forEach(([k, v]) => {
           const entry = `${k}: ${v}`;
@@ -149,10 +166,12 @@ export function printShippingWaybill(
         });
       }
       if (snap.nameToEngrave || snap.customerText) {
-        attrs.push(`حفر: "${snap.nameToEngrave || snap.customerText}"`);
+        attrs.push(`${isAr ? 'حفر' : 'Engraving'}: "${snap.nameToEngrave || snap.customerText}"`);
       }
 
-      const itemName = item.productName?.ar || item.productName?.en || 'منتج';
+      const itemName = isAr
+        ? item.productName?.ar || item.productName?.en || 'منتج'
+        : item.productName?.en || item.productName?.ar || 'Product';
       const lineTotal = (item.unitPrice + (item.customizationPrice || 0)) * item.quantity;
 
       return `
@@ -169,7 +188,7 @@ export function printShippingWaybill(
           <td style="text-align:center;font-weight:800;font-size:13px;">${item.quantity}</td>
           ${
             !hidePrices
-              ? `<td style="text-align:left;font-weight:700;font-family:monospace;font-size:12px;">${lineTotal.toLocaleString('en-US')} ج.م</td>`
+              ? `<td style="text-align:${isAr ? 'left' : 'right'};font-weight:700;font-family:monospace;font-size:12px;">${lineTotal.toLocaleString('en-US')} ${cur}</td>`
               : ''
           }
         </tr>
@@ -180,10 +199,10 @@ export function printShippingWaybill(
   const barcodeSvg = generateBarcodeSvg(order.orderNumber);
 
   const html = `<!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="${isAr ? 'ar' : 'en'}" dir="${isAr ? 'rtl' : 'ltr'}">
 <head>
   <meta charset="UTF-8" />
-  <title>بوليصة شحن #${escapeHtml(order.orderNumber)} — ${escapeHtml(storeNameEn)}</title>
+  <title>${isAr ? 'بوليصة شحن' : 'Shipping Waybill'} #${escapeHtml(order.orderNumber)} — ${escapeHtml(storeNameEn)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;600;700;800;900&display=swap" rel="stylesheet">
@@ -248,7 +267,7 @@ export function printShippingWaybill(
       margin-top: 4px;
     }
     .wb-badge {
-      text-align: left;
+      text-align: ${isAr ? 'left' : 'right'};
     }
     .wb-badge-pill {
       display: inline-block;
@@ -304,7 +323,7 @@ export function printShippingWaybill(
       padding: 12px 16px;
     }
     .cell + .cell {
-      border-right: 1.5px solid #000;
+      border-${isAr ? 'right' : 'left'}: 1.5px solid #000;
     }
     .section-tag {
       display: inline-block;
@@ -405,7 +424,7 @@ export function printShippingWaybill(
       background: #efefef;
       border: 1px solid #000;
       padding: 6px 8px;
-      text-align: right;
+      text-align: ${isAr ? 'right' : 'left'};
     }
     td {
       border: 1px solid #999;
@@ -458,8 +477,8 @@ export function printShippingWaybill(
 </head>
 <body>
   <div class="toolbar">
-    <button class="btn-print" onclick="window.print()">طباعة بوليصة الشحن الآن</button>
-    <button class="btn-close" onclick="window.close()">إغلاق</button>
+    <button class="btn-print" onclick="window.print()">${isAr ? 'طباعة بوليصة الشحن الآن' : 'Print Shipping Waybill'}</button>
+    <button class="btn-close" onclick="window.close()">${isAr ? 'إغلاق' : 'Close'}</button>
   </div>
 
   <div class="waybill">
@@ -467,10 +486,10 @@ export function printShippingWaybill(
     <div class="wb-header">
       <div>
         <div class="brand-en">${escapeHtml(storeNameEn)}</div>
-        <div class="brand-sub">${escapeHtml(storeNameAr)} • ${escapeHtml(storeWebsite)}</div>
+        <div class="brand-sub">${escapeHtml(isAr ? storeNameAr : storeNameEn)} • ${escapeHtml(storeWebsite)}</div>
       </div>
       <div class="wb-badge">
-        <div class="wb-badge-pill">بوليصة شحن | WAYBILL</div>
+        <div class="wb-badge-pill">${isAr ? 'بوليصة شحن | WAYBILL' : 'SHIPPING WAYBILL | بوليصة شحن'}</div>
         <div class="wb-date">${escapeHtml(formattedDate)}</div>
       </div>
     </div>
@@ -478,7 +497,7 @@ export function printShippingWaybill(
     <!-- Order Code & Barcode -->
     <div class="barcode-strip">
       <div class="order-code-block">
-        <div class="order-code-label">كود الشحنة / ORDER CODE</div>
+        <div class="order-code-label">${isAr ? 'كود الشحنة / ORDER CODE' : 'ORDER CODE / كود الشحنة'}</div>
         <div class="order-code-val">#${escapeHtml(order.orderNumber)}</div>
       </div>
       <div class="barcode-box">
@@ -489,38 +508,38 @@ export function printShippingWaybill(
     <!-- Recipient & Sender Grid -->
     <div class="grid-2">
       <div class="cell">
-        <span class="section-tag">بيانات المستلم (العميل)</span>
+        <span class="section-tag">${isAr ? 'بيانات المستلم (العميل)' : 'RECIPIENT (CUSTOMER)'}</span>
         <div class="recipient-name">${escapeHtml(order.recipientName || order.customerName)}</div>
         ${
           order.recipientName && order.recipientName !== order.customerName
-            ? `<div style="font-size:10.5px;color:#444;margin-bottom:4px;">الطلب باسم: ${escapeHtml(order.customerName)}</div>`
+            ? `<div style="font-size:10.5px;color:#444;margin-bottom:4px;">${isAr ? 'الطلب باسم:' : 'Ordered by:'} ${escapeHtml(order.customerName)}</div>`
             : ''
         }
         <div>
           <span class="recipient-phone">${escapeHtml(order.phone)}</span>
           ${
             order.whatsappNumber && order.whatsappNumber !== order.phone
-              ? `<span class="recipient-phone" style="margin-right:4px;font-size:12px;">واتساب: ${escapeHtml(order.whatsappNumber)}</span>`
+              ? `<span class="recipient-phone" style="margin-${isAr ? 'right' : 'left'}:4px;font-size:12px;">${isAr ? 'واتساب:' : 'WhatsApp:'} ${escapeHtml(order.whatsappNumber)}</span>`
               : ''
           }
         </div>
         <div class="address-gov">${escapeHtml(fullAddressParts.join(' — '))}</div>
-        <div class="address-line">${escapeHtml(streetDetailsParts.join(' ، '))}</div>
+        <div class="address-line">${escapeHtml(streetDetailsParts.join(isAr ? ' ، ' : ', '))}</div>
         ${
           order.landmark
-            ? `<div class="address-line"><strong>علامة مميزة:</strong> ${escapeHtml(order.landmark)}</div>`
+            ? `<div class="address-line"><strong>${isAr ? 'علامة مميزة:' : 'Landmark:'}</strong> ${escapeHtml(order.landmark)}</div>`
             : ''
         }
       </div>
 
       <div class="cell">
-        <span class="section-tag">بيانات المرسل (المتجر)</span>
+        <span class="section-tag">${isAr ? 'بيانات المرسل (المتجر)' : 'SENDER (STORE)'}</span>
         <div style="font-weight:900;font-size:14px;margin-bottom:4px;">${escapeHtml(storeNameAr)} (${escapeHtml(storeNameEn)})</div>
         <div class="sender-line">
-          <div><strong>الموقع:</strong> ${escapeHtml(storeWebsite)}</div>
-          <div><strong>خدمة العملاء:</strong> <span style="font-family:monospace;direction:ltr;display:inline-block;">${escapeHtml(storePhone)}</span></div>
-          <div><strong>عدد القطع:</strong> ${totalPieces} قطعة</div>
-          <div><strong>طريقة الدفع:</strong> ${escapeHtml(paymentMethodAr)}</div>
+          <div><strong>${isAr ? 'الموقع:' : 'Website:'}</strong> ${escapeHtml(storeWebsite)}</div>
+          <div><strong>${isAr ? 'خدمة العملاء:' : 'Support:'}</strong> <span style="font-family:monospace;direction:ltr;display:inline-block;">${escapeHtml(storePhone)}</span></div>
+          <div><strong>${isAr ? 'عدد القطع:' : 'Total Pieces:'}</strong> ${totalPieces} ${isAr ? 'قطعة' : 'pcs'}</div>
+          <div><strong>${isAr ? 'طريقة الدفع:' : 'Payment:'}</strong> ${escapeHtml(paymentMethodLabel)}</div>
         </div>
       </div>
     </div>
@@ -530,17 +549,25 @@ export function printShippingWaybill(
       <div class="cod-left">
         ${
           cashToCollect === 0
-            ? `<div style="font-size:13px;font-weight:900;">الشحنة مدفوعة بالكامل مسبقاً</div>
-               <div style="color:#444;">لا يتم تحصيل أي مبالغ نقدية من العميل عند التسليم.</div>`
+            ? `<div style="font-size:13px;font-weight:900;">${isAr ? 'الشحنة مدفوعة بالكامل مسبقاً' : 'Shipment Fully Prepaid'}</div>
+               <div style="color:#444;">${isAr ? 'لا يتم تحصيل أي مبالغ نقدية من العميل عند التسليم.' : 'Do not collect any cash from the customer upon delivery.'}</div>`
             : paidDeposit > 0
-            ? `<div style="font-size:12.5px;font-weight:900;">تحصيل كاش عند الاستلام (COD)</div>
-               <div style="color:#333;">الإجمالي: ${order.total.toLocaleString('en-US')} ج.م${order.discountAmount > 0 ? ` (بعد خصم ${order.discountAmount.toLocaleString('en-US')} ج.م)` : ''} — تم تحويل ${paidDeposit > (Number(order.shippingAmount) || 0) ? 'ديبوزت / مقدم' : 'مقدم الشحن'} (${paidDeposit.toLocaleString('en-US')} ج.م) مسبقاً</div>`
-            : `<div style="font-size:12.5px;font-weight:900;">تحصيل كاش عند الاستلام (COD)</div>
-               <div style="color:#333;">يشمل قيمة المنتجات (${order.subtotal.toLocaleString('en-US')} ج.م) + الشحن (${order.shippingAmount.toLocaleString('en-US')} ج.م)${order.discountAmount > 0 ? ` - خصم (${order.discountAmount.toLocaleString('en-US')} ج.م)` : ''}</div>`
+            ? `<div style="font-size:12.5px;font-weight:900;">${isAr ? 'تحصيل كاش عند الاستلام (COD)' : 'Cash on Delivery (COD)'}</div>
+               <div style="color:#333;">${
+                 isAr
+                   ? `الإجمالي: ${order.total.toLocaleString('en-US')} ج.م${order.discountAmount > 0 ? ` (بعد خصم ${order.discountAmount.toLocaleString('en-US')} ج.م)` : ''} — تم تحويل ${paidDeposit > (Number(order.shippingAmount) || 0) ? 'ديبوزت / مقدم' : 'مقدم الشحن'} (${paidDeposit.toLocaleString('en-US')} ج.م) مسبقاً`
+                   : `Total: ${order.total.toLocaleString('en-US')} EGP${order.discountAmount > 0 ? ` (after ${order.discountAmount.toLocaleString('en-US')} EGP discount)` : ''} — ${paidDeposit > (Number(order.shippingAmount) || 0) ? 'Deposit' : 'Advance shipping'} (${paidDeposit.toLocaleString('en-US')} EGP) prepaid`
+               }</div>`
+            : `<div style="font-size:12.5px;font-weight:900;">${isAr ? 'تحصيل كاش عند الاستلام (COD)' : 'Cash on Delivery (COD)'}</div>
+               <div style="color:#333;">${
+                 isAr
+                   ? `يشمل قيمة المنتجات (${order.subtotal.toLocaleString('en-US')} ج.م) + الشحن (${order.shippingAmount.toLocaleString('en-US')} ج.م)${order.discountAmount > 0 ? ` - خصم (${order.discountAmount.toLocaleString('en-US')} ج.م)` : ''}`
+                   : `Includes items (${order.subtotal.toLocaleString('en-US')} EGP) + shipping (${order.shippingAmount.toLocaleString('en-US')} EGP)${order.discountAmount > 0 ? ` - discount (${order.discountAmount.toLocaleString('en-US')} EGP)` : ''}`
+               }</div>`
         }
       </div>
       <div class="cod-amount-box">
-        <span class="cod-amount-label">المطلوب تحصيله من العميل</span>
+        <span class="cod-amount-label">${isAr ? 'المطلوب تحصيله من العميل' : 'AMOUNT TO COLLECT'}</span>
         <span class="cod-amount-num">${cashToCollect.toLocaleString('en-US')} EGP</span>
       </div>
     </div>
@@ -548,16 +575,16 @@ export function printShippingWaybill(
     <!-- Contents Table -->
     <div class="items-section">
       <div class="items-header">
-        <span class="section-tag" style="margin-bottom:0;">بيان محتويات الشحنة (${totalPieces} قطعة)</span>
-        ${hidePrices ? `<span style="font-size:10px;font-weight:800;border:1px solid #000;padding:1px 6px;">هدية — بدون أسعار</span>` : ''}
+        <span class="section-tag" style="margin-bottom:0;">${isAr ? `بيان محتويات الشحنة (${totalPieces} قطعة)` : `SHIPMENT CONTENTS (${totalPieces} pcs)`}</span>
+        ${hidePrices ? `<span style="font-size:10px;font-weight:800;border:1px solid #000;padding:1px 6px;">${isAr ? 'هدية — بدون أسعار' : 'Gift — Prices Hidden'}</span>` : ''}
       </div>
       <table>
         <thead>
           <tr>
             <th style="width:28px;text-align:center;">#</th>
-            <th>المنتج والمواصفات</th>
-            <th style="width:48px;text-align:center;">الكمية</th>
-            ${!hidePrices ? `<th style="width:76px;text-align:left;">السعر</th>` : ''}
+            <th>${isAr ? 'المنتج والمواصفات' : 'Item & Specifications'}</th>
+            <th style="width:48px;text-align:center;">${isAr ? 'الكمية' : 'Qty'}</th>
+            ${!hidePrices ? `<th style="width:76px;text-align:${isAr ? 'left' : 'right'};">${isAr ? 'السعر' : 'Price'}</th>` : ''}
           </tr>
         </thead>
         <tbody>
@@ -569,27 +596,27 @@ export function printShippingWaybill(
     ${
       order.orderNotes || order.giftMessage
         ? `<div class="notes-strip">
-            ${order.orderNotes ? `<div><strong>ملاحظات التوصيل:</strong> ${escapeHtml(order.orderNotes)}</div>` : ''}
-            ${order.giftMessage ? `<div><strong>رسالة كارت الهدية:</strong> "${escapeHtml(order.giftMessage)}"</div>` : ''}
+            ${order.orderNotes ? `<div><strong>${isAr ? 'ملاحظات التوصيل:' : 'Delivery Notes:'}</strong> ${escapeHtml(order.orderNotes)}</div>` : ''}
+            ${order.giftMessage ? `<div><strong>${isAr ? 'رسالة كارت الهدية:' : 'Gift Card Message:'}</strong> "${escapeHtml(order.giftMessage)}"</div>` : ''}
           </div>`
         : ''
     }
 
     <!-- Handling Tags -->
     <div class="handling-tags">
-      <span class="handling-pill">قابل للكسر — يُرجى التعامل بعناية</span>
-      <span class="handling-pill">يُسمح بالمعاينة قبل الاستلام</span>
-      <span class="handling-pill">تتبع الشحنة: ${escapeHtml(storeWebsite)}/ar/track-order</span>
+      <span class="handling-pill">${isAr ? 'قابل للكسر — يُرجى التعامل بعناية' : 'Fragile — Handle with Care'}</span>
+      <span class="handling-pill">${isAr ? 'يُسمح بالمعاينة قبل الاستلام' : 'Inspection Allowed Before Delivery'}</span>
+      <span class="handling-pill">${isAr ? 'تتبع الشحنة:' : 'Track Order:'} ${escapeHtml(storeWebsite)}/${locale}/track-order</span>
     </div>
 
     <!-- Signatures Footer -->
     <div class="wb-footer">
       <div class="sig-box">
-        <strong>توقيع المستلم (بالاستلام السليم):</strong>
+        <strong>${isAr ? 'توقيع المستلم (بالاستلام السليم):' : 'Recipient Signature:'}</strong>
         <div class="sig-line"></div>
       </div>
       <div class="sig-box">
-        <strong>توقيع المندوب وتاريخ التسليم:</strong>
+        <strong>${isAr ? 'توقيع المندوب وتاريخ التسليم:' : 'Courier Signature & Date:'}</strong>
         <div class="sig-line"></div>
       </div>
     </div>
@@ -605,7 +632,11 @@ export function printShippingWaybill(
 
   const printWin = window.open('', '_blank', 'width=860,height=960');
   if (!printWin) {
-    alert('المتصفح منع فتح نافذة الطباعة (Pop-up). اسمح بالنوافذ المنبثقة لهذا الموقع وجرب تاني.');
+    alert(
+      isAr
+        ? 'المتصفح منع فتح نافذة الطباعة (Pop-up). اسمح بالنوافذ المنبثقة لهذا الموقع وجرب تاني.'
+        : 'Browser blocked the print pop-up window. Please allow pop-ups for this site and try again.'
+    );
     return;
   }
   printWin.document.open();

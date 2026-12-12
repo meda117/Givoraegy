@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useLocale } from 'next-intl';
 import { Home, LayoutGrid, ShoppingBag, Truck, User, X, ChevronLeft, Download } from 'lucide-react';
 import { useCartStore } from '@/lib/store/cart';
 import { usePwa } from '@/lib/store/pwa-context';
@@ -10,7 +11,8 @@ import type { MainCategoryConfig } from '@/types';
 
 export function MobileBottomNav() {
   const pathname = usePathname();
-  const locale = pathname.startsWith('/en') ? 'en' : 'ar';
+  const nextIntlLocale = useLocale();
+  const locale = nextIntlLocale === 'en' || pathname.startsWith('/en') ? 'en' : 'ar';
   const isAr = locale === 'ar';
 
   const [mounted, setMounted] = useState(false);
@@ -62,7 +64,7 @@ export function MobileBottomNav() {
                 type="button"
                 onClick={() => setCategoriesOpen(false)}
                 className="p-1.5 rounded-full text-neutral-500 hover:text-black dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                aria-label="Close"
+                aria-label={isAr ? 'إغلاق' : 'Close'}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -78,7 +80,7 @@ export function MobileBottomNav() {
                       onClick={() => setCategoriesOpen(false)}
                       className="flex items-center justify-between px-4 py-3 bg-neutral-50 dark:bg-neutral-900 font-bold text-sm text-neutral-950 dark:text-white"
                     >
-                      <span>{cat.name?.[locale] || cat.name?.ar}</span>
+                      <span>{cat.name?.[locale] || cat.name?.ar || cat.name?.en}</span>
                       <ChevronLeft className="h-4 w-4 text-neutral-400 ltr:rotate-180" />
                     </Link>
                     {subs.length > 0 && (
@@ -90,7 +92,7 @@ export function MobileBottomNav() {
                             onClick={() => setCategoriesOpen(false)}
                             className="text-xs font-semibold px-2.5 py-1 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-950 hover:text-white dark:hover:bg-white dark:hover:text-neutral-950 transition-colors"
                           >
-                            {sub.name?.[locale] || sub.name?.ar}
+                            {sub.name?.[locale] || sub.name?.ar || sub.name?.en}
                           </Link>
                         ))}
                       </div>

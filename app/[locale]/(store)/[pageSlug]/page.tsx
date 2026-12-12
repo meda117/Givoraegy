@@ -45,17 +45,24 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       const pageSnap = await getDoc(doc(db, COLLECTIONS.WEBSITE_PAGES, normalizedKey));
       if (pageSnap.exists()) {
         const pData = pageSnap.data();
-        const customTitle = loc === 'ar' ? (pData.nameAr || STATIC_TITLES[normalizedKey].ar) : (pData.nameEn || pData.nameAr || STATIC_TITLES[normalizedKey].en);
-        const customDesc = loc === 'ar' ? pData.subtitleAr : (pData.subtitleEn || pData.subtitleAr);
+        const customTitle = loc === 'ar' ? (pData.nameAr || STATIC_TITLES[normalizedKey].ar) : (pData.nameEn || STATIC_TITLES[normalizedKey].en);
+        const customDesc = loc === 'ar' ? pData.subtitleAr : pData.subtitleEn;
         return {
-          title: `${customTitle} | Givora`,
+          title: `${customTitle} | ${loc === 'ar' ? 'جيفورا' : 'Givora'}`,
           description: customDesc || undefined,
+          openGraph: {
+            title: `${customTitle} | ${loc === 'ar' ? 'جيفورا' : 'Givora'}`,
+            description: customDesc || undefined,
+            siteName: loc === 'ar' ? 'جيفورا | Givora' : 'Givora',
+            locale: loc === 'ar' ? 'ar_EG' : 'en_US',
+            type: 'website',
+          },
         };
       }
     } catch (_) {}
 
     return {
-      title: `${STATIC_TITLES[normalizedKey][loc]} | Givora`,
+      title: `${STATIC_TITLES[normalizedKey][loc]} | ${loc === 'ar' ? 'جيفورا' : 'Givora'}`,
     };
   }
 
@@ -65,13 +72,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     (c) => c.slug === pageSlug || c.id === pageSlug
   );
   if (matchedMain) {
-    const title = matchedMain.name?.[loc] || matchedMain.name?.ar;
+    const title = matchedMain.name?.[loc] || matchedMain.name?.ar || matchedMain.name?.en;
     const desc =
-      matchedMain.description?.[loc] ||
-      matchedMain.description?.ar ||
-      (loc === 'ar'
-        ? `تسوق أجدد منتجات ${title} من جيفورا بأفضل جودة وتوصيل سريع لكل محافظات مصر.`
-        : `Shop ${title} at Givora with fast delivery across Egypt.`);
+      loc === 'ar'
+        ? matchedMain.description?.ar || `تسوق أجدد منتجات ${title} من جيفورا بأفضل جودة وتوصيل سريع لكل محافظات مصر.`
+        : matchedMain.description?.en || `Shop ${title} at Givora with fast delivery across Egypt.`;
     return {
       title: `${title} | ${loc === 'ar' ? 'جيفورا' : 'Givora'}`,
       description: desc,
@@ -79,6 +84,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
         title: `${title} | ${loc === 'ar' ? 'جيفورا' : 'Givora'}`,
         description: desc,
         siteName: loc === 'ar' ? 'جيفورا | Givora' : 'Givora',
+        locale: loc === 'ar' ? 'ar_EG' : 'en_US',
         type: 'website',
       },
     };
@@ -90,15 +96,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       (s) => s.slug === pageSlug || s.id === pageSlug
     );
     if (matchedSub) {
-      const title = matchedSub.name?.[loc] || matchedSub.name?.ar;
+      const title = matchedSub.name?.[loc] || matchedSub.name?.ar || matchedSub.name?.en;
       return {
-        title: `${title} | Givora`,
+        title: `${title} | ${loc === 'ar' ? 'جيفورا' : 'Givora'}`,
       };
     }
   }
 
   return {
-    title: 'Givora | جيفورا',
+    title: loc === 'ar' ? 'Givora | جيفورا' : 'Givora',
   };
 }
 
@@ -203,9 +209,13 @@ export default async function DynamicSlugPage({ params }: Props) {
   if (matchedMain) {
     return (
       <CategoryPageClient
-        title={matchedMain.name?.[loc] || matchedMain.name?.ar}
-        description={matchedMain.description?.[loc] || matchedMain.description?.ar}
-        badge={matchedMain.badge?.[loc] || matchedMain.badge?.ar}
+        title={matchedMain.name?.[loc] || matchedMain.name?.ar || matchedMain.name?.en}
+        description={
+          loc === 'ar'
+            ? matchedMain.description?.ar || 'تشكيلة متنوعة من أجدد المنتجات المختارة بذوق عالي وجودة مضمونة'
+            : matchedMain.description?.en || 'Explore our curated collection of trendy, high-quality products'
+        }
+        badge={loc === 'ar' ? matchedMain.badge?.ar : matchedMain.badge?.en}
         mainCategory={matchedMain.slug || matchedMain.id}
         mainCategoryId={matchedMain.id}
         subcategories={matchedMain.subcategories || []}
@@ -223,9 +233,13 @@ export default async function DynamicSlugPage({ params }: Props) {
     if (matchedSub) {
       return (
         <CategoryPageClient
-          title={mainCat.name?.[loc] || mainCat.name?.ar}
-          description={mainCat.description?.[loc] || mainCat.description?.ar}
-          badge={mainCat.badge?.[loc] || mainCat.badge?.ar}
+          title={mainCat.name?.[loc] || mainCat.name?.ar || mainCat.name?.en}
+          description={
+            loc === 'ar'
+              ? mainCat.description?.ar || 'تشكيلة متنوعة من أجدد المنتجات المختارة بذوق عالي وجودة مضمونة'
+              : mainCat.description?.en || 'Explore our curated collection of trendy, high-quality products'
+          }
+          badge={loc === 'ar' ? mainCat.badge?.ar : mainCat.badge?.en}
           mainCategory={mainCat.slug || mainCat.id}
           mainCategoryId={mainCat.id}
           subcategories={mainCat.subcategories || []}

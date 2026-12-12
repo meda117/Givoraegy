@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import { Bell, X, CheckCircle2, Loader2, AlertCircle } from 'lucide-react';
 import { usePathname } from 'next/navigation';
+import { useLocale } from 'next-intl';
 import { useCustomerAuth } from '@/lib/store/customer-auth-context';
 import { usePwa } from '@/lib/store/pwa-context';
 import {
@@ -19,7 +20,8 @@ const DISMISS_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function PushOptInBanner() {
   const pathname = usePathname();
-  const isAr = !pathname.startsWith('/en');
+  const nextIntlLocale = useLocale();
+  const isAr = nextIntlLocale !== 'en' && !pathname.startsWith('/en');
   const { customer } = useCustomerAuth();
   const { isStandalone, isAppInstalled } = usePwa();
 
@@ -215,7 +217,7 @@ export function PushOptInBanner() {
             type="button"
             onClick={handleDismiss}
             className="text-neutral-400 hover:text-neutral-900 dark:hover:text-white p-1 cursor-pointer"
-            aria-label="Close"
+            aria-label={isAr ? 'إغلاق' : 'Close'}
           >
             <X className="h-3.5 w-3.5" />
           </button>

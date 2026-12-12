@@ -9,9 +9,10 @@ export const revalidate = 30;
 
 type Props = { params: Promise<{ locale: string; slug: string }> };
 
-function resolveLocalized(val: any, locale: Locale): string {
+function resolveLocalized(val: any, locale: Locale, strict = false): string {
   if (!val) return '';
   if (typeof val === 'string') return val;
+  if (strict) return val[locale] || '';
   return val[locale] || val.ar || val.en || '';
 }
 
@@ -23,7 +24,7 @@ function getBaseUrl(): string {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, slug } = await params;
-  const loc = locale as Locale;
+  const loc = (locale === 'en' ? 'en' : 'ar') as Locale;
   const product = await getProductBySlugRest(slug);
 
   if (!product) {
@@ -35,8 +36,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   const productName = t(product.name, loc);
   const fallbackDesc = t(product.shortDescription || product.description, loc);
-  const seoTitle = resolveLocalized(product.seo?.title, loc) || `${productName} | ${loc === 'ar' ? 'جيفورا' : 'Givora'}`;
-  const seoDesc = (resolveLocalized(product.seo?.description, loc) || fallbackDesc || productName).slice(0, 160);
+  const seoTitle = resolveLocalized(product.seo?.title, loc, true) || `${productName} | ${loc === 'ar' ? 'جيفورا' : 'Givora'}`;
+  const seoDesc = (resolveLocalized(product.seo?.description, loc, true) || fallbackDesc || productName).slice(0, 160);
   const coverImage =
     product.seo?.ogImage ||
     product.images?.find((img) => img.isCover)?.url ||
@@ -55,6 +56,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     keywords,
     alternates: {
       canonical: canonicalUrl,
+      languages: {
+        ar: `${getBaseUrl()}/ar/products/${encodeURIComponent(canonicalSlug)}`,
+        en: `${getBaseUrl()}/en/products/${encodeURIComponent(canonicalSlug)}`,
+      },
     },
     robots: {
       index: !product.seo?.noIndex,
@@ -176,7 +181,7 @@ function buildBreadcrumbJsonLd(product: Product, locale: Locale) {
 
 export default async function ProductDetailPage({ params }: Props) {
   const { locale, slug } = await params;
-  const loc = locale as Locale;
+  const loc = (locale === 'en' ? 'en' : 'ar') as Locale;
   const product = await getProductBySlugRest(slug);
   const relatedProducts = product ? await getRelatedProductsRest(product, 4) : [];
   const jsonLd = product ? buildProductJsonLd(product, loc, slug) : null;

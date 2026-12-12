@@ -108,11 +108,11 @@ export function SourceBrandIcon({ source, className = 'h-4 w-4' }: { source: Tra
   }
 }
 
-function formatArabicDateLabel(dateStr: string): string {
+function formatDateLabel(dateStr: string, locale: Locale): string {
   try {
     const [y, m, d] = dateStr.split('-').map(Number);
     const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1, 12, 0, 0));
-    return new Intl.DateTimeFormat('ar-EG', {
+    return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG' : 'en-US', {
       weekday: 'long',
       year: 'numeric',
       month: 'long',
@@ -131,6 +131,7 @@ function formatShortDay(dateStr: string): string {
 
 export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
   const isAr = locale === 'ar';
+  const numLocale = isAr ? 'ar-EG' : 'en-US';
   const todayDefault = useMemo(() => getCairoDateString(), []);
 
   const [selectedDate, setSelectedDate] = useState(todayDefault);
@@ -141,7 +142,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Quick UTM Link Builder state
-  const [utmTargetUrl, setUtmTargetUrl] = useState('https://www.givoraegy.com/ar');
+  const [utmTargetUrl, setUtmTargetUrl] = useState(`https://www.givoraegy.com/${locale}`);
   const [utmSource, setUtmSource] = useState<'tiktok' | 'facebook' | 'instagram' | 'google' | 'whatsapp'>('tiktok');
   const [utmCampaign, setUtmCampaign] = useState('');
   const [copiedUtm, setCopiedUtm] = useState(false);
@@ -158,16 +159,16 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
         );
         const json = await res.json().catch(() => null);
         if (!res.ok || !json?.success) {
-          throw new Error(json?.error || 'تعذر تحميل إحصائيات الزيارات');
+          throw new Error(json?.error || (isAr ? 'تعذر تحميل إحصائيات الزيارات' : 'Failed to load traffic analytics'));
         }
         setData(json);
       } catch (err: any) {
-        setErrorMsg(err?.message || 'تعذر تحميل إحصائيات الزيارات');
+        setErrorMsg(err?.message || (isAr ? 'تعذر تحميل إحصائيات الزيارات' : 'Failed to load traffic analytics'));
       } finally {
         setIsLoading(false);
       }
     },
-    []
+    [isAr]
   );
 
   useEffect(() => {
@@ -236,7 +237,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
 
   const builtUtmUrl = useMemo(() => {
     try {
-      const raw = utmTargetUrl.trim() || 'https://www.givoraegy.com/ar';
+      const raw = utmTargetUrl.trim() || `https://www.givoraegy.com/${locale}`;
       const u = new URL(raw.startsWith('http') ? raw : `https://www.givoraegy.com${raw.startsWith('/') ? raw : '/' + raw}`);
       u.searchParams.set('utm_source', utmSource);
       u.searchParams.set('utm_medium', utmSource === 'whatsapp' ? 'social' : 'paid');
@@ -245,9 +246,9 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
       }
       return u.toString();
     } catch {
-      return `https://www.givoraegy.com/ar?utm_source=${utmSource}`;
+      return `https://www.givoraegy.com/${locale}?utm_source=${utmSource}`;
     }
-  }, [utmTargetUrl, utmSource, utmCampaign]);
+  }, [utmTargetUrl, utmSource, utmCampaign, locale]);
 
   const handleCopyUtm = async () => {
     try {
@@ -276,7 +277,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
               ? isAr
                 ? `إحصائيات شاملة منذ ${data?.totals.firstDate || todayDate} حتى اليوم`
                 : `All-time stats since ${data?.totals.firstDate || todayDate}`
-              : formatArabicDateLabel(selectedDate)}
+              : formatDateLabel(selectedDate, locale)}
           </p>
         </div>
 
@@ -295,7 +296,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-main)]'
               }`}
             >
-              اليوم
+              {isAr ? 'اليوم' : 'Today'}
             </button>
             <button
               type="button"
@@ -309,7 +310,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-main)]'
               }`}
             >
-              أمس
+              {isAr ? 'أمس' : 'Yesterday'}
             </button>
             <button
               type="button"
@@ -320,7 +321,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-main)]'
               }`}
             >
-              الإجمالي الكلي
+              {isAr ? 'الإجمالي الكلي' : 'All Time'}
             </button>
           </div>
 
@@ -333,8 +334,8 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
                 setSelectedDate((d) => shiftDateString(d, -1));
               }}
               className="p-1.5 rounded-sm hover:bg-[var(--bg-secondary)] text-[var(--text-main)] cursor-pointer"
-              title="اليوم السابق"
-              aria-label="اليوم السابق"
+              title={isAr ? 'اليوم السابق' : 'Previous day'}
+              aria-label={isAr ? 'اليوم السابق' : 'Previous day'}
             >
               <ChevronRight className="h-4 w-4 ltr:rotate-180" />
             </button>
@@ -365,8 +366,8 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
                 }
               }}
               className="p-1.5 rounded-sm hover:bg-[var(--bg-secondary)] text-[var(--text-main)] cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-              title="اليوم التالي"
-              aria-label="اليوم التالي"
+              title={isAr ? 'اليوم التالي' : 'Next day'}
+              aria-label={isAr ? 'اليوم التالي' : 'Next day'}
             >
               <ChevronLeft className="h-4 w-4 ltr:rotate-180" />
             </button>
@@ -378,7 +379,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
             onClick={() => loadAnalytics(selectedDate, chartRange)}
             leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
           >
-            تحديث
+            {isAr ? 'تحديث' : 'Refresh'}
           </Button>
         </div>
       </div>
@@ -397,17 +398,23 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
           <div className="flex items-center justify-between mb-3 relative z-10">
             <span className="text-[11px] font-bold text-neutral-400">
               {viewMode === 'all_time'
-                ? 'إجمالي المشاهدات الكلي'
+                ? isAr
+                  ? 'إجمالي المشاهدات الكلي'
+                  : 'All-Time Page Views'
                 : selectedDate === todayDate
-                ? 'مشاهدات اليوم'
-                : `مشاهدات ${formatShortDay(selectedDate)}`}
+                ? isAr
+                  ? 'مشاهدات اليوم'
+                  : "Today's Views"
+                : isAr
+                ? `مشاهدات ${formatShortDay(selectedDate)}`
+                : `Views (${formatShortDay(selectedDate)})`}
             </span>
             <div className="w-8 h-8 rounded-md bg-[#D4AF37]/15 border border-[#D4AF37]/35 text-[#E8C868] flex items-center justify-center">
               <Eye className="h-4 w-4" />
             </div>
           </div>
           <p className="text-2xl sm:text-3xl font-black font-mono tracking-tight relative z-10">
-            {isLoading && !data ? '...' : activeTotalViews.toLocaleString('ar-EG')}
+            {isLoading && !data ? '...' : activeTotalViews.toLocaleString(numLocale)}
           </p>
           {viewMode === 'day' && selectedDate === todayDate && data && (
             <div className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold relative z-10">
@@ -421,7 +428,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
                   {todayVsYesterdayPct}%
                 </span>
               )}
-              <span className="text-neutral-400">مقارنة بأمس</span>
+              <span className="text-neutral-400">{isAr ? 'مقارنة بأمس' : 'vs yesterday'}</span>
             </div>
           )}
         </div>
@@ -430,26 +437,38 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
         <div className="rounded-lg border border-[var(--border-color)] bg-[var(--card-bg)] p-4 sm:p-5 shadow-xs">
           <div className="flex items-center justify-between mb-3">
             <span className="text-[11px] font-bold text-[var(--text-secondary)]">
-              {viewMode === 'all_time' ? 'إجمالي الزوار الفريدين' : 'الزوار الفريدين'}
+              {viewMode === 'all_time'
+                ? isAr
+                  ? 'إجمالي الزوار الفريدين'
+                  : 'Total Unique Visitors'
+                : isAr
+                ? 'الزوار الفريدين'
+                : 'Unique Visitors'}
             </span>
             <div className="w-8 h-8 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
               <Users className="h-4 w-4" />
             </div>
           </div>
           <p className="text-2xl sm:text-3xl font-black font-mono text-[var(--text-main)]">
-            {isLoading && !data ? '...' : activeUniqueVisitors.toLocaleString('ar-EG')}
+            {isLoading && !data ? '...' : activeUniqueVisitors.toLocaleString(numLocale)}
           </p>
           <p className="text-[11px] text-[var(--text-secondary)] mt-1.5">
             {viewMode === 'day'
-              ? `الإجمالي الكلي: ${(data?.totals.totalViews || 0).toLocaleString('ar-EG')} زيارة`
-              : `زيارات اليوم: ${(data?.today.totalViews || 0).toLocaleString('ar-EG')}`}
+              ? isAr
+                ? `الإجمالي الكلي: ${(data?.totals.totalViews || 0).toLocaleString('ar-EG')} زيارة`
+                : `All-time total: ${(data?.totals.totalViews || 0).toLocaleString('en-US')} views`
+              : isAr
+              ? `زيارات اليوم: ${(data?.today.totalViews || 0).toLocaleString('ar-EG')}`
+              : `Today's views: ${(data?.today.totalViews || 0).toLocaleString('en-US')}`}
           </p>
         </div>
 
         {/* Card 3: Top Traffic Source */}
         <div className="rounded-lg border border-[var(--border-color)] bg-[var(--card-bg)] p-4 sm:p-5 shadow-xs">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-[11px] font-bold text-[var(--text-secondary)]">أقوى مصدر زيارات</span>
+            <span className="text-[11px] font-bold text-[var(--text-secondary)]">
+              {isAr ? 'أقوى مصدر زيارات' : 'Top Traffic Source'}
+            </span>
             <div
               className={`w-8 h-8 rounded-md border flex items-center justify-center ${
                 topSource?.meta.bgClass || 'bg-neutral-100'
@@ -459,19 +478,31 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
             </div>
           </div>
           <p className="text-xl sm:text-2xl font-black text-[var(--text-main)] truncate">
-            {topSource && topSource.views > 0 ? topSource.meta.labelAr : 'لا توجد بيانات'}
+            {topSource && topSource.views > 0
+              ? isAr
+                ? topSource.meta.labelAr
+                : topSource.meta.labelEn
+              : isAr
+              ? 'لا توجد بيانات'
+              : 'No data yet'}
           </p>
           <p className="text-[11px] text-[var(--text-secondary)] mt-1.5">
             {topSource && topSource.views > 0
-              ? `${topSource.views.toLocaleString('ar-EG')} زيارة (${topSource.pct}%)`
-              : 'سيظهر فور دخول الزوار'}
+              ? isAr
+                ? `${topSource.views.toLocaleString('ar-EG')} زيارة (${topSource.pct}%)`
+                : `${topSource.views.toLocaleString('en-US')} visits (${topSource.pct}%)`
+              : isAr
+              ? 'سيظهر فور دخول الزوار'
+              : 'Will appear as visitors arrive'}
           </p>
         </div>
 
         {/* Card 4: Mobile / App Share */}
         <div className="rounded-lg border border-[var(--border-color)] bg-[var(--card-bg)] p-4 sm:p-5 shadow-xs">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-[11px] font-bold text-[var(--text-secondary)]">التطبيق والموبايل</span>
+            <span className="text-[11px] font-bold text-[var(--text-secondary)]">
+              {isAr ? 'التطبيق والموبايل' : 'App & Mobile Share'}
+            </span>
             <div className="w-8 h-8 rounded-md bg-blue-500/10 border border-blue-500/25 text-blue-600 dark:text-blue-400 flex items-center justify-center">
               <Smartphone className="h-4 w-4" />
             </div>
@@ -480,7 +511,9 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
             {Math.round(((activeDevices.app + activeDevices.mobile) / deviceTotal) * 100)}%
           </p>
           <p className="text-[11px] text-[var(--text-secondary)] mt-1.5">
-            {activeDevices.app} تطبيق • {activeDevices.mobile} موبايل • {activeDevices.desktop} كمبيوتر
+            {isAr
+              ? `${activeDevices.app} تطبيق • ${activeDevices.mobile} موبايل • ${activeDevices.desktop} كمبيوتر`
+              : `${activeDevices.app} app • ${activeDevices.mobile} mobile • ${activeDevices.desktop} desktop`}
           </p>
         </div>
       </div>
@@ -493,10 +526,20 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
             <div>
               <h2 className="text-sm font-extrabold text-[var(--text-main)] flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-[#D4AF37]" />
-                <span>مصادر الزيارات (تيك توك • فيسبوك • إنستجرام • جوجل)</span>
+                <span>
+                  {isAr
+                    ? 'مصادر الزيارات (تيك توك • فيسبوك • إنستجرام • جوجل)'
+                    : 'Traffic Sources (TikTok • Facebook • Instagram • Google)'}
+                </span>
               </h2>
               <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                {viewMode === 'all_time' ? 'الإجمالي الكلي لكل المنصات' : `توزيع الزوار ليوم ${selectedDate}`}
+                {viewMode === 'all_time'
+                  ? isAr
+                    ? 'الإجمالي الكلي لكل المنصات'
+                    : 'All-time breakdown across all channels'
+                  : isAr
+                  ? `توزيع الزوار ليوم ${selectedDate}`
+                  : `Visitor distribution for ${selectedDate}`}
               </p>
             </div>
           </div>
@@ -513,16 +556,16 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
                     </span>
                     <div className="min-w-0">
                       <p className="font-extrabold text-[var(--text-main)] leading-tight">
-                        {item.meta.labelAr}
+                        {isAr ? item.meta.labelAr : item.meta.labelEn}
                       </p>
                       <p className="text-[10px] text-[var(--text-secondary)]">
-                        {item.uniques.toLocaleString('ar-EG')} زائر فريد
+                        {item.uniques.toLocaleString(numLocale)} {isAr ? 'زائر فريد' : 'unique visitors'}
                       </p>
                     </div>
                   </div>
                   <div className="text-end shrink-0">
                     <span className="font-mono font-black text-sm text-[var(--text-main)]">
-                      {item.views.toLocaleString('ar-EG')}
+                      {item.views.toLocaleString(numLocale)}
                     </span>
                     <span className="text-[11px] font-bold text-[var(--text-secondary)] ms-1.5">
                       ({item.pct}%)
@@ -548,10 +591,14 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border-color)]">
             <div>
               <h2 className="text-sm font-extrabold text-[var(--text-main)]">
-                حركة الزيارات اليومية (اضغط على أي يوم لعرض تفاصيله)
+                {isAr
+                  ? 'حركة الزيارات اليومية (اضغط على أي يوم لعرض تفاصيله)'
+                  : 'Daily Traffic Trend (click any day to inspect)'}
               </h2>
               <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                مقارنة يومية بين عدد المشاهدات والزوار الفريدين
+                {isAr
+                  ? 'مقارنة يومية بين عدد المشاهدات والزوار الفريدين'
+                  : 'Daily comparison of page views and unique visitors'}
               </p>
             </div>
             <div className="inline-flex rounded-md border border-[var(--border-color)] p-0.5 text-[11px] font-bold">
@@ -564,7 +611,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
                     : 'text-[var(--text-secondary)]'
                 }`}
               >
-                آخر 14 يوم
+                {isAr ? 'آخر 14 يوم' : 'Last 14 Days'}
               </button>
               <button
                 type="button"
@@ -575,7 +622,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
                     : 'text-[var(--text-secondary)]'
                 }`}
               >
-                آخر 30 يوم
+                {isAr ? 'آخر 30 يوم' : 'Last 30 Days'}
               </button>
             </div>
           </div>
@@ -594,7 +641,11 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
                       setSelectedDate(point.date);
                     }}
                     className="group flex-1 flex flex-col items-center gap-1.5 h-full justify-end cursor-pointer focus:outline-none"
-                    title={`${point.date}: ${point.totalViews} مشاهدة • ${point.uniqueVisitors} زائر فريد`}
+                    title={
+                      isAr
+                        ? `${point.date}: ${point.totalViews} مشاهدة • ${point.uniqueVisitors} زائر فريد`
+                        : `${point.date}: ${point.totalViews} views • ${point.uniqueVisitors} unique visitors`
+                    }
                   >
                     <span
                       className={`text-[10px] font-mono font-bold transition-opacity ${
@@ -637,27 +688,33 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
             <div className="p-2.5 rounded-md bg-[var(--bg-secondary)] flex items-center gap-2.5">
               <Smartphone className="h-4 w-4 text-[#D4AF37] shrink-0" />
               <div className="min-w-0">
-                <p className="text-[10px] font-bold text-[var(--text-secondary)]">تطبيق جيفورا</p>
+                <p className="text-[10px] font-bold text-[var(--text-secondary)]">
+                  {isAr ? 'تطبيق جيفورا' : 'GIVORA App'}
+                </p>
                 <p className="text-sm font-black font-mono text-[var(--text-main)]">
-                  {activeDevices.app.toLocaleString('ar-EG')}
+                  {activeDevices.app.toLocaleString(numLocale)}
                 </p>
               </div>
             </div>
             <div className="p-2.5 rounded-md bg-[var(--bg-secondary)] flex items-center gap-2.5">
               <Smartphone className="h-4 w-4 text-emerald-500 shrink-0" />
               <div className="min-w-0">
-                <p className="text-[10px] font-bold text-[var(--text-secondary)]">موبايل ويب</p>
+                <p className="text-[10px] font-bold text-[var(--text-secondary)]">
+                  {isAr ? 'موبايل ويب' : 'Mobile Web'}
+                </p>
                 <p className="text-sm font-black font-mono text-[var(--text-main)]">
-                  {activeDevices.mobile.toLocaleString('ar-EG')}
+                  {activeDevices.mobile.toLocaleString(numLocale)}
                 </p>
               </div>
             </div>
             <div className="p-2.5 rounded-md bg-[var(--bg-secondary)] flex items-center gap-2.5">
               <Monitor className="h-4 w-4 text-blue-500 shrink-0" />
               <div className="min-w-0">
-                <p className="text-[10px] font-bold text-[var(--text-secondary)]">كمبيوتر</p>
+                <p className="text-[10px] font-bold text-[var(--text-secondary)]">
+                  {isAr ? 'كمبيوتر' : 'Desktop'}
+                </p>
                 <p className="text-sm font-black font-mono text-[var(--text-main)]">
-                  {activeDevices.desktop.toLocaleString('ar-EG')}
+                  {activeDevices.desktop.toLocaleString(numLocale)}
                 </p>
               </div>
             </div>
@@ -672,7 +729,11 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
           <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]">
             <h2 className="text-sm font-extrabold text-[var(--text-main)] flex items-center gap-2">
               <Clock className="h-4 w-4 text-[#D4AF37]" />
-              <span>أوقات الذروة بالساعة ({formatShortDay(selectedDate)})</span>
+              <span>
+                {isAr
+                  ? `أوقات الذروة بالساعة (${formatShortDay(selectedDate)})`
+                  : `Hourly Activity (${formatShortDay(selectedDate)})`}
+              </span>
             </h2>
           </div>
 
@@ -683,7 +744,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
                 <div
                   key={slot.hour}
                   className="flex-1 h-full flex flex-col items-center justify-end gap-1 group"
-                  title={`${slot.label}: ${slot.views} زيارة`}
+                  title={`${slot.label}: ${slot.views} ${isAr ? 'زيارة' : 'visits'}`}
                 >
                   <div
                     className={`w-full rounded-t-xs transition-all ${
@@ -708,7 +769,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
             <div className="pt-3 border-t border-[var(--border-color)] space-y-2">
               <p className="text-xs font-extrabold text-[var(--text-main)] flex items-center gap-1.5">
                 <Flame className="h-3.5 w-3.5 text-amber-500" />
-                <span>أكثر المنتجات مشاهدة في هذا اليوم</span>
+                <span>{isAr ? 'أكثر المنتجات مشاهدة في هذا اليوم' : 'Most Viewed Products Today'}</span>
               </p>
               <div className="space-y-1.5">
                 {data!.selectedDay.topProducts.slice(0, 5).map((p, idx) => (
@@ -720,7 +781,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
                       #{idx + 1} • {p.slugKey.replace(/_/g, '-')}
                     </span>
                     <span className="font-mono font-black text-[var(--text-main)] shrink-0">
-                      {p.views} مشاهدة
+                      {p.views} {isAr ? 'مشاهدة' : 'views'}
                     </span>
                   </div>
                 ))}
@@ -734,17 +795,23 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
           <div className="pb-3 border-b border-[var(--border-color)]">
             <h2 className="text-sm font-extrabold text-[var(--text-main)] flex items-center gap-2">
               <Link2 className="h-4 w-4 text-[#D4AF37]" />
-              <span>مولّد روابط الحملات الإعلانية (تتبع دقيق 100%)</span>
+              <span>
+                {isAr
+                  ? 'مولّد روابط الحملات الإعلانية (تتبع دقيق 100%)'
+                  : 'UTM Campaign Link Builder (100% Exact Attribution)'}
+              </span>
             </h2>
             <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-              حط رابط أي منتج مختصر (`/p/...`) أو رابط المتجر، واختار المنصة عشان التتبع يسجّل كل عميل دخل من إعلانك بدقة.
+              {isAr
+                ? 'حط رابط أي منتج مختصر (`/p/...`) أو رابط المتجر، واختار المنصة عشان التتبع يسجّل كل عميل دخل من إعلانك بدقة.'
+                : 'Paste any short product link (`/p/...`) or storefront URL, then pick the ad platform for exact campaign attribution.'}
             </p>
           </div>
 
           <div className="space-y-3">
             <div>
               <label className="block text-[11px] font-bold text-[var(--text-secondary)] mb-1">
-                المنصة الإعلانية
+                {isAr ? 'المنصة الإعلانية' : 'Ad Platform'}
               </label>
               <div className="flex flex-wrap gap-1.5">
                 {(['tiktok', 'facebook', 'instagram', 'google', 'whatsapp'] as const).map((src) => {
@@ -762,7 +829,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
                       }`}
                     >
                       <SourceBrandIcon source={src} className="h-3.5 w-3.5" />
-                      <span>{m.labelAr}</span>
+                      <span>{isAr ? m.labelAr : m.labelEn}</span>
                     </button>
                   );
                 })}
@@ -772,7 +839,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-[11px] font-bold text-[var(--text-secondary)] mb-1">
-                  رابط الصفحة أو المنتج المختصر
+                  {isAr ? 'رابط الصفحة أو المنتج المختصر' : 'Page or Short Product URL'}
                 </label>
                 <input
                   type="text"
@@ -785,7 +852,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-[var(--text-secondary)] mb-1">
-                  اسم الحملة (اختياري)
+                  {isAr ? 'اسم الحملة (اختياري)' : 'Campaign Name (optional)'}
                 </label>
                 <input
                   type="text"
@@ -807,7 +874,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-white text-neutral-950 text-xs font-extrabold shrink-0 cursor-pointer hover:opacity-90"
               >
                 {copiedUtm ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>{copiedUtm ? 'تم النسخ!' : 'نسخ'}</span>
+                <span>{copiedUtm ? (isAr ? 'تم النسخ!' : 'Copied!') : isAr ? 'نسخ' : 'Copy'}</span>
               </button>
             </div>
           </div>

@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useLocale } from 'next-intl';
 import { Plus, Package, Trash2, RefreshCw, Gift } from 'lucide-react';
 import { collection, getDocs, setDoc, deleteDoc, doc, query, orderBy } from 'firebase/firestore';
 import { adminClientDb as db } from '@/lib/firebase/client';
@@ -11,8 +12,8 @@ import type { Locale, GiftBoxItem } from '@/types';
 const CACHE_KEY = 'admin_gift_box_items';
 
 export default function AdminGiftBoxesPage() {
-  const isAr = true;
-  const locale: Locale = 'ar';
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
   const cached = getCachedData<GiftBoxItem[]>(CACHE_KEY);
   const [items, setItems] = useState<GiftBoxItem[]>(cached || []);
   const [isLoading, setIsLoading] = useState(!cached);
@@ -146,7 +147,7 @@ export default function AdminGiftBoxesPage() {
           <h2 className="text-sm font-bold text-neutral-900 dark:text-white border-b border-neutral-100 dark:border-neutral-800 pb-3 flex items-center justify-between">
             <span>{isAr ? 'إضافة محتوى جديد لمكتبة البوكسات' : 'Add New Box Item'}</span>
             <span className="text-[11px] font-normal text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 px-2 py-0.5 rounded-full">
-              ترجمة إنجليزية تلقائية
+              {isAr ? 'ترجمة إنجليزية تلقائية' : 'Auto-translated to English'}
             </span>
           </h2>
           <form onSubmit={handleAddItem} className="space-y-3">
@@ -154,9 +155,13 @@ export default function AdminGiftBoxesPage() {
               label={isAr ? 'اسم العنصر (بالعربية فقط)' : 'Item Name (Arabic)'}
               value={nameAr}
               onChange={(e) => setNameAr(e.target.value)}
-              placeholder={isAr ? 'مثال: ورد طبيعي هولندي مجفف' : 'Item name in Arabic'}
+              placeholder={isAr ? 'مثال: ورد طبيعي هولندي مجفف' : 'e.g. Dried Dutch roses'}
               required
-              hint="سيتم ترجمة العنصر للإنجليزية وحفظه تلقائياً في قاعدة البيانات"
+              hint={
+                isAr
+                  ? 'سيتم ترجمة العنصر للإنجليزية وحفظه تلقائياً في قاعدة البيانات'
+                  : 'Item name will be automatically translated to English and saved'
+              }
             />
             <div className="grid grid-cols-2 gap-3">
               <Input
@@ -246,7 +251,7 @@ export default function AdminGiftBoxesPage() {
                         </div>
                         <div>
                           <p className="font-semibold text-xs text-neutral-900 dark:text-white">{item.name[locale] || item.name.ar}</p>
-                          <p className="text-[11px] text-neutral-400 dark:text-neutral-500">{item.name.en}</p>
+                          <p className="text-[11px] text-neutral-400 dark:text-neutral-500">{isAr ? item.name.en : item.name.ar}</p>
                         </div>
                       </div>
                     </td>
@@ -261,14 +266,14 @@ export default function AdminGiftBoxesPage() {
                       </span>
                     </td>
                     <td className="font-medium text-xs text-neutral-900 dark:text-white">
-                      {item.price ? `+${item.price} ج.م` : (isAr ? 'مشمول' : 'Included')}
+                      {item.price ? `+${item.price} ${isAr ? 'ج.م' : 'EGP'}` : (isAr ? 'مشمول' : 'Included')}
                     </td>
                     <td className="text-xs text-neutral-500 font-mono">{item.order}</td>
                     <td className="text-end">
                       <button
                         onClick={() => handleDeleteItem(item.id)}
                         className="p-1.5 text-neutral-400 hover:text-red-500 rounded-xs transition-colors"
-                        aria-label="Delete"
+                        aria-label={isAr ? 'حذف' : 'Delete'}
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>

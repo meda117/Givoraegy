@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useLocale } from 'next-intl';
 import Link from 'next/link';
 import {
   FileText,
@@ -121,8 +122,8 @@ export const DEFAULT_ADMIN_PAGES: AdminPageEntry[] = [
 ];
 
 export default function AdminPagesManager() {
-  const isAr = true;
-  const locale: Locale = 'ar';
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
 
   const [pages, setPages] = useState<AdminPageEntry[]>(DEFAULT_ADMIN_PAGES);
   const [selectedSlug, setSelectedSlug] = useState<string>('about-us');
@@ -420,7 +421,7 @@ export default function AdminPagesManager() {
                     value={nameAr}
                     onChange={(e) => setNameAr(e.target.value)}
                     required
-                    placeholder="مثال: عن جيفورا وقصة البراند"
+                    placeholder={isAr ? 'مثال: عن جيفورا وقصة البراند' : 'e.g. About Givora & Our Story'}
                   />
                   <p className="text-[11px] text-[var(--text-secondary)] mt-1">
                     {isAr ? 'يظهر كعنوان رئيسي في أعلى الصفحة وفي قائمة روابط الفوتر' : 'Displayed in hero header and footer'}
@@ -452,7 +453,7 @@ export default function AdminPagesManager() {
                   <Input
                     value={subtitleAr}
                     onChange={(e) => setSubtitleAr(e.target.value)}
-                    placeholder="مثال: دار الهدايا الفاخرة وتنسيق المشاعر في مصر"
+                    placeholder={isAr ? 'مثال: دار الهدايا الفاخرة وتنسيق المشاعر في مصر' : 'e.g. Modern store for trendy products & gift boxes'}
                   />
                   <p className="text-[11px] text-[var(--text-secondary)] mt-1">
                     {isAr ? 'يظهر تحت العنوان الرئيسي في البانر العلوي للصفحة' : 'Appears under the main hero title'}
@@ -495,8 +496,16 @@ export default function AdminPagesManager() {
                   onChange={(e) => setContentAr(e.target.value)}
                   rows={10}
                   required
-                  placeholder="اكتب تفاصيل وبنود وفقرات الصفحة هنا..."
-                  hint="يمكنك كتابة فقرات متتالية ونقاط منظمة (باستخدام علامة •). سيتم تنسيقها وعرضها بشكل فاخر ومرتب داخل الصفحة."
+                  placeholder={
+                    isAr
+                      ? 'اكتب تفاصيل وبنود وفقرات الصفحة هنا...'
+                      : 'Write page details, sections, and paragraphs here...'
+                  }
+                  hint={
+                    isAr
+                      ? 'يمكنك كتابة فقرات متتالية ونقاط منظمة (باستخدام علامة •). سيتم تنسيقها وعرضها بشكل فاخر ومرتب داخل الصفحة.'
+                      : 'You can write paragraphs and bullet points (using •). They will be formatted cleanly on the page.'
+                  }
                 />
               </div>
 
@@ -510,7 +519,11 @@ export default function AdminPagesManager() {
                   onChange={(e) => setContentEn(e.target.value)}
                   rows={8}
                   dir="ltr"
-                  placeholder="Enter English body content here or leave empty for auto-translation..."
+                  placeholder={
+                    isAr
+                      ? 'أدخل المحتوى الإنجليزي هنا أو اتركه فارغاً للترجمة التلقائية...'
+                      : 'Enter English body content here or leave empty for auto-translation...'
+                  }
                 />
               </div>
 

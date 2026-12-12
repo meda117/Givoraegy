@@ -24,15 +24,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     (s) => s.slug === subCategorySlug || s.id === subCategorySlug
   );
 
-  const mainName = matchedMain.name?.[loc] || matchedMain.name?.ar || '';
-  const subName = matchedSub?.name?.[loc] || matchedSub?.name?.ar || '';
+  const mainName = matchedMain.name?.[loc] || matchedMain.name?.ar || matchedMain.name?.en || '';
+  const subName = matchedSub?.name?.[loc] || matchedSub?.name?.ar || matchedSub?.name?.en || '';
   const title = subName ? `${subName} - ${mainName} | ${loc === 'ar' ? 'جيفورا' : 'Givora'}` : `${mainName} | ${loc === 'ar' ? 'جيفورا' : 'Givora'}`;
   const description =
-    matchedMain.description?.[loc] ||
-    matchedMain.description?.ar ||
-    (loc === 'ar'
-      ? `تسوق أجدد منتجات ${subName || mainName} في جيفورا بأعلى جودة وتوصيل سريع لكل محافظات مصر.`
-      : `Shop the latest ${subName || mainName} at Givora with fast delivery across Egypt.`);
+    loc === 'ar'
+      ? matchedMain.description?.ar ||
+        `تسوق أجدد منتجات ${subName || mainName} في جيفورا بأعلى جودة وتوصيل سريع لكل محافظات مصر.`
+      : matchedMain.description?.en ||
+        `Shop the latest ${subName || mainName} at Givora with fast delivery across Egypt.`;
 
   return {
     title,
@@ -41,6 +41,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       title,
       description,
       siteName: loc === 'ar' ? 'جيفورا | Givora' : 'Givora',
+      locale: loc === 'ar' ? 'ar_EG' : 'en_US',
       type: 'website',
     },
   };
@@ -65,15 +66,13 @@ export default async function DynamicSubCategoryPage({ params }: Props) {
 
   return (
     <CategoryPageClient
-      title={matchedMain.name?.[loc] || matchedMain.name?.ar}
+      title={matchedMain.name?.[loc] || matchedMain.name?.ar || matchedMain.name?.en}
       description={
-        matchedMain.description?.[loc] ||
-        matchedMain.description?.ar ||
-        (loc === 'ar'
-          ? 'تشكيلة متنوعة من أجدد المنتجات المختارة بذوق عالي وجودة مضمونة'
-          : 'Explore our curated collection of trendy, high-quality products')
+        loc === 'ar'
+          ? matchedMain.description?.ar || 'تشكيلة متنوعة من أجدد المنتجات المختارة بذوق عالي وجودة مضمونة'
+          : matchedMain.description?.en || 'Explore our curated collection of trendy, high-quality products'
       }
-      badge={matchedMain.badge?.[loc] || matchedMain.badge?.ar}
+      badge={loc === 'ar' ? matchedMain.badge?.ar : matchedMain.badge?.en}
       mainCategory={matchedMain.slug || matchedMain.id}
       mainCategoryId={matchedMain.id}
       subcategories={matchedMain.subcategories || []}

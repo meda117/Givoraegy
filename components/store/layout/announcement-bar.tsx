@@ -1,8 +1,8 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Truck, Gift, ShieldCheck, Flame, Clock, Tag, ArrowRight } from 'lucide-react';
+import { Flame, Clock, Tag, ArrowRight } from 'lucide-react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import type { Locale } from '@/types';
@@ -17,6 +17,23 @@ export interface AnnouncementBarConfig {
   countdownEndDate?: string;
   messages?: { ar: string; en: string }[];
 }
+
+export const STALE_ANNOUNCEMENT_DEFAULTS = {
+  boldAr: new Set(['عروض جيفورا المميزة', 'عروض الموسم الحصرية']),
+  boldEn: new Set(['Givora Special Offers', 'Season Special Offer']),
+  subAr: new Set([
+    'توصيل سريع وآمن لكل محافظات مصر وتغليف شيك يوصلك لحد باب البيت',
+    'شحن مجاني لكافة محافظات مصر للطلبات فوق 1000 ج.م',
+  ]),
+  subEn: new Set([
+    'Fast nationwide delivery across Egypt with stylish, protective packaging',
+    'Free shipping across Egypt on orders over 1000 EGP',
+  ]),
+  badgeAr: new Set(['عروض جيفورا', 'لفترة محدودة']),
+  badgeEn: new Set(['Givora Specials', 'Limited Time']),
+};
+
+const ARABIC_CHAR_REGEX = /[\u0600-\u06FF]/;
 
 const DEFAULT_CONFIG: AnnouncementBarConfig = {
   isVisible: true,
@@ -51,6 +68,23 @@ const DEFAULT_CONFIG: AnnouncementBarConfig = {
   ],
 };
 
+function needsEnglishTranslation(
+  ar: string | undefined,
+  en: string | undefined,
+  staleArSet?: Set<string>,
+  staleEnSet?: Set<string>
+): boolean {
+  const cleanAr = (ar || '').trim();
+  const cleanEn = (en || '').trim();
+  if (!cleanAr) return false;
+  if (!cleanEn) return true;
+  if (ARABIC_CHAR_REGEX.test(cleanEn)) return true;
+  if (staleArSet && staleEnSet && !staleArSet.has(cleanAr) && staleEnSet.has(cleanEn)) {
+    return true;
+  }
+  return false;
+}
+
 export function AnnouncementBar({
   initialConfig,
 }: {
@@ -60,10 +94,10 @@ export function AnnouncementBar({
   const locale: Locale = pathname.startsWith('/en') ? 'en' : 'ar';
   const isAr = locale === 'ar';
 
-  // Use live SSR config immediately (zero flash of stale defaults!)
   const [config, setConfig] = useState<AnnouncementBarConfig | null>(
     initialConfig ? { ...DEFAULT_CONFIG, ...initialConfig } : null
   );
+  const [autoEnMap, setAutoEnMap] = useState<Record<string, string>>({});
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [timeLeft, setTimeLeft] = useState<{ hours: string; minutes: string; seconds: string }>({
     hours: '24',
@@ -95,10 +129,119 @@ export function AnnouncementBar({
     return () => unsubscribe();
   }, []);
 
+  // Auto-translate any stale-default or untranslated English fields when viewing in English
+  useEffect(() => {
+    if (isAr || !config || !config.isVisible) return;
+
+    const toTranslate = new Set<string>();
+    if (
+      needsEnglishTranslation(
+        config.boldText?.ar,
+        config.boldText?.en,
+        STALE_ANNOUNCEMENT_DEFAULTS.boldAr,
+        STALE_ANNOUNCEMENT_DEFAULTS.boldEn
+      )
+    ) {
+      toTranslate.add(config.boldText.ar.trim());
+    }
+    if (
+      needsEnglishTranslation(
+        config.subText?.ar,
+        config.subText?.en,
+        STALE_ANNOUNCEMENT_DEFAULTS.subAr,
+        STALE_ANNOUNCEMENT_DEFAULTS.subEn
+      )
+    ) {
+      toTranslate.add(config.subText.ar.trim());
+    }
+    if (
+      needsEnglishTranslation(
+        config.badge?.ar,
+        config.badge?.en,
+        STALE_ANNOUNCEMENT_DEFAULTS.badgeAr,
+        STALE_ANNOUNCEMENT_DEFAULTS.badgeEn
+      )
+    ) {
+      toTranslate.add(config.badge!.ar.trim());
+    }
+    if (Array.isArray(config.messages)) {
+      for (const m of config.messages) {
+        if (needsEnglishTranslation(m?.ar, m?.en)) {
+          toTranslate.add(m.ar.trim());
+        }
+      }
+    }
+
+    if (toTranslate.size === 0) return;
+
+    let cancelled = false;
+    const cachedUpdates: Record<string, string> = {};
+    const pending: string[] = [];
+
+    for (const arText of toTranslate) {
+      if (autoEnMap[arText]) continue;
+      const cacheKey = `givora_ann_en_v1:${arText}`;
+      try {
+        const cached = sessionStorage.getItem(cacheKey);
+        if (cached) {
+          cachedUpdates[arText] = cached;
+          continue;
+        }
+      } catch {}
+      pending.push(arText);
+    }
+
+    if (Object.keys(cachedUpdates).length > 0) {
+      setAutoEnMap((prev) => ({ ...prev, ...cachedUpdates }));
+    }
+
+    if (pending.length === 0) return;
+
+    Promise.all(
+      pending.map(async (arText) => {
+        try {
+          const res = await fetch('/api/translate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: arText, from: 'ar', to: 'en' }),
+          });
+          if (!res.ok) return [arText, ''] as const;
+          const json = await res.json();
+          const translated = typeof json?.translatedText === 'string' ? json.translatedText.trim() : '';
+          if (translated) {
+            try {
+              sessionStorage.setItem(`givora_ann_en_v1:${arText}`, translated);
+            } catch {}
+          }
+          return [arText, translated] as const;
+        } catch {
+          return [arText, ''] as const;
+        }
+      })
+    ).then((pairs) => {
+      if (cancelled) return;
+      const updates: Record<string, string> = {};
+      for (const [arText, enText] of pairs) {
+        if (enText) updates[arText] = enText;
+      }
+      if (Object.keys(updates).length > 0) {
+        setAutoEnMap((prev) => ({ ...prev, ...updates }));
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAr, config, autoEnMap]);
+
+  const messages = useMemo(() => {
+    if (!config) return DEFAULT_CONFIG.messages!;
+    return config.messages && config.messages.length > 0 ? config.messages : DEFAULT_CONFIG.messages!;
+  }, [config]);
+
   // Slider mode rotation
   useEffect(() => {
     if (!config || config.mode !== 'slider') return;
-    const messages = config.messages || DEFAULT_CONFIG.messages || [];
     if (messages.length <= 1) return;
 
     const interval = setInterval(() => {
@@ -106,7 +249,7 @@ export function AnnouncementBar({
     }, 4500);
 
     return () => clearInterval(interval);
-  }, [config?.mode, config?.messages]);
+  }, [config?.mode, messages]);
 
   // Countdown timer clock
   useEffect(() => {
@@ -136,14 +279,55 @@ export function AnnouncementBar({
     return () => clearInterval(timerInterval);
   }, [config?.mode, config?.countdownEndDate]);
 
-  // Don't render until live config is known OR if explicitly hidden from admin
   if (!config || !config.isVisible) return null;
 
-  const messages = config.messages && config.messages.length > 0 ? config.messages : DEFAULT_CONFIG.messages!;
+  const resolveField = (
+    field: { ar?: string; en?: string } | undefined,
+    staleArSet?: Set<string>,
+    staleEnSet?: Set<string>
+  ): string => {
+    const arText = (field?.ar || '').trim();
+    const enText = (field?.en || '').trim();
+    if (isAr) return arText || enText;
+    if (needsEnglishTranslation(arText, enText, staleArSet, staleEnSet)) {
+      return autoEnMap[arText] || arText;
+    }
+    return enText || arText;
+  };
+
+  const badgeText = resolveField(
+    config.badge,
+    STALE_ANNOUNCEMENT_DEFAULTS.badgeAr,
+    STALE_ANNOUNCEMENT_DEFAULTS.badgeEn
+  );
+  const boldText = resolveField(
+    config.boldText,
+    STALE_ANNOUNCEMENT_DEFAULTS.boldAr,
+    STALE_ANNOUNCEMENT_DEFAULTS.boldEn
+  );
+  const subText = resolveField(
+    config.subText,
+    STALE_ANNOUNCEMENT_DEFAULTS.subAr,
+    STALE_ANNOUNCEMENT_DEFAULTS.subEn
+  );
+
+  // Build ticker segments cleanly without injecting stale unrelated default messages
+  const tickerItems: string[] = [];
+  const primaryLine = [boldText, subText].filter(Boolean).join(' — ');
+  if (primaryLine) tickerItems.push(primaryLine);
+  if (Array.isArray(config.messages)) {
+    for (const m of config.messages) {
+      const txt = resolveField(m);
+      if (txt && txt !== primaryLine && !tickerItems.includes(txt)) {
+        tickerItems.push(txt);
+      }
+    }
+  }
+  const activeSlideText = resolveField(messages[currentSlideIndex] || messages[0]);
 
   return (
     <aside
-      aria-label="Announcement"
+      aria-label={isAr ? 'شريط الإعلانات' : 'Announcement'}
       className="bg-neutral-950 text-white dark:bg-black dark:text-neutral-100 py-2 sm:py-2.5 px-4 relative border-b border-neutral-800 z-50 text-xs select-none shadow-xs"
     >
       <div className="max-w-7xl mx-auto flex items-center justify-center gap-4">
@@ -151,25 +335,29 @@ export function AnnouncementBar({
         {/* MODE 1: COUNTDOWN TIMER BAR */}
         {config.mode === 'countdown' && (
           <div className="flex-1 flex flex-wrap items-center justify-center gap-2 sm:gap-3 text-center">
-            {config.badge && (
+            {badgeText && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold text-[10px] uppercase tracking-wider">
                 <Flame className="h-3 w-3 text-amber-400" />
-                <span>{config.badge[locale] || config.badge.ar}</span>
+                <span>{badgeText}</span>
               </span>
             )}
 
-            <span className="font-extrabold tracking-wide text-white text-xs sm:text-sm">
-              {config.boldText[locale] || config.boldText.ar}:
-            </span>
+            {boldText && (
+              <span className="font-extrabold tracking-wide text-white text-xs sm:text-sm">
+                {boldText}{subText ? ':' : ''}
+              </span>
+            )}
 
-            <span className="text-neutral-300 font-medium hidden md:inline">
-              {config.subText[locale] || config.subText.ar}
-            </span>
+            {subText && (
+              <span className="text-neutral-300 font-medium hidden md:inline">
+                {subText}
+              </span>
+            )}
 
             {/* Live Countdown Clock Blocks */}
-            <div className="inline-flex items-center gap-1 font-mono font-bold text-xs bg-neutral-900 border border-neutral-800 px-2 py-0.5 rounded-xs text-amber-300">
+            <div className="inline-flex items-center gap-1 font-mono font-bold text-xs bg-neutral-900 border border-neutral-800 px-2 py-0.5 rounded-xs text-amber-300" dir="ltr">
               <Clock className="h-3 w-3 text-neutral-400" />
-              <span>{isAr ? 'ينتهي خلال' : 'Ends in'}</span>
+              <span dir={isAr ? 'rtl' : 'ltr'}>{isAr ? 'ينتهي خلال' : 'Ends in'}</span>
               <span className="bg-neutral-800 px-1 py-0.2 rounded text-white">{timeLeft.hours}</span>:
               <span className="bg-neutral-800 px-1 py-0.2 rounded text-white">{timeLeft.minutes}</span>:
               <span className="bg-neutral-800 px-1 py-0.2 rounded text-white">{timeLeft.seconds}</span>
@@ -190,17 +378,21 @@ export function AnnouncementBar({
         {/* MODE 2: FIXED PROMOTIONAL LINE */}
         {config.mode === 'fixed' && (
           <div className="flex-1 flex flex-wrap items-center justify-center gap-2 text-center">
-            {config.badge && (
+            {badgeText && (
               <span className="px-2 py-0.5 rounded-full bg-white/10 text-white border border-white/20 font-bold text-[10px]">
-                {config.badge[locale] || config.badge.ar}
+                {badgeText}
               </span>
             )}
-            <strong className="font-black tracking-wide text-white text-xs sm:text-sm">
-              {config.boldText[locale] || config.boldText.ar}
-            </strong>
-            <span className="text-neutral-300 font-medium">
-              {config.subText[locale] || config.subText.ar}
-            </span>
+            {boldText && (
+              <strong className="font-black tracking-wide text-white text-xs sm:text-sm">
+                {boldText}
+              </strong>
+            )}
+            {subText && (
+              <span className="text-neutral-300 font-medium">
+                {subText}
+              </span>
+            )}
             {config.link && (
               <Link
                 href={`/${locale}${config.link.startsWith('/') ? config.link : `/${config.link}`}`}
@@ -217,7 +409,7 @@ export function AnnouncementBar({
           <div className="flex-1 flex items-center justify-center gap-2 text-center min-h-[22px]">
             <Tag className="h-3.5 w-3.5 text-amber-400 flex-shrink-0" />
             <p className="font-bold tracking-wide text-xs sm:text-sm text-neutral-100 transition-all duration-300">
-              {messages[currentSlideIndex]?.[locale] || messages[currentSlideIndex]?.ar}
+              {activeSlideText}
             </p>
           </div>
         )}
@@ -226,15 +418,14 @@ export function AnnouncementBar({
         {config.mode === 'ticker' && (
           <div className="flex-1 overflow-hidden whitespace-nowrap relative">
             <div className="inline-block animate-[marquee_25s_linear_infinite] rtl:animate-[marquee-rtl_25s_linear_infinite]">
-              <span className="font-bold text-xs sm:text-sm mx-6 text-white">
-                {config.boldText[locale] || config.boldText.ar} — {config.subText[locale] || config.subText.ar}
-              </span>
-              <span className="font-bold text-xs sm:text-sm mx-6 text-neutral-300">
-                {messages[0]?.[locale] || messages[0]?.ar}
-              </span>
-              <span className="font-bold text-xs sm:text-sm mx-6 text-white">
-                {messages[1]?.[locale] || messages[1]?.ar}
-              </span>
+              {(tickerItems.length > 0 ? tickerItems : [primaryLine]).map((item, idx) => (
+                <span
+                  key={idx}
+                  className={`font-bold text-xs sm:text-sm mx-6 ${idx % 2 === 0 ? 'text-white' : 'text-neutral-300'}`}
+                >
+                  {item}
+                </span>
+              ))}
             </div>
           </div>
         )}

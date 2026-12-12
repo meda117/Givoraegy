@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
+import { useLocale } from 'next-intl';
 import { X } from 'lucide-react';
 import { useCustomerAuth } from '@/lib/store/customer-auth-context';
 import { isNativeCapacitorApp, registerNativeFcmToken, markNativePushGranted } from '@/lib/push/client';
@@ -25,6 +26,8 @@ interface ForegroundPushBanner {
 export function NativeAndroidBridge() {
   const pathname = usePathname();
   const router = useRouter();
+  const nextIntlLocale = useLocale();
+  const isAr = nextIntlLocale !== 'en' && !pathname.startsWith('/en');
   const { customer } = useCustomerAuth();
   const initializedRef = useRef(false);
   const customerRef = useRef(customer);
@@ -291,7 +294,7 @@ export function NativeAndroidBridge() {
             setFgPush(null);
           }}
           className="p-1 rounded-full text-neutral-400 hover:text-white shrink-0"
-          aria-label="إغلاق"
+          aria-label={isAr ? 'إغلاق' : 'Close'}
         >
           <X className="h-4 w-4" />
         </button>

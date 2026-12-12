@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useLocale } from 'next-intl';
 import { Bell, CheckCircle2, AlertCircle, Loader2, RefreshCw, Smartphone } from 'lucide-react';
 import { useCustomerAuth } from '@/lib/store/customer-auth-context';
 import { usePwa } from '@/lib/store/pwa-context';
@@ -10,8 +11,10 @@ import {
   syncExistingPushSubscription,
 } from '@/lib/push/client';
 
-export function DevicePushStatusCard({ locale = 'ar' }: { locale?: 'ar' | 'en' }) {
-  const isAr = locale === 'ar';
+export function DevicePushStatusCard({ locale }: { locale?: 'ar' | 'en' }) {
+  const activeLocale = useLocale();
+  const resolvedLocale: 'ar' | 'en' = locale ?? (activeLocale === 'en' ? 'en' : 'ar');
+  const isAr = resolvedLocale === 'ar';
   const { customer } = useCustomerAuth();
   const { isStandalone, isAppInstalled, isIOS, triggerInstall } = usePwa();
 

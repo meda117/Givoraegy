@@ -298,12 +298,14 @@ export function InfoPageClient({
   const meta = pageMeta[pageKey];
   const IconComponent = meta.icon;
 
-  // Resolve dynamic titles and subtitles configured in CMS
-  const activeTitle =
-    (isAr ? customTitleAr : customTitleEn) || customTitleAr || meta.title[locale];
-  const activeSubtitle =
-    (isAr ? customSubtitleAr : customSubtitleEn) || customSubtitleAr || meta.subtitle[locale];
-  const activeContent = isAr ? customContentAr : (customContentEn || customContentAr);
+  // Resolve dynamic titles and subtitles configured in CMS (never bleed Arabic onto EN pages)
+  const activeTitle = isAr
+    ? customTitleAr || meta.title.ar
+    : customTitleEn || meta.title.en;
+  const activeSubtitle = isAr
+    ? customSubtitleAr || meta.subtitle.ar
+    : customSubtitleEn || meta.subtitle.en;
+  const activeContent = isAr ? customContentAr : customContentEn;
 
   return (
     <div className="min-h-screen bg-[var(--bg-main)] text-[var(--text-main)] py-12 px-4 sm:px-6 lg:px-8">
@@ -689,7 +691,9 @@ export function InfoPageClient({
                       {isAr ? '1. إرسال صورة المشكلة' : '1. Send Photo'}
                     </span>
                     <span className="text-[11px] text-[var(--text-secondary)]">
-                      {isAr ? `تواصل معنا عبر واتساب ${storeSettings.whatsapp} مع رقم الطلب.` : 'WhatsApp us with order number & details.'}
+                      {isAr
+                        ? `تواصل معنا عبر واتساب ${storeSettings.whatsapp} مع رقم الطلب.`
+                        : `WhatsApp us at ${storeSettings.whatsapp} with your order number & details.`}
                     </span>
                   </div>
                   <div className="p-3 rounded-xs bg-[var(--bg-secondary)] border border-[var(--border-color)]">

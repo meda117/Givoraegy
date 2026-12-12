@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useLocale } from 'next-intl';
 import {
   CreditCard,
   Save,
@@ -28,8 +29,8 @@ import {
 import type { Locale } from '@/types';
 
 export default function AdminPaymentSettingsPage() {
-  const isAr = true;
-  const locale: Locale = 'ar';
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
 
   const [settings, setSettings] = useState<PaymentSettings>(DEFAULT_PAYMENT_SETTINGS);
   const [isLoading, setIsLoading] = useState(true);
@@ -57,7 +58,10 @@ export default function AdminPaymentSettingsPage() {
     } catch (err: any) {
       console.error('Failed to save payment settings:', err);
       setSaveError(
-        err?.message || 'تعذر حفظ إعدادات طرق الدفع. تأكد من تسجيل دخول الأدمن وحاول مرة أخرى.'
+        err?.message ||
+          (isAr
+            ? 'تعذر حفظ إعدادات طرق الدفع. تأكد من تسجيل دخول الأدمن وحاول مرة أخرى.'
+            : 'Failed to save payment settings. Verify your admin session and try again.')
       );
     } finally {
       setIsSaving(false);
@@ -67,7 +71,7 @@ export default function AdminPaymentSettingsPage() {
   const addWallet = () => {
     const newWallet: MobileWalletAccount = {
       id: `w_${Date.now()}`,
-      provider: 'فودافون كاش',
+      provider: isAr ? 'فودافون كاش' : 'Vodafone Cash',
       number: '',
       accountHolder: 'Givora Gifts',
       isActive: true,
@@ -107,7 +111,9 @@ export default function AdminPaymentSettingsPage() {
     return (
       <div className="bg-white dark:bg-[#1A1A1A] rounded-sm border border-neutral-200 dark:border-neutral-800 p-12 text-center text-neutral-500">
         <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2 text-neutral-900 dark:text-white" />
-        <p className="text-xs font-medium">جاري تحميل إعدادات طرق الدفع من قاعدة البيانات...</p>
+        <p className="text-xs font-medium">
+          {isAr ? 'جاري تحميل إعدادات طرق الدفع من قاعدة البيانات...' : 'Loading payment settings from database...'}
+        </p>
       </div>
     );
   }
@@ -118,16 +124,19 @@ export default function AdminPaymentSettingsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-200 dark:border-neutral-800">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
-            إعدادات طرق الدفع والتحصيل في مصر
+            {isAr ? 'إعدادات طرق الدفع والتحصيل في مصر' : 'Payment & Collection Settings (Egypt)'}
           </h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-            إدارة الدفع عند الاستلام مع تحويل مصاريف الشحن مسبقاً، حسابات إنستاباي، والمحافظ الإلكترونية
+            {isAr
+              ? 'إدارة الدفع عند الاستلام مع تحويل مصاريف الشحن مسبقاً، حسابات إنستاباي، والمحافظ الإلكترونية'
+              : 'Manage Cash on Delivery with advance shipping deposit, InstaPay accounts, and mobile wallets'}
           </p>
         </div>
 
         {savedSuccess && (
           <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 rounded-xs border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5">
-            <Check className="h-4 w-4" /> تم حفظ الإعدادات وتطبيقها على الموقع فوراً!
+            <Check className="h-4 w-4" />{' '}
+            {isAr ? 'تم حفظ الإعدادات وتطبيقها على الموقع فوراً!' : 'Settings saved and applied live!'}
           </span>
         )}
       </div>
@@ -146,7 +155,7 @@ export default function AdminPaymentSettingsPage() {
             <div className="flex items-center gap-2">
               <CreditCard className="h-4 w-4 text-neutral-900 dark:text-white" />
               <h2 className="text-sm font-bold text-neutral-900 dark:text-white">
-                الدفع عند الاستلام (COD) وتحصيل الشحن المسبق
+                {isAr ? 'الدفع عند الاستلام (COD) وتحصيل الشحن المسبق' : 'Cash on Delivery (COD) & Advance Shipping'}
               </h2>
             </div>
             <label className="flex items-center gap-2 text-xs font-bold cursor-pointer">
@@ -161,7 +170,7 @@ export default function AdminPaymentSettingsPage() {
                 }
                 className="accent-black dark:accent-white h-4 w-4 rounded-xs"
               />
-              <span>تفعيل الدفع عند الاستلام</span>
+              <span>{isAr ? 'تفعيل الدفع عند الاستلام' : 'Enable COD'}</span>
             </label>
           </div>
 
@@ -180,23 +189,27 @@ export default function AdminPaymentSettingsPage() {
               />
               <div>
                 <span className="text-xs font-bold text-amber-900 dark:text-amber-200 block">
-                  إلزام العميل بتحويل مصاريف الشحن مسبقاً لتأكيد الحجز (موصى به)
+                  {isAr
+                    ? 'إلزام العميل بتحويل مصاريف الشحن مسبقاً لتأكيد الحجز (موصى به)'
+                    : 'Require advance shipping fee transfer to confirm order (Recommended)'}
                 </span>
                 <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80 mt-0.5 leading-relaxed">
-                  يضمن جدية العميل ويمنع إلغاء الهدايا المخصصة بالاسم بعد تصنيعها. يدفع العميل الشحن فقط مسبقاً وباقي الطلب كاش عند الاستلام.
+                  {isAr
+                    ? 'يضمن جدية العميل ويمنع إلغاء الهدايا المخصصة بالاسم بعد تصنيعها. يدفع العميل الشحن فقط مسبقاً وباقي الطلب كاش عند الاستلام.'
+                    : 'Ensures order commitment and prevents cancellations on personalized items. Customers pay only the shipping fee upfront and the remainder in cash on delivery.'}
                 </p>
               </div>
             </label>
 
             <Input
-              label="اسم طريقة الدفع المعروض للعميل"
-              value={settings.cod.name.ar}
+              label={isAr ? 'اسم طريقة الدفع المعروض للعميل' : 'Payment Method Display Name'}
+              value={settings.cod.name[locale] || settings.cod.name.ar}
               onChange={(e) =>
                 setSettings((prev) => ({
                   ...prev,
                   cod: {
                     ...prev.cod,
-                    name: { ...prev.cod.name, ar: e.target.value },
+                    name: { ...prev.cod.name, [locale]: e.target.value },
                   },
                 }))
               }
@@ -204,14 +217,14 @@ export default function AdminPaymentSettingsPage() {
             />
 
             <Textarea
-              label="تعليمات الدفع والشحن عند الاستلام"
-              value={settings.cod.instructions.ar}
+              label={isAr ? 'تعليمات الدفع والشحن عند الاستلام' : 'Cash on Delivery & Shipping Instructions'}
+              value={settings.cod.instructions[locale] || settings.cod.instructions.ar}
               onChange={(e) =>
                 setSettings((prev) => ({
                   ...prev,
                   cod: {
                     ...prev.cod,
-                    instructions: { ...prev.cod.instructions, ar: e.target.value },
+                    instructions: { ...prev.cod.instructions, [locale]: e.target.value },
                   },
                 }))
               }
@@ -226,7 +239,7 @@ export default function AdminPaymentSettingsPage() {
             <div className="flex items-center gap-2">
               <Smartphone className="h-4 w-4 text-neutral-900 dark:text-white" />
               <h2 className="text-sm font-bold text-neutral-900 dark:text-white">
-                حساب إنستاباي (InstaPay)
+                {isAr ? 'حساب إنستاباي (InstaPay)' : 'InstaPay Account'}
               </h2>
             </div>
             <label className="flex items-center gap-2 text-xs font-bold cursor-pointer">
@@ -241,13 +254,13 @@ export default function AdminPaymentSettingsPage() {
                 }
                 className="accent-black dark:accent-white h-4 w-4 rounded-xs"
               />
-              <span>تفعيل إنستاباي</span>
+              <span>{isAr ? 'تفعيل إنستاباي' : 'Enable InstaPay'}</span>
             </label>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
-              label="معرف إنستاباي أو رقم الهاتف (IPA Address)"
+              label={isAr ? 'معرف إنستاباي أو رقم الهاتف (IPA Address)' : 'InstaPay Address or Phone (IPA)'}
               value={settings.instapay.ipa}
               onChange={(e) =>
                 setSettings((prev) => ({
@@ -255,13 +268,13 @@ export default function AdminPaymentSettingsPage() {
                   instapay: { ...prev.instapay, ipa: e.target.value },
                 }))
               }
-              placeholder="username@instapay أو 01XXXXXXXXX"
+              placeholder={isAr ? 'username@instapay أو 01XXXXXXXXX' : 'username@instapay or 01XXXXXXXXX'}
               dir="ltr"
               required={settings.instapay.isEnabled}
             />
 
             <Input
-              label="اسم صاحب الحساب المسجل في إنستاباي"
+              label={isAr ? 'اسم صاحب الحساب المسجل في إنستاباي' : 'InstaPay Account Holder Name'}
               value={settings.instapay.accountHolderName}
               onChange={(e) =>
                 setSettings((prev) => ({
@@ -269,20 +282,20 @@ export default function AdminPaymentSettingsPage() {
                   instapay: { ...prev.instapay, accountHolderName: e.target.value },
                 }))
               }
-              placeholder="مثال: Givora"
+              placeholder={isAr ? 'مثال: Givora' : 'e.g. Givora'}
               required={settings.instapay.isEnabled}
             />
 
             <div className="sm:col-span-2">
               <Textarea
-                label="تعليمات التحويل للعميل عبر إنستاباي"
-                value={settings.instapay.instructions.ar}
+                label={isAr ? 'تعليمات التحويل للعميل عبر إنستاباي' : 'InstaPay Transfer Instructions'}
+                value={settings.instapay.instructions[locale] || settings.instapay.instructions.ar}
                 onChange={(e) =>
                   setSettings((prev) => ({
                     ...prev,
                     instapay: {
                       ...prev.instapay,
-                      instructions: { ...prev.instapay.instructions, ar: e.target.value },
+                      instructions: { ...prev.instapay.instructions, [locale]: e.target.value },
                     },
                   }))
                 }
@@ -298,7 +311,9 @@ export default function AdminPaymentSettingsPage() {
             <div className="flex items-center gap-2">
               <Wallet className="h-4 w-4 text-neutral-900 dark:text-white" />
               <h2 className="text-sm font-bold text-neutral-900 dark:text-white">
-                المحافظ الإلكترونية (فودافون كاش، اتصالات، أورنج، وي)
+                {isAr
+                  ? 'المحافظ الإلكترونية (فودافون كاش، اتصالات، أورنج، وي)'
+                  : 'Mobile Wallets (Vodafone Cash, Etisalat, Orange, WE Pay)'}
               </h2>
             </div>
             <div className="flex items-center gap-3">
@@ -314,11 +329,11 @@ export default function AdminPaymentSettingsPage() {
                   }
                   className="accent-black dark:accent-white h-4 w-4 rounded-xs"
                 />
-                <span>تفعيل المحافظ</span>
+                <span>{isAr ? 'تفعيل المحافظ' : 'Enable Wallets'}</span>
               </label>
               <Button type="button" size="sm" variant="outline" onClick={addWallet}>
                 <Plus className="h-3.5 w-3.5 me-1" />
-                <span>إضافة محفظة</span>
+                <span>{isAr ? 'إضافة محفظة' : 'Add Wallet'}</span>
               </Button>
             </div>
           </div>
@@ -331,20 +346,20 @@ export default function AdminPaymentSettingsPage() {
               >
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1 w-full">
                   <Input
-                    label="نوع المحفظة"
+                    label={isAr ? 'نوع المحفظة' : 'Wallet Provider'}
                     value={wallet.provider}
                     onChange={(e) => updateWallet(wallet.id, 'provider', e.target.value)}
-                    placeholder="فودافون كاش"
+                    placeholder={isAr ? 'فودافون كاش' : 'Vodafone Cash'}
                   />
                   <Input
-                    label="رقم المحفظة (موبايل)"
+                    label={isAr ? 'رقم المحفظة (موبايل)' : 'Wallet Number'}
                     value={wallet.number}
                     onChange={(e) => updateWallet(wallet.id, 'number', e.target.value)}
                     placeholder="010XXXXXXXX"
                     dir="ltr"
                   />
                   <Input
-                    label="اسم صاحب المحفظة"
+                    label={isAr ? 'اسم صاحب المحفظة' : 'Account Holder'}
                     value={wallet.accountHolder}
                     onChange={(e) => updateWallet(wallet.id, 'accountHolder', e.target.value)}
                     placeholder="Givora"
@@ -355,7 +370,7 @@ export default function AdminPaymentSettingsPage() {
                   type="button"
                   onClick={() => removeWallet(wallet.id)}
                   className="p-2 text-neutral-400 hover:text-red-500 rounded-xs hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors self-end sm:self-center"
-                  title="حذف المحفظة"
+                  title={isAr ? 'حذف المحفظة' : 'Remove Wallet'}
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -368,7 +383,7 @@ export default function AdminPaymentSettingsPage() {
         <div className="pt-2">
           <Button type="submit" size="lg" isLoading={isSaving}>
             <Save className="h-4 w-4 me-2" />
-            <span>حفظ إعدادات طرق الدفع في قاعدة البيانات</span>
+            <span>{isAr ? 'حفظ إعدادات طرق الدفع في قاعدة البيانات' : 'Save Payment Settings'}</span>
           </Button>
         </div>
       </form>

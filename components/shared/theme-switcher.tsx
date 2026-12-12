@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { Sun, Moon, Monitor } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { Sun, Moon } from 'lucide-react';
 import { useTheme } from './theme-provider';
 import { cn } from '@/lib/utils';
 
@@ -11,7 +12,9 @@ interface ThemeSwitcherProps {
 
 export function ThemeSwitcher({ className, showLabels = false }: ThemeSwitcherProps) {
   const [mounted, setMounted] = useState(false);
-  const { theme, setTheme, resolvedTheme } = useTheme();
+  const { setTheme, resolvedTheme } = useTheme();
+  const pathname = usePathname() || '';
+  const isAr = !pathname.startsWith('/en');
 
   useEffect(() => {
     setMounted(true);
@@ -47,8 +50,12 @@ export function ThemeSwitcher({ className, showLabels = false }: ThemeSwitcherPr
         'hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors',
         className
       )}
-      title={resolvedTheme === 'dark' ? 'التبديل للوضع الفاتح' : 'التبديل للوضع الداكن'}
-      aria-label="Toggle theme"
+      title={
+        resolvedTheme === 'dark'
+          ? isAr ? 'التبديل للوضع الفاتح' : 'Switch to light mode'
+          : isAr ? 'التبديل للوضع الداكن' : 'Switch to dark mode'
+      }
+      aria-label={isAr ? 'تبديل المظهر' : 'Toggle theme'}
     >
       {resolvedTheme === 'dark' ? (
         <Sun className="h-4 w-4" />
@@ -57,7 +64,9 @@ export function ThemeSwitcher({ className, showLabels = false }: ThemeSwitcherPr
       )}
       {showLabels && (
         <span className="capitalize hidden sm:inline">
-          {resolvedTheme === 'dark' ? 'Light' : 'Dark'}
+          {resolvedTheme === 'dark'
+            ? isAr ? 'فاتح' : 'Light'
+            : isAr ? 'داكن' : 'Dark'}
         </span>
       )}
     </button>

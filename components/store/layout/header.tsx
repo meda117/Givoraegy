@@ -41,7 +41,9 @@ export function StoreHeader() {
   const locale = pathname.startsWith('/en') ? 'en' : 'ar';
   const otherLocale = locale === 'ar' ? 'en' : 'ar';
   const isAr = locale === 'ar';
-  const switchLocalePath = pathname.replace(`/${locale}`, `/${otherLocale}`);
+  const switchLocalePath = /^\/(ar|en)(?=\/|$)/.test(pathname)
+    ? pathname.replace(/^\/(ar|en)(?=\/|$)/, `/${otherLocale}`)
+    : `/${otherLocale}${pathname === '/' ? '' : pathname}`;
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#111111]/95 backdrop-blur-sm border-b border-neutral-200 dark:border-neutral-800 transition-colors">
@@ -51,7 +53,7 @@ export function StoreHeader() {
           <button
             className="md:hidden p-2 text-neutral-600 dark:text-neutral-400 hover:text-black dark:hover:text-white"
             onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-            aria-label="Toggle navigation menu"
+            aria-label={isAr ? 'فتح قائمة التنقل' : 'Toggle navigation menu'}
           >
             {isMobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
@@ -156,7 +158,7 @@ export function StoreHeader() {
             <Link
               href={switchLocalePath}
               className="hidden sm:flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:text-black dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors rounded-sm border border-neutral-200 dark:border-neutral-800"
-              title="Change language"
+              title={isAr ? 'تغيير اللغة' : 'Change language'}
             >
               <Globe className="h-4 w-4" />
               <span>{otherLocale === 'ar' ? 'عربي' : 'EN'}</span>
@@ -186,7 +188,7 @@ export function StoreHeader() {
                 <button
                   onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
                   className="flex items-center gap-1.5 p-1 rounded-full hover:ring-2 hover:ring-neutral-300 dark:hover:ring-neutral-700 transition-all cursor-pointer"
-                  aria-label="User profile menu"
+                  aria-label={isAr ? 'قائمة حساب المستخدم' : 'User profile menu'}
                 >
                   {customer.photoURL && !avatarError ? (
                     <div className="relative h-8 w-8 rounded-full overflow-hidden border border-neutral-300 dark:border-neutral-700">
@@ -341,7 +343,7 @@ export function StoreHeader() {
                           setMobileExpandedCatId(isExpanded ? null : mainCat.id)
                         }
                         className="p-3 text-neutral-500 hover:text-black dark:hover:text-white cursor-pointer"
-                        aria-label="Toggle subcategories"
+                        aria-label={isAr ? 'عرض الأقسام الفرعية' : 'Toggle subcategories'}
                       >
                         <ChevronDown
                           className={cn(

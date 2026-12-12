@@ -29,27 +29,42 @@ type Props = {
   params: Promise<{ locale: string }>;
 };
 
-export async function generateMetadata(): Promise<Metadata> {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { locale } = await params;
+  const isAr = locale !== 'en';
   const pixels = await getWebsiteSettingRest<MarketingPixelsConfig>('pixels').catch(() => null);
   const metaVerification = extractMetaDomainVerificationCode(pixels?.meta?.domainVerification);
 
   return {
     title: {
-      default: 'Givora | جيفورا — متجر المنتجات التريندي المتنوعة وبوكسات الهدايا',
+      default: isAr
+        ? 'Givora | جيفورا — متجر المنتجات التريندي المتنوعة وبوكسات الهدايا'
+        : 'Givora — Trendy Lifestyle Products & Curated Gift Boxes in Egypt',
       template: '%s | Givora',
     },
-    description:
-      'جيفورا (Givora) متجر مصري عصري يضم تشكيلة واسعة ومتجددة من أجدد المنتجات التريندي والمميزة، بالإضافة لقسم خاص ببوكسات الهدايا وتوصيل سريع لكل محافظات مصر.',
-    keywords: [
-      'جيفورا',
-      'Givora',
-      'منتجات تريندي',
-      'منتجات مميزة',
-      'تسوق أونلاين مصر',
-      'متجر إلكتروني مصر',
-      'بوكسات هدايا',
-      'عروض أونلاين مصر',
-    ],
+    description: isAr
+      ? 'جيفورا (Givora) متجر مصري عصري يضم تشكيلة واسعة ومتجددة من أجدد المنتجات التريندي والمميزة، بالإضافة لقسم خاص ببوكسات الهدايا وتوصيل سريع لكل محافظات مصر.'
+      : 'Givora is a modern Egyptian online store featuring a curated collection of trendy products and signature gift boxes with fast delivery across all 27 governorates in Egypt.',
+    keywords: isAr
+      ? [
+          'جيفورا',
+          'Givora',
+          'منتجات تريندي',
+          'منتجات مميزة',
+          'تسوق أونلاين مصر',
+          'متجر إلكتروني مصر',
+          'بوكسات هدايا',
+          'عروض أونلاين مصر',
+        ]
+      : [
+          'Givora',
+          'trendy products Egypt',
+          'gift boxes Egypt',
+          'online shopping Egypt',
+          'luxury gifts Cairo',
+          'curated lifestyle store',
+          'personalized gifts Egypt',
+        ],
     applicationName: 'GIVORA',
     metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://www.givoraegy.com'),
     verification: {
@@ -74,12 +89,15 @@ export async function generateMetadata(): Promise<Metadata> {
       statusBarStyle: 'black-translucent',
     },
     openGraph: {
-      title: 'Givora | جيفورا — متجر المنتجات التريندي المتنوعة وبوكسات الهدايا في مصر',
-      description:
-        'اكتشف أجدد المنتجات التريندي المتنوعة وبوكسات الهدايا في جيفورا بأعلى جودة وتوصيل سريع لكل محافظات مصر.',
-      siteName: 'Givora | جيفورا',
+      title: isAr
+        ? 'Givora | جيفورا — متجر المنتجات التريندي المتنوعة وبوكسات الهدايا في مصر'
+        : 'Givora — Trendy Lifestyle Products & Curated Gift Boxes in Egypt',
+      description: isAr
+        ? 'اكتشف أجدد المنتجات التريندي المتنوعة وبوكسات الهدايا في جيفورا بأعلى جودة وتوصيل سريع لكل محافظات مصر.'
+        : 'Discover the latest trendy products and curated gift boxes at Givora with fast nationwide delivery across Egypt.',
+      siteName: isAr ? 'Givora | جيفورا' : 'Givora',
       type: 'website',
-      locale: 'ar_EG',
+      locale: isAr ? 'ar_EG' : 'en_US',
       images: [
         {
           url: '/icon-512.png?v=3',
@@ -91,9 +109,12 @@ export async function generateMetadata(): Promise<Metadata> {
     },
     twitter: {
       card: 'summary_large_image',
-      title: 'Givora | جيفورا — متجر المنتجات التريندي المتنوعة',
-      description:
-        'تشكيلة واسعة من أجدد المنتجات التريندي وبوكسات الهدايا — توصيل سريع لكل مصر.',
+      title: isAr
+        ? 'Givora | جيفورا — متجر المنتجات التريندي المتنوعة'
+        : 'Givora — Trendy Products & Curated Gift Boxes',
+      description: isAr
+        ? 'تشكيلة واسعة من أجدد المنتجات التريندي وبوكسات الهدايا — توصيل سريع لكل مصر.'
+        : 'A curated selection of trendy products & signature gift boxes — fast delivery across Egypt.',
       images: ['/icon-512.png?v=3'],
     },
     robots: {

@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useLocale } from 'next-intl';
 import { Globe, Check } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { adminClientDb as db } from '@/lib/firebase/client';
@@ -21,8 +22,8 @@ interface SeoData {
 const CACHE_KEY = 'admin_seo_settings';
 
 export default function AdminSEOPage() {
-  const isAr = true;
-  const locale: Locale = 'ar';
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
   const cached = getCachedData<SeoData>(CACHE_KEY);
 
   const [metaTitleAr, setMetaTitleAr] = useState(cached?.metaTitleAr || 'جيفورا | متجر المنتجات التريندي المتنوعة وبوكسات الهدايا');
@@ -153,11 +154,16 @@ export default function AdminSEOPage() {
               value={metaTitleAr}
               onChange={(e) => setMetaTitleAr(e.target.value)}
               required
-              hint="سيتم ترجمة العنوان للإنجليزية وحفظه تلقائياً لنتائج البحث باللغة الإنجليزية"
+              hint={
+                isAr
+                  ? 'سيتم ترجمة العنوان للإنجليزية وحفظه تلقائياً لنتائج البحث باللغة الإنجليزية'
+                  : 'Automatically translated to English and saved for English search results'
+              }
             />
             {metaTitleEn && (
               <p className="text-[11px] text-neutral-500 dark:text-neutral-400 -mt-2 ps-1">
-                English Title: <span className="font-mono" dir="ltr">{metaTitleEn}</span>
+                {isAr ? 'العنوان بالإنجليزية:' : 'English Title:'}{' '}
+                <span className="font-mono" dir="ltr">{metaTitleEn}</span>
               </p>
             )}
             <Textarea
@@ -166,11 +172,16 @@ export default function AdminSEOPage() {
               onChange={(e) => setMetaDescAr(e.target.value)}
               rows={3}
               required
-              hint="اكتب وصف المتجر بالعربية فقط، وسيقوم النظام بتوليد النسخة الإنجليزية تلقائياً"
+              hint={
+                isAr
+                  ? 'اكتب وصف المتجر بالعربية فقط، وسيقوم النظام بتوليد النسخة الإنجليزية تلقائياً'
+                  : 'Write the Arabic store description; the English version is generated automatically'
+              }
             />
             {metaDescEn && (
               <p className="text-[11px] text-neutral-500 dark:text-neutral-400 -mt-2 ps-1 leading-relaxed">
-                English Description: <span className="font-sans" dir="ltr">{metaDescEn}</span>
+                {isAr ? 'الوصف بالإنجليزية:' : 'English Description:'}{' '}
+                <span className="font-sans" dir="ltr">{metaDescEn}</span>
               </p>
             )}
             <Input
@@ -200,10 +211,10 @@ export default function AdminSEOPage() {
         <div className="p-4 bg-[var(--bg-secondary)] rounded border border-[var(--border-color)] max-w-lg">
           <p className="text-xs text-[var(--text-secondary)] font-mono" dir="ltr">https://givora.com</p>
           <p className="text-blue-600 dark:text-blue-400 hover:underline text-base font-medium mt-1 cursor-pointer">
-            {metaTitleAr}
+            {isAr ? metaTitleAr : metaTitleEn || metaTitleAr}
           </p>
           <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-            {metaDescAr}
+            {isAr ? metaDescAr : metaDescEn || metaDescAr}
           </p>
         </div>
       </div>

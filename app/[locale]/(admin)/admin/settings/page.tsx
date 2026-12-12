@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
+import { useLocale } from 'next-intl';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Settings, Save, Check, ShieldAlert, RefreshCw, Upload, Trash2, Sun, Moon, Truck, ExternalLink, Sparkles, Eye } from 'lucide-react';
@@ -38,8 +39,8 @@ interface GlobalSettingsData {
 const CACHE_KEY = 'admin_global_settings';
 
 export default function AdminSettingsPage() {
-  const isAr = true;
-  const locale: Locale = 'ar';
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
   const cached = getCachedData<GlobalSettingsData>(CACHE_KEY);
 
   const [siteNameAr, setSiteNameAr] = useState(cached?.siteNameAr || 'جيفورا');
@@ -341,7 +342,12 @@ export default function AdminSettingsPage() {
       setTimeout(() => setSavedSuccess(false), 3000);
     } catch (err: any) {
       console.error('Failed to save settings:', err);
-      setSaveError(err?.message || 'تعذر حفظ الإعدادات العامة. حاول مرة أخرى.');
+      setSaveError(
+        err?.message ||
+          (isAr
+            ? 'تعذر حفظ الإعدادات العامة. حاول مرة أخرى.'
+            : 'Failed to save general settings. Please try again.')
+      );
     } finally {
       setIsSaving(false);
     }
@@ -560,7 +566,15 @@ export default function AdminSettingsPage() {
                 value={siteNameAr}
                 onChange={(e) => setSiteNameAr(e.target.value)}
                 required
-                hint={siteNameEn ? `الاسم بالإنجليزية لزوار الموقع: ${siteNameEn}` : 'سيتم ترجمة الاسم للإنجليزية تلقائياً للزوار الأجانب'}
+                hint={
+                  siteNameEn
+                    ? isAr
+                      ? `الاسم بالإنجليزية لزوار الموقع: ${siteNameEn}`
+                      : `English store name for visitors: ${siteNameEn}`
+                    : isAr
+                    ? 'سيتم ترجمة الاسم للإنجليزية تلقائياً للزوار الأجانب'
+                    : 'Store name will be automatically translated to English'
+                }
               />
             </div>
             <Input

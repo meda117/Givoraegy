@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useLocale } from 'next-intl';
 import Image from 'next/image';
 import { Trash2, Copy, Check, Image as ImageIcon, Film, Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -18,7 +19,8 @@ interface MediaAsset {
 }
 
 export default function AdminMediaPage() {
-  const isAr = true;
+  const locale = useLocale() === 'en' ? 'en' : 'ar';
+  const isAr = locale === 'ar';
   const [mediaList, setMediaList] = useState<MediaAsset[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -178,7 +180,7 @@ export default function AdminMediaPage() {
                   )}
                   <div className="absolute top-2 start-2">
                     <Badge variant={item.type === 'video' ? 'info' : 'default'} size="sm">
-                      {item.type === 'video' ? 'Video' : 'Image'}
+                      {item.type === 'video' ? (isAr ? 'فيديو' : 'Video') : (isAr ? 'صورة' : 'Image')}
                     </Badge>
                   </div>
                 </div>
@@ -190,7 +192,7 @@ export default function AdminMediaPage() {
                       {item.name}
                     </p>
                     <p className="text-[10px] text-[var(--text-muted)] mt-0.5">
-                      {new Date(item.createdAt).toLocaleDateString('ar-EG')}
+                      {new Date(item.createdAt).toLocaleDateString(isAr ? 'ar-EG' : 'en-EG')}
                     </p>
                   </div>
 
@@ -207,7 +209,7 @@ export default function AdminMediaPage() {
                       type="button"
                       onClick={() => deleteMedia(item.id, item.id)}
                       className="text-[var(--text-muted)] hover:text-red-500 p-1 active:scale-90 transition-transform"
-                      aria-label="Delete media"
+                      aria-label={isAr ? 'حذف الملف' : 'Delete media'}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

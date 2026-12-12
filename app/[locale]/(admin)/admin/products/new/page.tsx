@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo, Suspense } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
+import { useLocale } from 'next-intl';
 import {
   Gift,
   Package,
@@ -58,6 +59,7 @@ import type {
 interface CatalogProductOption {
   id: string;
   nameAr: string;
+  nameEn?: string;
   price: number;
   image?: string;
   mainCategory: string;
@@ -108,6 +110,7 @@ function VariantGroupEditor({
   onCustomTitleChange,
   showDetails = false,
   detailsPlaceholder,
+  isAr = true,
 }: {
   title: string;
   placeholder: string;
@@ -121,6 +124,7 @@ function VariantGroupEditor({
   onCustomTitleChange?: (val: string) => void;
   showDetails?: boolean;
   detailsPlaceholder?: string;
+  isAr?: boolean;
 }) {
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
@@ -135,7 +139,7 @@ function VariantGroupEditor({
       if (res?.url) setImageUrl(res.url);
     } catch (err) {
       console.error('Variant image upload failed:', err);
-      alert('فشل رفع الصورة، جرب تاني');
+      alert(isAr ? 'فشل رفع الصورة، جرب تاني' : 'Image upload failed, please try again');
     } finally {
       setUploading(false);
     }
@@ -167,19 +171,25 @@ function VariantGroupEditor({
           <div>
             <h4 className="text-sm font-black text-[var(--text-main)]">{title}</h4>
             <p className="text-[11px] text-[var(--text-secondary)]">
-              أضف الاسم — السعر والصورة اختياريين (لو مضفتش سعر بيفضل بسعر المنتج الأساسي)
+              {isAr
+                ? 'أضف الاسم — السعر والصورة اختياريين (لو مضفتش سعر بيفضل بسعر المنتج الأساسي)'
+                : 'Add a name — custom price and photo are optional (leaves the base product price if empty)'}
             </p>
           </div>
         </div>
         <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[var(--card-bg)] border border-[var(--border-color)] text-[var(--text-secondary)] self-start sm:self-auto">
-          {items.length} خيار
+          {isAr ? `${items.length} خيار` : `${items.length} option(s)`}
         </span>
       </div>
 
       {onCustomTitleChange !== undefined && (
         <Input
-          label="اسم القسم اللي هيظهر للعميل (مثال: نوع التغليف، الإضافات...)"
-          placeholder="الإضافات / الخيارات المتاحة"
+          label={
+            isAr
+              ? 'اسم القسم اللي هيظهر للعميل (مثال: نوع التغليف، الإضافات...)'
+              : 'Section title shown to customers (e.g. Gift Wrapping, Add-ons...)'
+          }
+          placeholder={isAr ? 'الإضافات / الخيارات المتاحة' : 'Available Add-ons / Options'}
           value={customTitle || ''}
           onChange={(e) => onCustomTitleChange(e.target.value)}
         />
@@ -189,7 +199,7 @@ function VariantGroupEditor({
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
         <div className="sm:col-span-5">
           <label className="text-xs font-bold text-[var(--text-secondary)] block mb-1">
-            الاسم *
+            {isAr ? 'الاسم *' : 'Name *'}
           </label>
           <input
             type="text"
@@ -208,7 +218,7 @@ function VariantGroupEditor({
 
         <div className="sm:col-span-3">
           <label className="text-xs font-bold text-[var(--text-secondary)] block mb-1">
-            سعر مخصص (اختياري)
+            {isAr ? 'سعر مخصص (اختياري)' : 'Custom Price (Optional)'}
           </label>
           <div className="relative">
             <input
@@ -222,18 +232,18 @@ function VariantGroupEditor({
                   handleAdd();
                 }
               }}
-              placeholder={basePriceDisplay > 0 ? `${basePriceDisplay}` : 'الأساسي'}
+              placeholder={basePriceDisplay > 0 ? `${basePriceDisplay}` : isAr ? 'الأساسي' : 'Base'}
               className="w-full h-10 px-3 pe-10 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-sm text-[var(--text-main)] focus:outline-none focus:border-[var(--text-main)]"
             />
             <span className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[11px] text-[var(--text-secondary)]">
-              ج.م
+              {isAr ? 'ج.م' : 'EGP'}
             </span>
           </div>
         </div>
 
         <div className="sm:col-span-2">
           <label className="text-xs font-bold text-[var(--text-secondary)] block mb-1">
-            صورة (اختياري)
+            {isAr ? 'صورة (اختياري)' : 'Photo (Optional)'}
           </label>
           <label className="h-10 px-2.5 rounded-sm border border-dashed border-[var(--border-color)] bg-[var(--card-bg)] hover:border-[var(--text-main)] transition-colors flex items-center justify-center gap-1.5 cursor-pointer text-xs font-bold text-[var(--text-secondary)]">
             {uploading ? (
@@ -243,12 +253,12 @@ function VariantGroupEditor({
                 <div className="relative w-6 h-6 rounded-xs overflow-hidden">
                   <Image src={imageUrl} alt="" fill className="object-cover" />
                 </div>
-                <span className="text-emerald-600 dark:text-emerald-400">تم</span>
+                <span className="text-emerald-600 dark:text-emerald-400">{isAr ? 'تم' : 'Done'}</span>
               </div>
             ) : (
               <>
                 <Upload className="h-3.5 w-3.5" />
-                <span>رفع</span>
+                <span>{isAr ? 'رفع' : 'Upload'}</span>
               </>
             )}
             <input
@@ -275,7 +285,7 @@ function VariantGroupEditor({
             disabled={!name.trim() || uploading}
             leftIcon={<Plus className="h-4 w-4" />}
           >
-            إضافة
+            {isAr ? 'إضافة' : 'Add'}
           </Button>
         </div>
       </div>
@@ -284,7 +294,9 @@ function VariantGroupEditor({
       {showDetails && (
         <div>
           <label className="text-xs font-bold text-[var(--text-secondary)] block mb-1">
-            تفاصيل الخامة (اختياري — تظهر للعميل تحت الخامات في صفحة المنتج)
+            {isAr
+              ? 'تفاصيل الخامة (اختياري — تظهر للعميل تحت الخامات في صفحة المنتج)'
+              : 'Material details (Optional — displayed under materials on the product page)'}
           </label>
           <input
             type="text"
@@ -296,7 +308,12 @@ function VariantGroupEditor({
                 handleAdd();
               }
             }}
-            placeholder={detailsPlaceholder || 'مثال: ستانلس أصلي مقاوم للصدأ لا يتغير لونه مع المياه...'}
+            placeholder={
+              detailsPlaceholder ||
+              (isAr
+                ? 'مثال: ستانلس أصلي مقاوم للصدأ لا يتغير لونه مع المياه...'
+                : 'e.g. Authentic rust-resistant stainless steel, water-safe...')
+            }
             className="w-full h-10 px-3 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-sm text-[var(--text-main)] focus:outline-none focus:border-[var(--text-main)]"
           />
         </div>
@@ -326,15 +343,19 @@ function VariantGroupEditor({
                     <p className="text-xs font-extrabold text-[var(--text-main)] truncate">{item.name}</p>
                     <p className="text-[11px] text-[var(--text-secondary)]">
                       {item.price && item.price > 0
-                        ? `${item.price.toLocaleString('ar-EG')} ج.م`
-                        : 'نفس سعر المنتج'}
+                        ? isAr
+                          ? `${item.price.toLocaleString('ar-EG')} ج.م`
+                          : `${item.price.toLocaleString('en-EG')} EGP`
+                        : isAr
+                        ? 'نفس سعر المنتج'
+                        : 'Same as product price'}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => onRemove(itemKey)}
                     className="p-1 text-[var(--text-secondary)] hover:text-red-500 transition-colors cursor-pointer"
-                    aria-label="حذف"
+                    aria-label={isAr ? 'حذف' : 'Remove'}
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -345,7 +366,7 @@ function VariantGroupEditor({
                     type="text"
                     value={item.details || ''}
                     onChange={(e) => onUpdateDetails(itemKey, e.target.value)}
-                    placeholder="تفاصيل الخامة (اختياري)..."
+                    placeholder={isAr ? 'تفاصيل الخامة (اختياري)...' : 'Material details (optional)...'}
                     className="w-full h-8 px-2.5 rounded-xs border border-[var(--border-color)] bg-[var(--bg-secondary)]/50 text-xs text-[var(--text-main)] focus:outline-none focus:border-[var(--text-main)]"
                   />
                 )}
@@ -361,7 +382,8 @@ function VariantGroupEditor({
 function ProductFormInner() {
   const searchParams = useSearchParams();
   const editId = searchParams.get('edit');
-  const locale: Locale = 'ar';
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
 
   const [isLoadingEdit, setIsLoadingEdit] = useState(!!editId);
   const [step, setStep] = useState<StepKey>('basics');
@@ -418,7 +440,9 @@ function ProductFormInner() {
   const [shapes, setShapes] = useState<ProductVariationItem[]>([]);
 
   const [hasCustomOptions, setHasCustomOptions] = useState(false);
-  const [customOptionsLabel, setCustomOptionsLabel] = useState('الإضافات والخيارات');
+  const [customOptionsLabel, setCustomOptionsLabel] = useState(
+    isAr ? 'الإضافات والخيارات' : 'Add-ons & Options'
+  );
   const [customOptions, setCustomOptions] = useState<ProductVariationItem[]>([]);
 
   // Customization capabilities (Print / Engrave)
@@ -470,7 +494,7 @@ function ProductFormInner() {
     setHasShapes(false);
     setShapes([]);
     setHasCustomOptions(false);
-    setCustomOptionsLabel('الإضافات والخيارات');
+    setCustomOptionsLabel(isAr ? 'الإضافات والخيارات' : 'Add-ons & Options');
     setCustomOptions([]);
     setIsPrintable(false);
     setMaxPhotos('1');
@@ -496,10 +520,12 @@ function ProductFormInner() {
           .map((d) => {
             const data = d.data();
             const pNameAr = typeof data.name === 'object' ? data.name?.ar : data.name || '';
+            const pNameEn = typeof data.name === 'object' ? data.name?.en || pNameAr : pNameAr;
             const firstImg = data.images?.find((i: any) => i.isCover) || data.images?.[0];
             return {
               id: d.id,
               nameAr: pNameAr,
+              nameEn: pNameEn,
               price: data.discountedPrice && data.discountedPrice < (data.basePrice ?? 0)
                 ? data.discountedPrice
                 : (data.basePrice ?? data.price ?? 0),
@@ -539,7 +565,7 @@ function ProductFormInner() {
                 p.images.map((img: any, idx: number) => ({
                   url: typeof img === 'string' ? img : img.url,
                   fileId: img.fileId || img.imagekitFileId || `img_${idx}`,
-                  name: img.name || `صورة ${idx + 1}`,
+                  name: img.name || (isAr ? `صورة ${idx + 1}` : `Image ${idx + 1}`),
                   isCover: img.isCover ?? idx === 0,
                 }))
               );
@@ -572,7 +598,9 @@ function ProductFormInner() {
             setShapes(Array.isArray(p.shapes) ? p.shapes : []);
 
             setHasCustomOptions(!!p.hasCustomOptions && Array.isArray(p.customOptions) && p.customOptions.length > 0);
-            setCustomOptionsLabel(p.customOptionsLabel || 'الإضافات والخيارات');
+            setCustomOptionsLabel(
+              p.customOptionsLabel || (isAr ? 'الإضافات والخيارات' : 'Add-ons & Options')
+            );
             setCustomOptions(Array.isArray(p.customOptions) ? p.customOptions : []);
 
             setIsPrintable(!!p.isPrintable);
@@ -624,7 +652,11 @@ function ProductFormInner() {
   // Group catalog products cleanly by main category for the Box Contents picker
   const groupedCatalogProducts = useMemo(() => {
     const filtered = catalogOptions.filter((p) => {
-      const matchesSearch = !catalogSearch.trim() || p.nameAr.toLowerCase().includes(catalogSearch.toLowerCase());
+      const q = catalogSearch.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        p.nameAr.toLowerCase().includes(q) ||
+        (p.nameEn || '').toLowerCase().includes(q);
       const matchesCat = catalogCatFilter === 'all' || p.mainCategory === catalogCatFilter;
       return matchesSearch && matchesCat;
     });
@@ -633,12 +665,17 @@ function ProductFormInner() {
     for (const prod of filtered) {
       const catKey = prod.mainCategory || 'other';
       const catObj = availableMainCats.find((c) => c.slug === catKey || c.id === catKey);
-      const catLabel = catObj?.name?.ar || (catKey === 'gift-boxes' ? 'بوكسات الهدايا' : catKey === 'trending-gifts' ? 'هدايا تريندي' : 'منتجات أخرى');
+      const catLabel = isAr
+        ? catObj?.name?.ar ||
+          (catKey === 'gift-boxes' ? 'بوكسات الهدايا' : catKey === 'trending-gifts' ? 'هدايا تريندي' : 'منتجات أخرى')
+        : catObj?.name?.en ||
+          catObj?.name?.ar ||
+          (catKey === 'gift-boxes' ? 'Gift Boxes' : catKey === 'trending-gifts' ? 'Trending Gifts' : 'Other Products');
       if (!groups[catKey]) groups[catKey] = { catLabel, items: [] };
       groups[catKey].items.push(prod);
     }
     return Object.entries(groups);
-  }, [catalogOptions, catalogSearch, catalogCatFilter, availableMainCats]);
+  }, [catalogOptions, catalogSearch, catalogCatFilter, availableMainCats, isAr]);
 
   // Financial & Discount live calculations
   const numBase = parseFloat(basePrice) || 0;
@@ -725,7 +762,7 @@ function ProductFormInner() {
       id: `cat-${prod.id}-${Date.now()}`,
       source: 'catalog',
       productId: prod.id,
-      name: { ar: prod.nameAr, en: prod.nameAr },
+      name: { ar: prod.nameAr, en: prod.nameEn || prod.nameAr },
       imageUrl: prod.image || undefined,
       price: prod.price,
       quantity: 1,
@@ -741,7 +778,7 @@ function ProductFormInner() {
       if (res?.url) setExtItemImage(res.url);
     } catch (err) {
       console.error('Box item image upload error:', err);
-      alert('فشل رفع صورة المحتوى، جرب تاني');
+      alert(isAr ? 'فشل رفع صورة المحتوى، جرب تاني' : 'Failed to upload item image, please try again');
     } finally {
       setIsUploadingExtImg(false);
     }
@@ -816,12 +853,12 @@ function ProductFormInner() {
   const handleSaveProduct = async (statusToSet: 'published' | 'draft') => {
     if (!nameAr.trim()) {
       setStep('basics');
-      alert('من فضلك اكتب اسم المنتج الأول');
+      alert(isAr ? 'من فضلك اكتب اسم المنتج الأول' : 'Please enter the product name first');
       return;
     }
     if (!basePrice.trim() || numBase <= 0) {
       setStep('basics');
-      alert('من فضلك حدد سعر البيع للعميل');
+      alert(isAr ? 'من فضلك حدد سعر البيع للعميل' : 'Please set the selling price');
       return;
     }
 
@@ -1077,40 +1114,64 @@ function ProductFormInner() {
       })();
     } catch (err) {
       console.error('Failed to save product:', err);
-      alert('حصل خطأ أثناء حفظ المنتج، برجاء المحاولة مرة أخرى');
+      alert(
+        isAr
+          ? 'حصل خطأ أثناء حفظ المنتج، برجاء المحاولة مرة أخرى'
+          : 'An error occurred while saving the product. Please try again.'
+      );
     } finally {
       setIsSaving(false);
     }
   };
 
   const steps: { id: StepKey; num: number; label: string; icon: any }[] = [
-    { id: 'basics', num: 1, label: 'البيانات والسعر', icon: Tag },
-    { id: 'images', num: 2, label: 'الصور والفيديوهات', icon: ImageIcon },
+    { id: 'basics', num: 1, label: isAr ? 'البيانات والسعر' : 'Basics & Price', icon: Tag },
+    { id: 'images', num: 2, label: isAr ? 'الصور والفيديوهات' : 'Photos & Videos', icon: ImageIcon },
     {
       id: 'details',
       num: 3,
-      label: selectedType === 'gift_box' ? 'محتويات البوكس' : 'الخيارات والتخصيص',
+      label:
+        selectedType === 'gift_box'
+          ? isAr
+            ? 'محتويات البوكس'
+            : 'Box Contents'
+          : isAr
+          ? 'الخيارات والتخصيص'
+          : 'Variants & Custom',
       icon: selectedType === 'gift_box' ? Layers : SlidersHorizontal,
     },
-    { id: 'seo', num: 4, label: 'SEO ومحركات البحث', icon: Globe },
+    { id: 'seo', num: 4, label: isAr ? 'SEO ومحركات البحث' : 'SEO & Search', icon: Globe },
   ];
 
   const currentStepIdx = steps.findIndex((s) => s.id === step);
   const previewCover = uploadedMedia.find((m) => m.isCover)?.url || uploadedMedia[0]?.url || '';
-  const previewSeoTitle = seoTitleAr.trim() || (nameAr.trim() ? `${nameAr.trim()} | جيفورا` : 'اسم المنتج | جيفورا');
+  const previewSeoTitle =
+    seoTitleAr.trim() ||
+    (nameAr.trim()
+      ? `${nameAr.trim()} | ${isAr ? 'جيفورا' : 'Givora'}`
+      : isAr
+      ? 'اسم المنتج | جيفورا'
+      : 'Product Name | Givora');
   const previewSeoDesc =
     seoDescAr.trim() ||
     shortDescAr.trim() ||
-    'وصف مختصر للمنتج يظهر في نتائج بحث جوجل وعند مشاركة رابط المنتج على واتساب وفيسبوك.';
+    (isAr
+      ? 'وصف مختصر للمنتج يظهر في نتائج بحث جوجل وعند مشاركة رابط المنتج على واتساب وفيسبوك.'
+      : 'Short product description shown in Google search results and when sharing the link on WhatsApp or Facebook.');
 
   if (isLoadingEdit) {
     return (
       <div className="max-w-4xl mx-auto py-24 flex flex-col items-center justify-center gap-3 text-[var(--text-secondary)]">
         <Loader2 className="h-7 w-7 animate-spin text-[var(--text-main)]" />
-        <p className="text-sm font-bold">جاري تحميل بيانات المنتج...</p>
+        <p className="text-sm font-bold">
+          {isAr ? 'جاري تحميل بيانات المنتج...' : 'Loading product details...'}
+        </p>
       </div>
     );
   }
+
+  const NextStepIcon = isAr ? ChevronLeft : ChevronRight;
+  const PrevStepIcon = isAr ? ChevronRight : ChevronLeft;
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-20">
@@ -1119,15 +1180,21 @@ function ProductFormInner() {
         <div>
           <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] font-semibold mb-1">
             <Link href={`/${locale}/admin/products`} className="hover:text-[var(--text-main)]">
-              المنتجات
+              {isAr ? 'المنتجات' : 'Products'}
             </Link>
             <span>/</span>
             <span className="text-[var(--text-main)] font-bold">
-              {editId ? 'تعديل منتج' : 'إضافة منتج جديد'}
+              {editId ? (isAr ? 'تعديل منتج' : 'Edit Product') : isAr ? 'إضافة منتج جديد' : 'Add New Product'}
             </span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-[var(--text-main)]">
-            {editId ? `تعديل: ${nameAr || 'منتج'}` : 'إضافة منتج جديد'}
+            {editId
+              ? isAr
+                ? `تعديل: ${nameAr || 'منتج'}`
+                : `Edit: ${nameAr || 'Product'}`
+              : isAr
+              ? 'إضافة منتج جديد'
+              : 'Add New Product'}
           </h1>
         </div>
 
@@ -1140,7 +1207,7 @@ function ProductFormInner() {
             onClick={() => handleSaveProduct('draft')}
             className="w-full sm:w-auto"
           >
-            حفظ مسودة
+            {isAr ? 'حفظ مسودة' : 'Save Draft'}
           </Button>
           <Button
             type="button"
@@ -1150,7 +1217,7 @@ function ProductFormInner() {
             onClick={() => handleSaveProduct('published')}
             className="font-extrabold px-4 sm:px-5 w-full sm:w-auto"
           >
-            {editId ? 'حفظ التعديلات' : 'نشر المنتج الآن'}
+            {editId ? (isAr ? 'حفظ التعديلات' : 'Save Changes') : isAr ? 'نشر المنتج الآن' : 'Publish Product'}
           </Button>
         </div>
       </div>
@@ -1165,25 +1232,33 @@ function ProductFormInner() {
             <div>
               <h3 className="text-sm font-black text-emerald-900 dark:text-emerald-200">
                 {editId
-                  ? 'تم حفظ التعديلات بنجاح!'
-                  : `تم نشر المنتج «${savedProductName || 'الجديد'}» بنجاح في المتجر!`}
+                  ? isAr
+                    ? 'تم حفظ التعديلات بنجاح!'
+                    : 'Changes saved successfully!'
+                  : isAr
+                  ? `تم نشر المنتج «${savedProductName || 'الجديد'}» بنجاح في المتجر!`
+                  : `Product "${savedProductName || 'New Product'}" published to the store!`}
               </h3>
               <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-0.5">
                 {editId
-                  ? 'المنتج اتحدّث دلوقتي بكامل بياناته في المتجر.'
-                  : 'تم تفريغ الخانات والرجوع لأول خطوة تلقائياً — تقدر تضيف منتج جديد دلوقتي فوراً.'}
+                  ? isAr
+                    ? 'المنتج اتحدّث دلوقتي بكامل بياناته في المتجر.'
+                    : 'The product has been updated live on the storefront.'
+                  : isAr
+                  ? 'تم تفريغ الخانات والرجوع لأول خطوة تلقائياً — تقدر تضيف منتج جديد دلوقتي فوراً.'
+                  : 'Fields have been cleared and reset to Step 1 — you can add another product right away.'}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <Link href={`/${locale}/products/${savedProductSlug || savedProductId}`} target="_blank">
               <Button variant="outline" size="sm" leftIcon={<Eye className="h-3.5 w-3.5" />}>
-                معاينة المنتج
+                {isAr ? 'معاينة المنتج' : 'Preview Product'}
               </Button>
             </Link>
             <Link href={`/${locale}/admin/products`}>
               <Button variant="primary" size="sm">
-                كل المنتجات
+                {isAr ? 'كل المنتجات' : 'All Products'}
               </Button>
             </Link>
           </div>
@@ -1213,8 +1288,10 @@ function ProductFormInner() {
             <Gift className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-sm sm:text-base font-black">بوكس هدايا</p>
-            <p className="text-xs opacity-75 mt-0.5">بوكس بمحتويات من الموقع أو يدوياً</p>
+            <p className="text-sm sm:text-base font-black">{isAr ? 'بوكس هدايا' : 'Gift Box'}</p>
+            <p className="text-xs opacity-75 mt-0.5">
+              {isAr ? 'بوكس بمحتويات من الموقع أو يدوياً' : 'Curated box with store or custom items'}
+            </p>
           </div>
         </button>
 
@@ -1239,8 +1316,10 @@ function ProductFormInner() {
             <Package className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-sm sm:text-base font-black">منتج عادي</p>
-            <p className="text-xs opacity-75 mt-0.5">بألوان، مقاسات، خامات، أو طباعة وحفر</p>
+            <p className="text-sm sm:text-base font-black">{isAr ? 'منتج عادي' : 'Standard Product'}</p>
+            <p className="text-xs opacity-75 mt-0.5">
+              {isAr ? 'بألوان، مقاسات، خامات، أو طباعة وحفر' : 'With colors, sizes, materials, print or engraving'}
+            </p>
           </div>
         </button>
       </div>
@@ -1287,15 +1366,33 @@ function ProductFormInner() {
           {/* Name & Description */}
           <div className="p-5 sm:p-6 rounded-md bg-[var(--card-bg)] border border-[var(--border-color)] space-y-4">
             <h2 className="text-base font-black text-[var(--text-main)]">
-              {selectedType === 'gift_box' ? 'بيانات البوكس الأساسية' : 'بيانات المنتج الأساسية'}
+              {selectedType === 'gift_box'
+                ? isAr
+                  ? 'بيانات البوكس الأساسية'
+                  : 'Basic Gift Box Details'
+                : isAr
+                ? 'بيانات المنتج الأساسية'
+                : 'Basic Product Details'}
             </h2>
 
             <Input
-              label={selectedType === 'gift_box' ? 'اسم البوكس *' : 'اسم المنتج *'}
+              label={
+                selectedType === 'gift_box'
+                  ? isAr
+                    ? 'اسم البوكس *'
+                    : 'Gift Box Name *'
+                  : isAr
+                  ? 'اسم المنتج *'
+                  : 'Product Name *'
+              }
               placeholder={
                 selectedType === 'gift_box'
-                  ? 'مثال: بوكس الورد الفاخر للمناسبات'
-                  : 'اكتب اسم المنتج هنا...'
+                  ? isAr
+                    ? 'مثال: بوكس الورد الفاخر للمناسبات'
+                    : 'e.g. Luxury Rose Gift Box for Special Occasions'
+                  : isAr
+                  ? 'اكتب اسم المنتج هنا...'
+                  : 'Enter product name...'
               }
               value={nameAr}
               onChange={(e) => setNameAr(e.target.value)}
@@ -1303,16 +1400,24 @@ function ProductFormInner() {
             />
 
             <Textarea
-              label="وصف بسيط وواضح"
-              placeholder="اكتب وصف مختصر وجذاب يظهر للعميل..."
+              label={isAr ? 'وصف بسيط وواضح' : 'Short Description'}
+              placeholder={
+                isAr
+                  ? 'اكتب وصف مختصر وجذاب يظهر للعميل...'
+                  : 'Write a concise, engaging summary for customers...'
+              }
               value={shortDescAr}
               onChange={(e) => setShortDescAr(e.target.value)}
               rows={3}
             />
 
             <Textarea
-              label="تفاصيل إضافية (اختياري)"
-              placeholder="معلومات إضافية عن الخامة، المقاسات، أو التغليف..."
+              label={isAr ? 'تفاصيل إضافية (اختياري)' : 'Additional Details (Optional)'}
+              placeholder={
+                isAr
+                  ? 'معلومات إضافية عن الخامة، المقاسات، أو التغليف...'
+                  : 'Extra details about materials, dimensions, or packaging...'
+              }
               value={fullDescAr}
               onChange={(e) => setFullDescAr(e.target.value)}
               rows={3}
@@ -1323,7 +1428,7 @@ function ProductFormInner() {
               {selectedType === 'standard' && (
                 <div>
                   <label className="text-sm font-bold text-[var(--text-main)] block mb-1.5">
-                    القسم الرئيسي
+                    {isAr ? 'القسم الرئيسي' : 'Main Category'}
                   </label>
                   <select
                     value={mainCategory}
@@ -1337,7 +1442,7 @@ function ProductFormInner() {
                       .filter((c) => c.slug !== 'gift-boxes')
                       .map((cat) => (
                         <option key={cat.id} value={cat.slug}>
-                          {cat.name?.ar || cat.slug}
+                          {isAr ? cat.name?.ar || cat.slug : cat.name?.en || cat.name?.ar || cat.slug}
                         </option>
                       ))}
                   </select>
@@ -1346,17 +1451,25 @@ function ProductFormInner() {
 
               <div className={selectedType === 'gift_box' ? 'sm:col-span-2' : ''}>
                 <label className="text-sm font-bold text-[var(--text-main)] block mb-1.5">
-                  {selectedType === 'gift_box' ? 'القسم الفرعي للبوكس (من أقسام البوكسات)' : 'القسم الفرعي'}
+                  {selectedType === 'gift_box'
+                    ? isAr
+                      ? 'القسم الفرعي للبوكس (من أقسام البوكسات)'
+                      : 'Gift Box Subcategory'
+                    : isAr
+                    ? 'القسم الفرعي'
+                    : 'Subcategory'}
                 </label>
                 <select
                   value={selectedSubCategory}
                   onChange={(e) => setSelectedSubCategory(e.target.value)}
                   className="w-full h-11 px-3 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-sm font-semibold text-[var(--text-main)] focus:outline-none focus:border-[var(--text-main)]"
                 >
-                  <option value="">بدون قسم فرعي محدد (عام)</option>
+                  <option value="">
+                    {isAr ? 'بدون قسم فرعي محدد (عام)' : 'No specific subcategory (General)'}
+                  </option>
                   {activeSubcategories.map((sub) => (
                     <option key={sub.id} value={sub.slug}>
-                      {sub.name?.ar || sub.slug}
+                      {isAr ? sub.name?.ar || sub.slug : sub.name?.en || sub.name?.ar || sub.slug}
                     </option>
                   ))}
                 </select>
@@ -1367,7 +1480,9 @@ function ProductFormInner() {
           {/* Pricing & Profit Calculator */}
           <div className="p-5 sm:p-6 rounded-md bg-[var(--card-bg)] border border-[var(--border-color)] space-y-5">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-black text-[var(--text-main)]">التسعير وحساب الربح</h2>
+              <h2 className="text-base font-black text-[var(--text-main)]">
+                {isAr ? 'التسعير وحساب الربح' : 'Pricing & Profit Calculator'}
+              </h2>
               {discountPct > 0 && (
                 <span className="inline-flex items-center gap-1 px-3 py-1 rounded-xs bg-red-600 text-white text-xs font-black tracking-wide">
                   SALE -{discountPct}%
@@ -1377,32 +1492,40 @@ function ProductFormInner() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <Input
-                label="سعر التكلفة (ج.م)"
+                label={isAr ? 'سعر التكلفة (ج.م)' : 'Cost Price (EGP)'}
                 type="number"
                 min="0"
-                placeholder="مثال: 250"
+                placeholder={isAr ? 'مثال: 250' : 'e.g. 250'}
                 value={costPrice}
                 onChange={(e) => setCostPrice(e.target.value)}
-                hint="داخلي لحساب صافي الربح فقط — لا يظهر للعميل"
+                hint={
+                  isAr
+                    ? 'داخلي لحساب صافي الربح فقط — لا يظهر للعميل'
+                    : 'Internal only for net profit calculation — hidden from customers'
+                }
               />
               <Input
-                label="سعر البيع للعميل (ج.م) *"
+                label={isAr ? 'سعر البيع للعميل (ج.م) *' : 'Selling Price (EGP) *'}
                 type="number"
                 min="0"
-                placeholder="مثال: 450"
+                placeholder={isAr ? 'مثال: 450' : 'e.g. 450'}
                 value={basePrice}
                 onChange={(e) => setBasePrice(e.target.value)}
-                hint="السعر الأصلي للمنتج"
+                hint={isAr ? 'السعر الأصلي للمنتج' : 'Original selling price'}
                 required
               />
               <Input
-                label="السعر بعد الخصم (اختياري)"
+                label={isAr ? 'السعر بعد الخصم (اختياري)' : 'Discounted Price (Optional)'}
                 type="number"
                 min="0"
-                placeholder="مثال: 360"
+                placeholder={isAr ? 'مثال: 360' : 'e.g. 360'}
                 value={discountedPrice}
                 onChange={(e) => setDiscountedPrice(e.target.value)}
-                hint="لو كتبته هيظهر بادچ SALE بالنسبة المئوية تلقائي"
+                hint={
+                  isAr
+                    ? 'لو كتبته هيظهر بادچ SALE بالنسبة المئوية تلقائي'
+                    : 'Automatically shows a SALE % badge when filled'
+                }
               />
             </div>
 
@@ -1411,7 +1534,7 @@ function ProductFormInner() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-[var(--border-color)]">
                 <div className="p-3.5 rounded-sm bg-[var(--bg-secondary)] border border-[var(--border-color)]">
                   <span className="text-[11px] font-bold text-[var(--text-secondary)] block">
-                    السعر النهائي للعميل
+                    {isAr ? 'السعر النهائي للعميل' : 'Final Customer Price'}
                   </span>
                   <div className="flex items-baseline gap-2 mt-1">
                     <span className="text-lg font-black text-[var(--text-main)]">
@@ -1428,16 +1551,20 @@ function ProductFormInner() {
                 <div className="p-3.5 rounded-sm bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900">
                   <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
                     <TrendingUp className="h-3.5 w-3.5" />
-                    <span>صافي الربح للقطعة</span>
+                    <span>{isAr ? 'صافي الربح للقطعة' : 'Net Profit per Unit'}</span>
                   </span>
                   <span className="text-lg font-black text-emerald-700 dark:text-emerald-300 block mt-1">
-                    {numCost > 0 ? `${formatPrice(profitAmount, 'EGP', locale)} (${profitMargin}%)` : 'أدخل سعر التكلفة'}
+                    {numCost > 0
+                      ? `${formatPrice(profitAmount, 'EGP', locale)} (${profitMargin}%)`
+                      : isAr
+                      ? 'أدخل سعر التكلفة'
+                      : 'Enter cost price'}
                   </span>
                 </div>
 
                 <div className="p-3.5 rounded-sm bg-[var(--bg-secondary)] border border-[var(--border-color)]">
                   <label className="text-[11px] font-bold text-[var(--text-secondary)] block mb-1">
-                    الكمية المتوفرة (المخزون)
+                    {isAr ? 'الكمية المتوفرة (المخزون)' : 'Available Stock (Inventory)'}
                   </label>
                   <input
                     type="number"
@@ -1459,7 +1586,7 @@ function ProductFormInner() {
                   onChange={(e) => setIsNewArrival(e.target.checked)}
                   className="accent-black dark:accent-white"
                 />
-                <span>شارة "جديد"</span>
+                <span>{isAr ? 'شارة "جديد"' : '"New" Badge'}</span>
               </label>
               <label className="inline-flex items-center gap-2 px-3 py-2 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)]/50 text-xs font-bold text-[var(--text-main)] cursor-pointer">
                 <input
@@ -1468,7 +1595,7 @@ function ProductFormInner() {
                   onChange={(e) => setIsBestSeller(e.target.checked)}
                   className="accent-black dark:accent-white"
                 />
-                <span>شارة "الأكثر طلباً"</span>
+                <span>{isAr ? 'شارة "الأكثر طلباً"' : '"Best Seller" Badge'}</span>
               </label>
               <label className="inline-flex items-center gap-2 px-3 py-2 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)]/50 text-xs font-bold text-[var(--text-main)] cursor-pointer">
                 <input
@@ -1477,7 +1604,7 @@ function ProductFormInner() {
                   onChange={(e) => setIsFeaturedHome(e.target.checked)}
                   className="accent-black dark:accent-white"
                 />
-                <span>مميز بالصفحة الرئيسية</span>
+                <span>{isAr ? 'مميز بالصفحة الرئيسية' : 'Featured on Homepage'}</span>
               </label>
               <label
                 className={cn(
@@ -1494,7 +1621,7 @@ function ProductFormInner() {
                   className="accent-emerald-600"
                 />
                 <Eye className="h-3.5 w-3.5" />
-                <span>عداد "يشاهد هذا المنتج حالياً"</span>
+                <span>{isAr ? 'عداد "يشاهد هذا المنتج حالياً"' : '"Live Viewers" Counter'}</span>
               </label>
             </div>
           </div>
@@ -1503,9 +1630,9 @@ function ProductFormInner() {
             <Button
               type="button"
               onClick={() => setStep('images')}
-              rightIcon={<ChevronLeft className="h-4 w-4" />}
+              rightIcon={<NextStepIcon className="h-4 w-4" />}
             >
-              التالي: صور المنتج
+              {isAr ? 'التالي: صور المنتج' : 'Next: Photos & Videos'}
             </Button>
           </div>
         </div>
@@ -1519,10 +1646,18 @@ function ProductFormInner() {
           <div className="p-5 sm:p-6 rounded-md bg-[var(--card-bg)] border border-[var(--border-color)] space-y-5">
             <div>
               <h2 className="text-base font-black text-[var(--text-main)]">
-                {selectedType === 'gift_box' ? 'صور البوكس' : 'صور المنتج'}
+                {selectedType === 'gift_box'
+                  ? isAr
+                    ? 'صور البوكس'
+                    : 'Gift Box Photos'
+                  : isAr
+                  ? 'صور المنتج'
+                  : 'Product Photos'}
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-1">
-                ارفع صور واضحة للمنتج — أول صورة بتكون صورة الغلاف تلقائي (وصورة مشاركة اللينك)، وتقدر تغير الغلاف في أي وقت.
+                {isAr
+                  ? 'ارفع صور واضحة للمنتج — أول صورة بتكون صورة الغلاف تلقائي (وصورة مشاركة اللينك)، وتقدر تغير الغلاف في أي وقت.'
+                  : 'Upload clear product photos — the first photo is set as the cover (and link preview) automatically, and you can change it anytime.'}
               </p>
             </div>
 
@@ -1532,7 +1667,11 @@ function ProductFormInner() {
               accept="image/*"
               multiple
               maxDimension={1400}
-              hint="اختر صورة أو عدة صور دفعة واحدة — ضغط تلقائي سريع ورفع مباشر على ImageKit"
+              hint={
+                isAr
+                  ? 'اختر صورة أو عدة صور دفعة واحدة — ضغط تلقائي سريع ورفع مباشر على ImageKit'
+                  : 'Select one or multiple photos at once — fast auto-compression and direct upload to ImageKit'
+              }
             />
 
             {uploadedMedia.length > 0 && (
@@ -1549,7 +1688,7 @@ function ProductFormInner() {
 
                     {media.isCover && (
                       <span className="absolute top-2 start-2 bg-black text-white text-[10px] font-black px-2 py-0.5 rounded-xs">
-                        الغلاف
+                        {isAr ? 'الغلاف' : 'Cover'}
                       </span>
                     )}
 
@@ -1560,7 +1699,7 @@ function ProductFormInner() {
                           onClick={() => setCoverImage(idx)}
                           className="px-2 py-1 bg-white text-black text-[10px] font-extrabold rounded-xs cursor-pointer"
                         >
-                          تعيين غلاف
+                          {isAr ? 'تعيين غلاف' : 'Set Cover'}
                         </button>
                       ) : (
                         <span />
@@ -1569,7 +1708,7 @@ function ProductFormInner() {
                         type="button"
                         onClick={() => removeMedia(idx)}
                         className="p-1.5 bg-red-600 text-white rounded-xs hover:bg-red-700 cursor-pointer"
-                        aria-label="حذف الصورة"
+                        aria-label={isAr ? 'حذف الصورة' : 'Delete photo'}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1586,15 +1725,21 @@ function ProductFormInner() {
               <div>
                 <h2 className="text-base font-black text-[var(--text-main)] flex items-center gap-2">
                   <Video className="h-4 w-4" />
-                  <span>شوف المنتج على الطبيعة (روابط فيديوهات السوشيال ميديا)</span>
+                  <span>
+                    {isAr
+                      ? 'شوف المنتج على الطبيعة (روابط فيديوهات السوشيال ميديا)'
+                      : 'See Product in Real Life (Social Video Links)'}
+                  </span>
                 </h2>
                 <p className="text-xs text-[var(--text-secondary)] mt-1">
-                  اختار المنصة (فيسبوك، انستجرام، أو تيك توك) وحط لينك الفيديو — الأيقونة هتظهر للعميل في صفحة المنتج تحت "شوف المنتج على الطبيعة" للمنصات اللي تضيف لها رابط فقط.
+                  {isAr
+                    ? 'اختار المنصة (فيسبوك، انستجرام، أو تيك توك) وحط لينك الفيديو — الأيقونة هتظهر للعميل في صفحة المنتج تحت "شوف المنتج على الطبيعة" للمنصات اللي تضيف لها رابط فقط.'
+                    : 'Choose a platform (Facebook, Instagram, or TikTok) and paste the video link — only platforms with links will appear on the product page.'}
                 </p>
               </div>
               {socialVideos.length > 0 && (
                 <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-main)] flex-shrink-0">
-                  {socialVideos.length} فيديو
+                  {isAr ? `${socialVideos.length} فيديو` : `${socialVideos.length} video(s)`}
                 </span>
               )}
             </div>
@@ -1605,7 +1750,7 @@ function ProductFormInner() {
                 [
                   {
                     id: 'facebook' as SocialVideoPlatform,
-                    label: 'فيسبوك',
+                    label: isAr ? 'فيسبوك' : 'Facebook',
                     activeClass: 'border-[#1877F2] bg-[#1877F2]/10 text-[#1877F2]',
                     icon: (
                       <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current shrink-0" aria-hidden="true">
@@ -1615,7 +1760,7 @@ function ProductFormInner() {
                   },
                   {
                     id: 'instagram' as SocialVideoPlatform,
-                    label: 'انستجرام',
+                    label: isAr ? 'انستجرام' : 'Instagram',
                     activeClass: 'border-pink-600 bg-pink-500/10 text-pink-600 dark:text-pink-400',
                     icon: (
                       <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current shrink-0" aria-hidden="true">
@@ -1625,7 +1770,7 @@ function ProductFormInner() {
                   },
                   {
                     id: 'tiktok' as SocialVideoPlatform,
-                    label: 'تيك توك',
+                    label: isAr ? 'تيك توك' : 'TikTok',
                     activeClass: 'border-neutral-900 dark:border-white bg-neutral-900/10 dark:bg-white/10 text-neutral-900 dark:text-white',
                     icon: (
                       <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current shrink-0" aria-hidden="true">
@@ -1688,7 +1833,7 @@ function ProductFormInner() {
                 disabled={!newVideoUrl.trim()}
                 leftIcon={<Plus className="h-4 w-4" />}
               >
-                إضافة الفيديو
+                {isAr ? 'إضافة الفيديو' : 'Add Video'}
               </Button>
             </div>
 
@@ -1698,10 +1843,10 @@ function ProductFormInner() {
                 {socialVideos.map((vid) => {
                   const meta =
                     vid.platform === 'facebook'
-                      ? { name: 'فيسبوك', color: 'text-[#1877F2] bg-[#1877F2]/10 border-[#1877F2]/30' }
+                      ? { name: isAr ? 'فيسبوك' : 'Facebook', color: 'text-[#1877F2] bg-[#1877F2]/10 border-[#1877F2]/30' }
                       : vid.platform === 'instagram'
-                      ? { name: 'انستجرام', color: 'text-pink-600 dark:text-pink-400 bg-pink-500/10 border-pink-500/30' }
-                      : { name: 'تيك توك', color: 'text-neutral-900 dark:text-white bg-neutral-500/10 border-neutral-400/40' };
+                      ? { name: isAr ? 'انستجرام' : 'Instagram', color: 'text-pink-600 dark:text-pink-400 bg-pink-500/10 border-pink-500/30' }
+                      : { name: isAr ? 'تيك توك' : 'TikTok', color: 'text-neutral-900 dark:text-white bg-neutral-500/10 border-neutral-400/40' };
                   return (
                     <div
                       key={vid.id}
@@ -1726,7 +1871,7 @@ function ProductFormInner() {
                         type="button"
                         onClick={() => removeSocialVideo(vid.id)}
                         className="p-1.5 text-[var(--text-secondary)] hover:text-red-500 transition-colors cursor-pointer flex-shrink-0"
-                        aria-label="حذف الفيديو"
+                        aria-label={isAr ? 'حذف الفيديو' : 'Delete video'}
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -1742,16 +1887,18 @@ function ProductFormInner() {
               type="button"
               variant="outline"
               onClick={() => setStep('basics')}
-              leftIcon={<ChevronRight className="h-4 w-4" />}
+              leftIcon={<PrevStepIcon className="h-4 w-4" />}
             >
-              السابق
+              {isAr ? 'السابق' : 'Back'}
             </Button>
             <Button
               type="button"
               onClick={() => setStep('details')}
-              rightIcon={<ChevronLeft className="h-4 w-4" />}
+              rightIcon={<NextStepIcon className="h-4 w-4" />}
             >
-              التالي: {selectedType === 'gift_box' ? 'محتويات البوكس' : 'الخيارات والتخصيص'}
+              {isAr
+                ? `التالي: ${selectedType === 'gift_box' ? 'محتويات البوكس' : 'الخيارات والتخصيص'}`
+                : `Next: ${selectedType === 'gift_box' ? 'Box Contents' : 'Variants & Custom'}`}
             </Button>
           </div>
         </div>
@@ -1765,13 +1912,17 @@ function ProductFormInner() {
           <div className="p-5 sm:p-6 rounded-md bg-[var(--card-bg)] border border-[var(--border-color)] space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-black text-[var(--text-main)]">محتويات البوكس</h2>
+                <h2 className="text-base font-black text-[var(--text-main)]">
+                  {isAr ? 'محتويات البوكس' : 'Gift Box Contents'}
+                </h2>
                 <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  اختار المحتويات من منتجات الموقع المقسمة بالأقسام، أو أضف محتويات يدوياً بصورتها.
+                  {isAr
+                    ? 'اختار المحتويات من منتجات الموقع المقسمة بالأقسام، أو أضف محتويات يدوياً بصورتها.'
+                    : 'Choose items from your store catalog grouped by category, or add custom items manually with photos.'}
                 </p>
               </div>
               <span className="text-xs font-extrabold px-3 py-1 rounded-full bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-main)] self-start sm:self-auto">
-                {boxContents.length} عنصر داخل البوكس
+                {isAr ? `${boxContents.length} عنصر داخل البوكس` : `${boxContents.length} item(s) in box`}
               </span>
             </div>
 
@@ -1788,7 +1939,7 @@ function ProductFormInner() {
                 )}
               >
                 <Package className="h-4 w-4" />
-                <span>اختيار من منتجات الموقع</span>
+                <span>{isAr ? 'اختيار من منتجات الموقع' : 'Pick from Store Catalog'}</span>
               </button>
               <button
                 type="button"
@@ -1801,7 +1952,7 @@ function ProductFormInner() {
                 )}
               >
                 <Plus className="h-4 w-4" />
-                <span>إضافة محتوى يدوي (خارج الموقع)</span>
+                <span>{isAr ? 'إضافة محتوى يدوي (خارج الموقع)' : 'Add Custom Item Manually'}</span>
               </button>
             </div>
 
@@ -1811,7 +1962,9 @@ function ProductFormInner() {
                 <div className="flex flex-col sm:flex-row gap-2.5">
                   <div className="flex-1">
                     <Input
-                      placeholder="ابحث باسم المنتج في الموقع..."
+                      placeholder={
+                        isAr ? 'ابحث باسم المنتج في الموقع...' : 'Search store products by name...'
+                      }
                       value={catalogSearch}
                       onChange={(e) => setCatalogSearch(e.target.value)}
                       leftElement={<Search className="h-4 w-4" />}
@@ -1822,10 +1975,14 @@ function ProductFormInner() {
                     onChange={(e) => setCatalogCatFilter(e.target.value)}
                     className="h-11 px-3 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-xs font-bold text-[var(--text-main)]"
                   >
-                    <option value="all">كل الأقسام ({catalogOptions.length})</option>
+                    <option value="all">
+                      {isAr
+                        ? `كل الأقسام (${catalogOptions.length})`
+                        : `All Categories (${catalogOptions.length})`}
+                    </option>
                     {availableMainCats.map((cat) => (
                       <option key={cat.id} value={cat.slug}>
-                        {cat.name?.ar || cat.slug}
+                        {isAr ? cat.name?.ar || cat.slug : cat.name?.en || cat.name?.ar || cat.slug}
                       </option>
                     ))}
                   </select>
@@ -1833,7 +1990,9 @@ function ProductFormInner() {
 
                 {groupedCatalogProducts.length === 0 ? (
                   <div className="p-8 text-center rounded-sm border border-dashed border-[var(--border-color)] text-xs text-[var(--text-secondary)]">
-                    مفيش منتجات مطابقة للبحث حالياً — تقدر تضيف محتوى يدوي من التبويب التاني.
+                    {isAr
+                      ? 'مفيش منتجات مطابقة للبحث حالياً — تقدر تضيف محتوى يدوي من التبويب التاني.'
+                      : 'No matching products found — you can add a custom item from the other tab.'}
                   </div>
                 ) : (
                   <div className="space-y-4 max-h-[380px] overflow-y-auto pe-1">
@@ -1844,12 +2003,13 @@ function ProductFormInner() {
                             {group.catLabel}
                           </span>
                           <span className="text-[11px] font-bold text-[var(--text-secondary)]">
-                            {group.items.length} منتج
+                            {isAr ? `${group.items.length} منتج` : `${group.items.length} item(s)`}
                           </span>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           {group.items.map((prod) => {
                             const isAdded = boxContents.some((i) => i.productId === prod.id);
+                            const prodDisplayName = isAr ? prod.nameAr : prod.nameEn || prod.nameAr;
                             return (
                               <button
                                 key={prod.id}
@@ -1864,7 +2024,7 @@ function ProductFormInner() {
                               >
                                 <div className="relative w-11 h-11 rounded-xs overflow-hidden bg-[var(--bg-secondary)] border border-[var(--border-color)] flex-shrink-0">
                                   {prod.image ? (
-                                    <Image src={prod.image} alt={prod.nameAr} fill className="object-cover" />
+                                    <Image src={prod.image} alt={prodDisplayName} fill className="object-cover" />
                                   ) : (
                                     <div className="w-full h-full flex items-center justify-center text-[var(--text-secondary)]">
                                       <Package className="h-4 w-4" />
@@ -1873,7 +2033,7 @@ function ProductFormInner() {
                                 </div>
                                 <div className="min-w-0 flex-1">
                                   <p className="text-xs font-extrabold text-[var(--text-main)] truncate">
-                                    {prod.nameAr}
+                                    {prodDisplayName}
                                   </p>
                                   <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
                                     {formatPrice(prod.price, 'EGP', locale)}
@@ -1906,15 +2066,19 @@ function ProductFormInner() {
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                   <div className="sm:col-span-6">
                     <Input
-                      label="اسم المحتوى *"
-                      placeholder="مثال: بوكيه ورد طبيعي، شوكولاتة بلجيكي، كارت إهداء..."
+                      label={isAr ? 'اسم المحتوى *' : 'Item Name *'}
+                      placeholder={
+                        isAr
+                          ? 'مثال: بوكيه ورد طبيعي، شوكولاتة بلجيكي، كارت إهداء...'
+                          : 'e.g. Fresh flower bouquet, Belgian chocolates, gift card...'
+                      }
                       value={extItemName}
                       onChange={(e) => setExtItemName(e.target.value)}
                     />
                   </div>
                   <div className="sm:col-span-2">
                     <Input
-                      label="الكمية"
+                      label={isAr ? 'الكمية' : 'Qty'}
                       type="number"
                       min="1"
                       value={extItemQty}
@@ -1923,7 +2087,7 @@ function ProductFormInner() {
                   </div>
                   <div className="sm:col-span-2">
                     <label className="text-sm font-medium text-[var(--text-main)] block mb-1.5">
-                      صورة المحتوى
+                      {isAr ? 'صورة المحتوى' : 'Item Photo'}
                     </label>
                     <label className="h-11 px-2 rounded-sm border border-dashed border-[var(--border-color)] bg-[var(--card-bg)] hover:border-[var(--text-main)] transition-colors flex items-center justify-center gap-1.5 cursor-pointer text-xs font-bold text-[var(--text-secondary)]">
                       {isUploadingExtImg ? (
@@ -1933,12 +2097,12 @@ function ProductFormInner() {
                           <div className="relative w-7 h-7 rounded-xs overflow-hidden">
                             <Image src={extItemImage} alt="" fill className="object-cover" />
                           </div>
-                          <span className="text-emerald-600">تم</span>
+                          <span className="text-emerald-600">{isAr ? 'تم' : 'Done'}</span>
                         </div>
                       ) : (
                         <>
                           <Upload className="h-3.5 w-3.5" />
-                          <span>رفع</span>
+                          <span>{isAr ? 'رفع' : 'Upload'}</span>
                         </>
                       )}
                       <input
@@ -1964,7 +2128,7 @@ function ProductFormInner() {
                       disabled={!extItemName.trim() || isUploadingExtImg}
                       leftIcon={<Plus className="h-4 w-4" />}
                     >
-                      إضافة
+                      {isAr ? 'إضافة' : 'Add'}
                     </Button>
                   </div>
                 </div>
@@ -1975,11 +2139,18 @@ function ProductFormInner() {
             {boxContents.length > 0 && (
               <div className="pt-4 border-t border-[var(--border-color)] space-y-2.5">
                 <h3 className="text-xs font-black uppercase tracking-wider text-[var(--text-secondary)]">
-                  المحتويات المضافة داخل البوكس ({boxContents.length})
+                  {isAr
+                    ? `المحتويات المضافة داخل البوكس (${boxContents.length})`
+                    : `Items Added to Box (${boxContents.length})`}
                 </h3>
                 <div className="space-y-2">
                   {boxContents.map((item, idx) => {
-                    const itemName = typeof item.name === 'object' ? item.name.ar : item.name;
+                    const itemName =
+                      typeof item.name === 'object'
+                        ? isAr
+                          ? item.name.ar
+                          : item.name.en || item.name.ar
+                        : item.name;
                     return (
                       <div
                         key={item.id}
@@ -2002,7 +2173,13 @@ function ProductFormInner() {
                             {itemName}
                           </p>
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-xs bg-[var(--card-bg)] border border-[var(--border-color)] text-[var(--text-secondary)] inline-block mt-1">
-                            {item.source === 'catalog' ? 'من منتجات الموقع' : 'محتوى يدوي'}
+                            {item.source === 'catalog'
+                              ? isAr
+                                ? 'من منتجات الموقع'
+                                : 'From Store Catalog'
+                              : isAr
+                              ? 'محتوى يدوي'
+                              : 'Custom Item'}
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5">
@@ -2044,16 +2221,16 @@ function ProductFormInner() {
               type="button"
               variant="outline"
               onClick={() => setStep('images')}
-              leftIcon={<ChevronRight className="h-4 w-4" />}
+              leftIcon={<PrevStepIcon className="h-4 w-4" />}
             >
-              السابق
+              {isAr ? 'السابق' : 'Back'}
             </Button>
             <Button
               type="button"
               onClick={() => setStep('seo')}
-              rightIcon={<ChevronLeft className="h-4 w-4" />}
+              rightIcon={<NextStepIcon className="h-4 w-4" />}
             >
-              التالي: SEO ومحركات البحث
+              {isAr ? 'التالي: SEO ومحركات البحث' : 'Next: SEO & Search'}
             </Button>
           </div>
         </div>
@@ -2065,20 +2242,24 @@ function ProductFormInner() {
           <div className="p-5 sm:p-6 rounded-md bg-[var(--card-bg)] border border-[var(--border-color)] space-y-5">
             <div>
               <h2 className="text-base font-black text-[var(--text-main)]">
-                هل للمنتج ألوان أو مقاسات أو خامات أو أشكال؟
+                {isAr
+                  ? 'هل للمنتج ألوان أو مقاسات أو خامات أو أشكال؟'
+                  : 'Does this product have colors, sizes, materials, or shapes?'}
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-1">
-                فعّل الفئات اللي موجودة في المنتج ده فقط — لو ضفت خيار واحد بيتحدد تلقائياً ومش بيطلب من العميل يختار، ولو أكتر من خيار لازم يختار قبل الإضافة للسلة.
+                {isAr
+                  ? 'فعّل الفئات اللي موجودة في المنتج ده فقط — لو ضفت خيار واحد بيتحدد تلقائياً ومش بيطلب من العميل يختار، ولو أكتر من خيار لازم يختار قبل الإضافة للسلة.'
+                  : 'Enable only the option groups applicable to this product — a single option is auto-selected, while multiple options require selection before adding to cart.'}
               </p>
             </div>
 
             <div className="flex flex-wrap gap-2.5">
               {[
-                { key: 'colors', label: 'ألوان', icon: Palette, active: hasColors, toggle: () => setHasColors(!hasColors), count: colors.length },
-                { key: 'sizes', label: 'مقاسات / أحجام', icon: Ruler, active: hasSizes, toggle: () => setHasSizes(!hasSizes), count: sizes.length },
-                { key: 'materials', label: 'خامات', icon: Gem, active: hasMaterials, toggle: () => setHasMaterials(!hasMaterials), count: materials.length },
-                { key: 'shapes', label: 'أشكال / موديلات', icon: Shapes, active: hasShapes, toggle: () => setHasShapes(!hasShapes), count: shapes.length },
-                { key: 'custom', label: 'خيارات أخرى', icon: Package, active: hasCustomOptions, toggle: () => setHasCustomOptions(!hasCustomOptions), count: customOptions.length },
+                { key: 'colors', label: isAr ? 'ألوان' : 'Colors', icon: Palette, active: hasColors, toggle: () => setHasColors(!hasColors), count: colors.length },
+                { key: 'sizes', label: isAr ? 'مقاسات / أحجام' : 'Sizes', icon: Ruler, active: hasSizes, toggle: () => setHasSizes(!hasSizes), count: sizes.length },
+                { key: 'materials', label: isAr ? 'خامات' : 'Materials', icon: Gem, active: hasMaterials, toggle: () => setHasMaterials(!hasMaterials), count: materials.length },
+                { key: 'shapes', label: isAr ? 'أشكال / موديلات' : 'Shapes / Models', icon: Shapes, active: hasShapes, toggle: () => setHasShapes(!hasShapes), count: shapes.length },
+                { key: 'custom', label: isAr ? 'خيارات أخرى' : 'Other Options', icon: Package, active: hasCustomOptions, toggle: () => setHasCustomOptions(!hasCustomOptions), count: customOptions.length },
               ].map((cat) => {
                 const Icon = cat.icon;
                 return (
@@ -2116,32 +2297,34 @@ function ProductFormInner() {
             <div className="space-y-4">
               {hasColors && (
                 <VariantGroupEditor
-                  title="الألوان المتاحة"
-                  placeholder="مثال: أسود، ذهبي، وردي، أبيض..."
+                  title={isAr ? 'الألوان المتاحة' : 'Available Colors'}
+                  placeholder={isAr ? 'مثال: أسود، ذهبي، وردي، أبيض...' : 'e.g. Black, Gold, Pink, White...'}
                   icon={Palette}
                   items={colors}
                   onAdd={(item) => setColors((prev) => [...prev, item])}
                   onRemove={(id) => setColors((prev) => prev.filter((x, i) => (x.id || String(i)) !== id))}
                   basePriceDisplay={finalSalePrice}
+                  isAr={isAr}
                 />
               )}
 
               {hasSizes && (
                 <VariantGroupEditor
-                  title="المقاسات / الأحجام المتاحة"
-                  placeholder="مثال: صغير، وسط، كبير أو S / M / L / XL..."
+                  title={isAr ? 'المقاسات / الأحجام المتاحة' : 'Available Sizes'}
+                  placeholder={isAr ? 'مثال: صغير، وسط، كبير أو S / M / L / XL...' : 'e.g. Small, Medium, Large or S / M / L / XL...'}
                   icon={Ruler}
                   items={sizes}
                   onAdd={(item) => setSizes((prev) => [...prev, item])}
                   onRemove={(id) => setSizes((prev) => prev.filter((x, i) => (x.id || String(i)) !== id))}
                   basePriceDisplay={finalSalePrice}
+                  isAr={isAr}
                 />
               )}
 
               {hasMaterials && (
                 <VariantGroupEditor
-                  title="الخامات المتاحة"
-                  placeholder="مثال: فضة 925، ستانلس، خشب طبيعي، جلد..."
+                  title={isAr ? 'الخامات المتاحة' : 'Available Materials'}
+                  placeholder={isAr ? 'مثال: فضة 925، ستانلس، خشب طبيعي، جلد...' : 'e.g. 925 Silver, Stainless Steel, Natural Wood, Leather...'}
                   icon={Gem}
                   items={materials}
                   onAdd={(item) => setMaterials((prev) => [...prev, item])}
@@ -2154,27 +2337,33 @@ function ProductFormInner() {
                     )
                   }
                   showDetails
-                  detailsPlaceholder="مثال: جولد بليتد لا يتغير لونه / ضد الصدأ والمياه..."
+                  detailsPlaceholder={
+                    isAr
+                      ? 'مثال: جولد بليتد لا يتغير لونه / ضد الصدأ والمياه...'
+                      : 'e.g. Gold-plated tarnish-free / waterproof & rust-resistant...'
+                  }
                   basePriceDisplay={finalSalePrice}
+                  isAr={isAr}
                 />
               )}
 
               {hasShapes && (
                 <VariantGroupEditor
-                  title="الأشكال / الموديلات المتاحة"
-                  placeholder="مثال: قلب، دائري، مربع، كلاسيك..."
+                  title={isAr ? 'الأشكال / الموديلات المتاحة' : 'Available Shapes / Models'}
+                  placeholder={isAr ? 'مثال: قلب، دائري، مربع، كلاسيك...' : 'e.g. Heart, Round, Square, Classic...'}
                   icon={Shapes}
                   items={shapes}
                   onAdd={(item) => setShapes((prev) => [...prev, item])}
                   onRemove={(id) => setShapes((prev) => prev.filter((x, i) => (x.id || String(i)) !== id))}
                   basePriceDisplay={finalSalePrice}
+                  isAr={isAr}
                 />
               )}
 
               {hasCustomOptions && (
                 <VariantGroupEditor
-                  title="خيارات / إضافات أخرى"
-                  placeholder="مثال: علبة قطيفة، كارت صوتي، شريطة ستان..."
+                  title={isAr ? 'خيارات / إضافات أخرى' : 'Other Options / Add-ons'}
+                  placeholder={isAr ? 'مثال: علبة قطيفة، كارت صوتي، شريطة ستان...' : 'e.g. Velvet box, voice card, satin ribbon...'}
                   icon={Package}
                   items={customOptions}
                   onAdd={(item) => setCustomOptions((prev) => [...prev, item])}
@@ -2182,6 +2371,7 @@ function ProductFormInner() {
                   basePriceDisplay={finalSalePrice}
                   customTitle={customOptionsLabel}
                   onCustomTitleChange={setCustomOptionsLabel}
+                  isAr={isAr}
                 />
               )}
             </div>
@@ -2190,9 +2380,13 @@ function ProductFormInner() {
           {/* Printable / Engravable Toggle */}
           <div className="p-5 sm:p-6 rounded-md bg-[var(--card-bg)] border border-[var(--border-color)] space-y-4">
             <div>
-              <h2 className="text-base font-black text-[var(--text-main)]">قابلية الطباعة أو الحفر</h2>
+              <h2 className="text-base font-black text-[var(--text-main)]">
+                {isAr ? 'قابلية الطباعة أو الحفر' : 'Printing & Engraving Options'}
+              </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                لو فعّلت أي خيار هنا، المنتج بيظهر تلقائي في فلتر "هدايا قابلة للطباعة أو الحفر" والعميل بيدخل صوره أو نصه وقت الطلب.
+                {isAr
+                  ? 'لو فعّلت أي خيار هنا، المنتج بيظهر تلقائي في فلتر "هدايا قابلة للطباعة أو الحفر" والعميل بيدخل صوره أو نصه وقت الطلب.'
+                  : 'When enabled, the product automatically appears in the "Printable / Engravable Gifts" filter and customers can upload photos or enter text during checkout.'}
               </p>
             </div>
 
@@ -2213,11 +2407,13 @@ function ProductFormInner() {
                     className="w-4 h-4 accent-black dark:accent-white"
                   />
                   <Printer className="h-4 w-4 text-[var(--text-main)]" />
-                  <span className="text-sm font-extrabold text-[var(--text-main)]">قابل للطباعة (رفع صور)</span>
+                  <span className="text-sm font-extrabold text-[var(--text-main)]">
+                    {isAr ? 'قابل للطباعة (رفع صور)' : 'Printable (Photo Upload)'}
+                  </span>
                 </label>
                 {isPrintable && (
                   <Input
-                    label="أقصى عدد صور يرفعها العميل"
+                    label={isAr ? 'أقصى عدد صور يرفعها العميل' : 'Max Photos Customer Can Upload'}
                     type="number"
                     min="1"
                     max="10"
@@ -2243,11 +2439,13 @@ function ProductFormInner() {
                     className="w-4 h-4 accent-black dark:accent-white"
                   />
                   <PenTool className="h-4 w-4 text-[var(--text-main)]" />
-                  <span className="text-sm font-extrabold text-[var(--text-main)]">قابل للحفر / النقش (كتابة نص)</span>
+                  <span className="text-sm font-extrabold text-[var(--text-main)]">
+                    {isAr ? 'قابل للحفر / النقش (كتابة نص)' : 'Engravable (Custom Text)'}
+                  </span>
                 </label>
                 {isEngravable && (
                   <Input
-                    label="أقصى عدد حروف للنص"
+                    label={isAr ? 'أقصى عدد حروف للنص' : 'Max Character Limit'}
                     type="number"
                     min="10"
                     max="200"
@@ -2264,16 +2462,16 @@ function ProductFormInner() {
               type="button"
               variant="outline"
               onClick={() => setStep('images')}
-              leftIcon={<ChevronRight className="h-4 w-4" />}
+              leftIcon={<PrevStepIcon className="h-4 w-4" />}
             >
-              السابق
+              {isAr ? 'السابق' : 'Back'}
             </Button>
             <Button
               type="button"
               onClick={() => setStep('seo')}
-              rightIcon={<ChevronLeft className="h-4 w-4" />}
+              rightIcon={<NextStepIcon className="h-4 w-4" />}
             >
-              التالي: SEO ومحركات البحث
+              {isAr ? 'التالي: SEO ومحركات البحث' : 'Next: SEO & Search'}
             </Button>
           </div>
         </div>
@@ -2288,10 +2486,12 @@ function ProductFormInner() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-black text-[var(--text-main)]">
-                  بيانات SEO لمحركات البحث ومشاركة الرابط
+                  {isAr ? 'بيانات SEO لمحركات البحث ومشاركة الرابط' : 'SEO & Social Link Preview'}
                 </h2>
                 <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  البيانات دي بتشتغل فعلياً في جوجل (Meta Tags + Schema) وبتظهر تلقائي مع صورة المنتج لما تبعت اللينك على واتساب أو فيسبوك.
+                  {isAr
+                    ? 'البيانات دي بتشتغل فعلياً في جوجل (Meta Tags + Schema) وبتظهر تلقائي مع صورة المنتج لما تبعت اللينك على واتساب أو فيسبوك.'
+                    : 'This metadata powers Google Search (Meta Tags + Schema) and appears automatically with your product photo when sharing on WhatsApp or Facebook.'}
                 </p>
               </div>
               <Button
@@ -2301,39 +2501,65 @@ function ProductFormInner() {
                 onClick={handleAutoFillSeo}
                 leftIcon={<Globe className="h-3.5 w-3.5" />}
               >
-                توليد تلقائي ذكي
+                {isAr ? 'توليد تلقائي ذكي' : 'Smart Auto-Fill'}
               </Button>
             </div>
 
             <div className="space-y-4">
               <div>
                 <Input
-                  label="عنوان الـ SEO (Meta Title)"
-                  placeholder={nameAr ? `${nameAr} | جيفورا` : 'مثال: بوكس الورد الفاخر - أفضل هدية عيد ميلاد | جيفورا'}
+                  label={isAr ? 'عنوان الـ SEO (Meta Title)' : 'SEO Title (Meta Title)'}
+                  placeholder={
+                    nameAr
+                      ? `${nameAr} | ${isAr ? 'جيفورا' : 'Givora'}`
+                      : isAr
+                      ? 'مثال: بوكس الورد الفاخر - أفضل هدية عيد ميلاد | جيفورا'
+                      : 'e.g. Luxury Rose Gift Box - Best Birthday Gift | Givora'
+                  }
                   value={seoTitleAr}
                   onChange={(e) => setSeoTitleAr(e.target.value)}
-                  hint={`الطول الحالي: ${previewSeoTitle.length} / 60 حرف (المثالي لظهور كامل في جوجل)`}
+                  hint={
+                    isAr
+                      ? `الطول الحالي: ${previewSeoTitle.length} / 60 حرف (المثالي لظهور كامل في جوجل)`
+                      : `Current length: ${previewSeoTitle.length} / 60 chars (ideal for full display in Google)`
+                  }
                 />
               </div>
 
               <div>
                 <Textarea
-                  label="وصف الـ SEO المختصر (Meta Description)"
-                  placeholder="وصف جذاب ومختصر يشجع العميل يضغط على الرابط في جوجل أو واتساب..."
+                  label={isAr ? 'وصف الـ SEO المختصر (Meta Description)' : 'SEO Description (Meta Description)'}
+                  placeholder={
+                    isAr
+                      ? 'وصف جذاب ومختصر يشجع العميل يضغط على الرابط في جوجل أو واتساب...'
+                      : 'Compelling short summary encouraging clicks on Google or WhatsApp...'
+                  }
                   value={seoDescAr}
                   onChange={(e) => setSeoDescAr(e.target.value)}
                   rows={3}
-                  hint={`الطول الحالي: ${previewSeoDesc.length} / 160 حرف`}
+                  hint={
+                    isAr
+                      ? `الطول الحالي: ${previewSeoDesc.length} / 160 حرف`
+                      : `Current length: ${previewSeoDesc.length} / 160 chars`
+                  }
                 />
               </div>
 
               <div>
                 <Input
-                  label="الكلمات المفتاحية للمنتج (Keywords)"
-                  placeholder="مثال: بوكس هدايا، هدايا عيد ميلاد، هدية رجالي، جيفورا مصر"
+                  label={isAr ? 'الكلمات المفتاحية للمنتج (Keywords)' : 'Product Keywords'}
+                  placeholder={
+                    isAr
+                      ? 'مثال: بوكس هدايا، هدايا عيد ميلاد، هدية رجالي، جيفورا مصر'
+                      : 'e.g. gift box, birthday gifts, luxury gift, Givora Egypt'
+                  }
                   value={seoKeywordsInput}
                   onChange={(e) => setSeoKeywordsInput(e.target.value)}
-                  hint="افصل بين كل كلمة مفتاحية بفاصلة (، أو ,)"
+                  hint={
+                    isAr
+                      ? 'افصل بين كل كلمة مفتاحية بفاصلة (، أو ,)'
+                      : 'Separate each keyword with a comma (, or ،)'
+                  }
                 />
                 {seoKeywordsInput.trim() && (
                   <div className="flex flex-wrap gap-1.5 mt-2">
@@ -2360,11 +2586,11 @@ function ProductFormInner() {
               <div className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)]/40 space-y-2">
                 <div className="flex items-center gap-1.5 text-[11px] font-black text-[var(--text-secondary)] uppercase">
                   <Globe className="h-3.5 w-3.5" />
-                  <span>معاينة الظهور في Google</span>
+                  <span>{isAr ? 'معاينة الظهور في Google' : 'Google Search Preview'}</span>
                 </div>
                 <div className="p-3.5 rounded-sm bg-white dark:bg-[#161616] border border-[var(--border-color)] space-y-1">
                   <p className="text-[11px] text-emerald-700 dark:text-emerald-400 truncate" dir="ltr">
-                    www.givoraegy.com › ar › products › {nameAr.trim().replace(/\s+/g, '-') || 'product'}
+                    www.givoraegy.com › {locale} › products › {nameAr.trim().replace(/\s+/g, '-') || 'product'}
                   </p>
                   <p className="text-sm font-bold text-blue-700 dark:text-blue-400 line-clamp-1">
                     {previewSeoTitle}
@@ -2374,7 +2600,8 @@ function ProductFormInner() {
                   </p>
                   {finalSalePrice > 0 && (
                     <p className="text-[11px] text-neutral-500 pt-1 font-semibold">
-                      {formatPrice(finalSalePrice, 'EGP', locale)} · متوفر الآن في جيفورا
+                      {formatPrice(finalSalePrice, 'EGP', locale)} ·{' '}
+                      {isAr ? 'متوفر الآن في جيفورا' : 'In stock now at Givora'}
                     </p>
                   )}
                 </div>
@@ -2384,7 +2611,11 @@ function ProductFormInner() {
               <div className="p-4 rounded-sm border border-[var(--border-color)] bg-[var(--bg-secondary)]/40 space-y-2">
                 <div className="flex items-center gap-1.5 text-[11px] font-black text-[var(--text-secondary)] uppercase">
                   <Share2 className="h-3.5 w-3.5" />
-                  <span>معاينة اللينك عند المشاركة (واتساب / فيسبوك)</span>
+                  <span>
+                    {isAr
+                      ? 'معاينة اللينك عند المشاركة (واتساب / فيسبوك)'
+                      : 'Social Share Preview (WhatsApp / Facebook)'}
+                  </span>
                 </div>
                 <div className="rounded-sm overflow-hidden bg-white dark:bg-[#161616] border border-[var(--border-color)] flex">
                   <div className="relative w-24 sm:w-28 min-h-[100px] bg-neutral-100 dark:bg-neutral-800 flex-shrink-0">
@@ -2415,9 +2646,9 @@ function ProductFormInner() {
               type="button"
               variant="outline"
               onClick={() => setStep('details')}
-              leftIcon={<ChevronRight className="h-4 w-4" />}
+              leftIcon={<PrevStepIcon className="h-4 w-4" />}
             >
-              السابق
+              {isAr ? 'السابق' : 'Back'}
             </Button>
             <div className="flex items-center gap-2.5">
               <Button
@@ -2427,7 +2658,7 @@ function ProductFormInner() {
                 isLoading={isSaving}
                 onClick={() => handleSaveProduct('draft')}
               >
-                حفظ كمسودة
+                {isAr ? 'حفظ كمسودة' : 'Save as Draft'}
               </Button>
               <Button
                 type="button"
@@ -2437,7 +2668,13 @@ function ProductFormInner() {
                 onClick={() => handleSaveProduct('published')}
                 className="font-black px-8"
               >
-                {editId ? 'حفظ ونشر التعديلات' : 'نشر المنتج الآن'}
+                {editId
+                  ? isAr
+                    ? 'حفظ ونشر التعديلات'
+                    : 'Save & Publish Changes'
+                  : isAr
+                  ? 'نشر المنتج الآن'
+                  : 'Publish Product Now'}
               </Button>
             </div>
           </div>

@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useLocale } from 'next-intl';
 import { Truck, Search, Edit2, Check, X, ShieldCheck, RefreshCw } from 'lucide-react';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
@@ -39,9 +40,9 @@ function normalizeNumericInput(raw: string, allowDecimal = false): string {
   return out;
 }
 
-function formatWesternAmount(value: number): string {
+function formatWesternAmount(value: number, isAr: boolean): string {
   const num = Number.isFinite(value) ? value : 0;
-  return `${num.toLocaleString('en-US')} ج.م`;
+  return `${num.toLocaleString('en-US')} ${isAr ? 'ج.م' : 'EGP'}`;
 }
 
 interface EditableGovernorateShipping {
@@ -73,8 +74,8 @@ const DEFAULT_SHIPPING: EditableGovernorateShipping[] = EGYPTIAN_GOVERNORATES.ma
 const CACHE_KEY = 'admin_shipping_config';
 
 export default function AdminShippingPage() {
-  const isAr = true;
-  const locale: Locale = 'ar';
+  const locale = (useLocale() === 'en' ? 'en' : 'ar') as Locale;
+  const isAr = locale === 'ar';
   const cached = getCachedData<{ list: EditableGovernorateShipping[]; threshold: string; enabled?: boolean }>(CACHE_KEY);
   const [shippingList, setShippingList] = useState<EditableGovernorateShipping[]>(cached?.list || DEFAULT_SHIPPING);
   const [search, setSearch] = useState('');
@@ -147,7 +148,12 @@ export default function AdminShippingPage() {
       setTimeout(() => setSaveSuccess(false), 2500);
     } catch (err: any) {
       console.error('Failed to persist shipping to Firestore:', err);
-      setSaveError(err?.message || 'تعذر حفظ تعديلات الشحن. حاول مرة أخرى.');
+      setSaveError(
+        err?.message ||
+          (isAr
+            ? 'تعذر حفظ تعديلات الشحن. حاول مرة أخرى.'
+            : 'Failed to save shipping changes. Please try again.')
+      );
     } finally {
       setIsSaving(false);
     }
@@ -306,7 +312,9 @@ export default function AdminShippingPage() {
                 className="font-mono text-center"
               />
             </div>
-            <span className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">ج.م</span>
+            <span className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+              {isAr ? 'ج.م' : 'EGP'}
+            </span>
             <Button onClick={applyGlobalThreshold} size="sm" isLoading={isSaving}>
               {isAr ? 'حفظ وتطبيق الحد الأدنى' : 'Save & Apply'}
             </Button>
@@ -347,8 +355,12 @@ export default function AdminShippingPage() {
                   <tr key={gov.id}>
                     <td>
                       <div>
-                        <p className="font-semibold text-xs text-neutral-900 dark:text-white">{gov.nameAr}</p>
-                        <p className="text-[11px] text-neutral-400 dark:text-neutral-500">{gov.nameEn}</p>
+                        <p className="font-semibold text-xs text-neutral-900 dark:text-white">
+                          {isAr ? gov.nameAr : gov.nameEn}
+                        </p>
+                        <p className="text-[11px] text-neutral-400 dark:text-neutral-500">
+                          {isAr ? gov.nameEn : gov.nameAr}
+                        </p>
                       </div>
                     </td>
 
@@ -378,11 +390,11 @@ export default function AdminShippingPage() {
                             className="w-24 h-9 px-2.5 rounded-xs border-2 border-neutral-900 dark:border-neutral-300 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white font-mono font-bold text-center text-sm"
                             autoFocus
                           />
-                          <span className="text-[11px] font-bold">ج.م</span>
+                          <span className="text-[11px] font-bold">{isAr ? 'ج.م' : 'EGP'}</span>
                         </div>
                       ) : (
                         <span className="font-mono font-bold text-xs text-neutral-900 dark:text-white" dir="ltr">
-                          {formatWesternAmount(gov.fee)}
+                          {formatWesternAmount(gov.fee, isAr)}
                         </span>
                       )}
                     </td>
@@ -427,7 +439,9 @@ export default function AdminShippingPage() {
                     </td>
 
                     <td className="text-emerald-600 dark:text-emerald-400 font-semibold text-xs">
-                      {isAr ? `فوق ${Number(gov.freeThreshold || 0).toLocaleString('en-US')} ج.م` : `Over ${gov.freeThreshold} EGP`}
+                      {isAr
+                        ? `فوق ${Number(gov.freeThreshold || 0).toLocaleString('en-US')} ج.م`
+                        : `Over ${Number(gov.freeThreshold || 0).toLocaleString('en-US')} EGP`}
                     </td>
 
                     <td>
