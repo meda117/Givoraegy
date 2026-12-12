@@ -5,9 +5,6 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { CheckCircle2, ShoppingBag, X } from 'lucide-react';
-import { doc, onSnapshot } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
-import { COLLECTIONS } from '@/lib/firebase/collections';
 import {
   getNextUniqueSocialProofCustomer,
   type SocialProofCustomer,
@@ -23,7 +20,7 @@ export interface SocialProofProductItem {
 
 interface SocialProofToastProps {
   initialEnabled?: boolean;
-  products: SocialProofProductItem[];
+  products?: SocialProofProductItem[];
 }
 
 interface ActiveToast {
@@ -41,13 +38,14 @@ interface ActiveToast {
  */
 export function SocialProofToast({
   initialEnabled = true,
-  products,
+  products: initialProducts = [],
 }: SocialProofToastProps) {
   const pathname = usePathname() || '';
   const isEn = pathname.startsWith('/en');
   const locale = isEn ? 'en' : 'ar';
 
   const [isEnabled, setIsEnabled] = useState<boolean>(initialEnabled);
+  const [products, setProducts] = useState<SocialProofProductItem[]>(initialProducts);
   const [activeToast, setActiveToast] = useState<ActiveToast | null>(null);
   const [isVisible, setIsVisible] = useState(false);
   const [sessionMuted, setSessionMuted] = useState(false);
@@ -63,22 +61,31 @@ export function SocialProofToast({
     pathname.includes('/admin') ||
     pathname.includes('/auth');
 
-  // Real-time sync with Admin Settings toggle
+  // Keep enabled state synced with SSR layout prop (zero persistent Firestore WebChannel!)
   useEffect(() => {
-    const unsub = onSnapshot(
-      doc(db, COLLECTIONS.WEBSITE_SETTINGS, 'global'),
-      (snap) => {
-        if (snap.exists()) {
-          const data = snap.data();
-          if (data.socialProofEnabled !== undefined) {
-            setIsEnabled(Boolean(data.socialProofEnabled));
+    setIsEnabled(initialEnabled);
+  }, [initialEnabled]);
+
+  // Lazily fetch lightweight cached product list ONLY after 5s when enabled on non-suppressed routes
+  useEffect(() => {
+    if (!isEnabled || isSuppressedRoute || products.length > 0) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      fetch('/api/store/social-proof')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          if (!cancelled && Array.isArray(json?.items) && json.items.length > 0) {
+            setProducts(json.items);
           }
-        }
-      },
-      () => {}
-    );
-    return () => unsub();
-  }, []);
+        })
+        .catch(() => {});
+    }, 5000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isEnabled, isSuppressedRoute, products.length]);
 
   // Immediately hide if admin disables or user enters checkout/cart
   useEffect(() => {

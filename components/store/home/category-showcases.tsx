@@ -123,7 +123,6 @@ function FeaturedHeroProductTile({ product, locale }: { product: Product; locale
   return (
     <Link
       href={`/${locale}/products/${encodeURIComponent(slug)}`}
-      prefetch={false}
       className="group relative rounded-xl overflow-hidden border border-neutral-200 dark:border-white/10 bg-[#09090B] min-h-[340px] sm:min-h-[420px] flex flex-col justify-end shadow-lg hover:shadow-2xl transition-all duration-300"
     >
       {cover && (

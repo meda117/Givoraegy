@@ -22,7 +22,7 @@ export function clearProductsRestCache(): void {
 export const getWebsiteSettingRest = cache(async <T = any>(docId: string): Promise<T | null> => {
   try {
     const res = await fetch(`${FIRESTORE_BASE}/website_settings/${encodeURIComponent(docId)}`, {
-      next: { revalidate: 30 },
+      next: { revalidate: 120 },
     });
     if (!res.ok) return null;
     const json = await res.json();
@@ -86,7 +86,7 @@ export function parseFirestoreDocument(doc: any): Product | null {
 export const getProductByIdRest = cache(async (id: string): Promise<Product | null> => {
   try {
     const res = await fetch(`${FIRESTORE_BASE}/products/${encodeURIComponent(id)}`, {
-      next: { revalidate: 30 },
+      next: { revalidate: 120 },
     });
     if (!res.ok) return null;
     const json = await res.json();
@@ -107,7 +107,7 @@ export const getAllProductsRest = cache(async (forceFresh = false): Promise<Prod
   try {
     const res = await fetch(
       `${FIRESTORE_BASE}/products?pageSize=200`,
-      forceFresh ? { cache: 'no-store' } : { next: { revalidate: 30 } }
+      forceFresh ? { cache: 'no-store' } : { next: { revalidate: 120 } }
     );
     if (!res.ok) return [];
     const json = await res.json();

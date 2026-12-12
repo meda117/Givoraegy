@@ -41,7 +41,6 @@ export function ProductCard({ product, locale }: ProductCardProps) {
           {/* Main Image Link */}
           <Link
             href={`/${locale}/products/${slug}`}
-            prefetch={false}
             onClick={() =>
               trackPixelSelectItem(product.mainCategory || 'Catalog', {
                 id: product.id,
@@ -132,7 +131,6 @@ export function ProductCard({ product, locale }: ProductCardProps) {
           {/* Desktop Hover Action Banner */}
           <Link
             href={`/${locale}/products/${slug}`}
-            prefetch={false}
             className={cn(
               'hidden sm:flex absolute bottom-0 inset-x-0 py-3 text-sm font-extrabold text-center',
               'bg-black text-white dark:bg-white dark:text-black',
@@ -161,7 +159,7 @@ export function ProductCard({ product, locale }: ProductCardProps) {
               )}
             </div>
           )}
-          <Link href={`/${locale}/products/${slug}`} prefetch={false}>
+          <Link href={`/${locale}/products/${slug}`}>
             <h3 className="text-[13px] sm:text-base font-extrabold text-[var(--text-main)] hover:opacity-75 transition-opacity line-clamp-2 leading-snug tracking-tight">
               {name}
             </h3>
@@ -196,7 +194,6 @@ export function ProductCard({ product, locale }: ProductCardProps) {
         {/* Quick View / Order Link */}
         <Link
           href={`/${locale}/products/${slug}`}
-          prefetch={false}
           className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-[11px] sm:text-xs font-extrabold hover:opacity-90 active:scale-[0.97] transition-all flex-shrink-0"
         >
           <span>{locale === 'ar' ? 'طلب' : 'Order'}</span>

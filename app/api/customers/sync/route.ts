@@ -158,26 +158,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, profile: profilePayload });
     }
 
-    // Zero-Admin-SDK path: Firestore REST API authenticated with the customer's verified Firebase ID token!
-    if (username && username.length >= 3) {
-      const existingUname = await restGetDoc(COLLECTIONS.USERNAMES, username, idToken).catch(() => null);
-      if (existingUname && existingUname.uid && existingUname.uid !== uid) {
-        return NextResponse.json(
-          { success: false, error: 'اسم المستخدم مستخدم بالفعل، اختر اسماً آخر.' },
-          { status: 409 }
-        );
-      }
-      await restSetDoc(
-        COLLECTIONS.USERNAMES,
-        username,
-        { uid, username, email, updatedAt: nowIso },
-        idToken,
-        false
-      ).catch(() => {});
+    // Zero-Admin-SDK fast path: run username & customer reads in parallel!
+    const [existingUname, existingCustomerDoc] = await Promise.all([
+      username && username.length >= 3
+        ? restGetDoc(COLLECTIONS.USERNAMES, username, idToken).catch(() => null)
+        : Promise.resolve(null),
+      restGetDoc(COLLECTIONS.CUSTOMERS, uid, idToken).catch(() => null),
+    ]);
+
+    if (username && username.length >= 3 && existingUname && existingUname.uid && existingUname.uid !== uid) {
+      return NextResponse.json(
+        { success: false, error: 'اسم المستخدم مستخدم بالفعل، اختر اسماً آخر.' },
+        { status: 409 }
+      );
     }
 
-    const existingData: Record<string, any> =
-      (await restGetDoc(COLLECTIONS.CUSTOMERS, uid, idToken).catch(() => null)) || {};
+    const existingData: Record<string, any> = existingCustomerDoc || {};
     const profilePayload: Record<string, any> = {
       uid,
       email: email || existingData.email || '',
@@ -201,7 +197,18 @@ export async function POST(req: NextRequest) {
       updatedAt: nowIso,
     };
 
-    await restSetDoc(COLLECTIONS.CUSTOMERS, uid, profilePayload, idToken, true);
+    await Promise.all([
+      restSetDoc(COLLECTIONS.CUSTOMERS, uid, profilePayload, idToken, true),
+      username && username.length >= 3
+        ? restSetDoc(
+            COLLECTIONS.USERNAMES,
+            username,
+            { uid, username, email, updatedAt: nowIso },
+            idToken,
+            false
+          ).catch(() => {})
+        : Promise.resolve(),
+    ]);
     return NextResponse.json({ success: true, profile: profilePayload });
   } catch (err: any) {
     console.error('[API /customers/sync] Error:', err);

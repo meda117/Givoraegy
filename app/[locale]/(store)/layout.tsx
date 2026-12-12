@@ -8,15 +8,13 @@ import { PushOptInBanner } from '@/components/store/pwa/push-opt-in-banner';
 import { MobileBottomNav } from '@/components/store/pwa/mobile-bottom-nav';
 import { MarketingPixelScripts } from '@/components/store/marketing/pixel-scripts';
 import { StoreDeferredOverlays } from '@/components/store/layout/deferred-overlays';
-import type { SocialProofProductItem } from '@/components/store/marketing/social-proof-toast';
 import { TrafficTracker } from '@/components/store/analytics/traffic-tracker';
 import { AbandonedCartTracker } from '@/components/store/analytics/abandoned-cart-tracker';
-import { getWebsiteSettingRest, getAllProductsRest } from '@/lib/firebase/rest';
-import { getPreferredProductSlug } from '@/lib/utils/short-slug';
+import { getWebsiteSettingRest } from '@/lib/firebase/rest';
 import type { MarketingPixelsConfig } from '@/lib/marketing/pixels';
 import type { MainCategoryConfig } from '@/types';
 
-export const revalidate = 30;
+export const revalidate = 120;
 
 export interface StoreGlobalSettings {
   siteNameAr?: string;
@@ -44,12 +42,11 @@ export default async function StoreLayout({
   const loc = locale === 'en' ? 'en' : 'ar';
   const isAr = loc === 'ar';
 
-  const [initialAnnouncement, initialGlobal, initialPixels, mainCatsDoc, catalogProducts] = await Promise.all([
+  const [initialAnnouncement, initialGlobal, initialPixels, mainCatsDoc] = await Promise.all([
     getWebsiteSettingRest<AnnouncementBarConfig>('announcement_bar'),
     getWebsiteSettingRest<StoreGlobalSettings>('global'),
     getWebsiteSettingRest<MarketingPixelsConfig>('pixels'),
     getWebsiteSettingRest<{ items?: MainCategoryConfig[] }>('main_categories'),
-    getAllProductsRest().catch(() => []),
   ]);
 
   const initialCategories =
@@ -58,21 +55,6 @@ export default async function StoreLayout({
           .filter((c) => c.isVisible !== false)
           .sort((a, b) => (a.order || 0) - (b.order || 0))
       : undefined;
-
-  const socialProofProducts: SocialProofProductItem[] = catalogProducts
-    .map((p) => {
-      const cover = p.images?.find((img) => img.isCover)?.url || p.images?.[0]?.url || '';
-      const nameAr = typeof p.name === 'object' ? p.name?.ar || p.name?.en || '' : String(p.name || '');
-      const nameEn = typeof p.name === 'object' ? p.name?.en || p.name?.ar || '' : String(p.name || '');
-      return {
-        id: p.id,
-        nameAr,
-        nameEn,
-        slug: getPreferredProductSlug(p),
-        image: typeof cover === 'string' ? cover : '',
-      };
-    })
-    .filter((p) => Boolean(p.nameAr) && Boolean(p.slug));
 
   if (initialGlobal?.maintenanceMode === true) {
     return (
@@ -160,7 +142,6 @@ export default async function StoreLayout({
       <StoreDeferredOverlays
         requireExplicitConsent={Boolean(initialPixels?.requireExplicitConsent)}
         socialProofEnabled={initialGlobal?.socialProofEnabled !== false}
-        socialProofProducts={socialProofProducts}
         initialGlobal={initialGlobal}
       />
       <MobileBottomNav initialCategories={initialCategories} />

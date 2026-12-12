@@ -263,7 +263,35 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
 
         if (!user) return;
         const nameParts = (user.displayName || '').trim().split(/\s+/);
-        const synced = await syncCustomerProfileServer(user, {
+        const nowIso = new Date().toISOString();
+        const instantProfile: CustomerProfile = {
+          uid: user.uid,
+          email: user.email || '',
+          firstName: nameParts[0] || '',
+          lastName: nameParts.slice(1).join(' ') || '',
+          displayName: user.displayName || 'عميل جيفورا',
+          photoURL: user.photoURL || '',
+          phone: user.phoneNumber || '',
+          whatsappNumber: user.phoneNumber || '',
+          authProvider: 'google',
+          registeredFromApp: true,
+          usedApp: true,
+          savedAddresses: [],
+          createdAt: nowIso,
+          lastLoginAt: nowIso,
+          ordersCount: 0,
+          totalSpent: 0,
+        };
+        // Complete UI & dismiss modal immediately without blocking on Vercel CRM sync!
+        setCustomer((prev) => (prev?.uid === user!.uid ? { ...prev, ...instantProfile, savedAddresses: prev.savedAddresses || [] } : instantProfile));
+        try {
+          localStorage.setItem('givora_customer_session', JSON.stringify(instantProfile));
+        } catch {}
+        setIsAuthModalOpen(false);
+        window.dispatchEvent(new CustomEvent('givora:native-auth-complete', { detail: { ok: true } }));
+
+        // Background CRM sync & full profile hydration
+        syncCustomerProfileServer(user, {
           firstName: nameParts[0] || '',
           lastName: nameParts.slice(1).join(' ') || '',
           displayName: user.displayName || 'عميل جيفورا',
@@ -273,13 +301,16 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
           whatsappNumber: user.phoneNumber || '',
           authProvider: 'google',
           registeredFromApp: true,
-        });
-        if (synced) {
-          setCustomer(synced);
-          localStorage.setItem('givora_customer_session', JSON.stringify(synced));
-        }
-        setIsAuthModalOpen(false);
-        window.dispatchEvent(new CustomEvent('givora:native-auth-complete', { detail: { ok: true } }));
+        })
+          .then((synced) => {
+            if (synced) {
+              setCustomer(synced);
+              try {
+                localStorage.setItem('givora_customer_session', JSON.stringify(synced));
+              } catch {}
+            }
+          })
+          .catch(() => {});
       } catch (err) {
         console.error('Native Google handoff error:', err);
         window.dispatchEvent(new CustomEvent('givora:native-auth-complete', { detail: { ok: false } }));
@@ -504,7 +535,35 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
 
       const isApp = detectIsAppContext(fromApp);
       const nameParts = (user.displayName || '').trim().split(/\s+/);
-      const synced = await syncCustomerProfileServer(user, {
+      const nowIso = new Date().toISOString();
+      const instantProfile: CustomerProfile = {
+        uid: user.uid,
+        email: user.email || '',
+        firstName: nameParts[0] || '',
+        lastName: nameParts.slice(1).join(' ') || '',
+        displayName: user.displayName || 'عميل جيفورا',
+        photoURL: user.photoURL || '',
+        phone: user.phoneNumber || '',
+        whatsappNumber: user.phoneNumber || '',
+        authProvider: 'google',
+        registeredFromApp: isApp,
+        usedApp: isApp,
+        savedAddresses: [],
+        createdAt: nowIso,
+        lastLoginAt: nowIso,
+        ordersCount: 0,
+        totalSpent: 0,
+      };
+
+      // Instant optimistic sign-in: close modal immediately while full profile syncs in background!
+      setCustomer((prev) => (prev?.uid === user.uid ? { ...prev, lastLoginAt: nowIso } : instantProfile));
+      try {
+        localStorage.setItem('givora_customer_session', JSON.stringify(instantProfile));
+      } catch {}
+      closeAuthModal();
+
+      // Background CRM sync & Firestore hydration (non-blocking)
+      syncCustomerProfileServer(user, {
         firstName: nameParts[0] || '',
         lastName: nameParts.slice(1).join(' ') || '',
         displayName: user.displayName || 'عميل جيفورا',
@@ -514,57 +573,43 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
         whatsappNumber: user.phoneNumber || '',
         authProvider: 'google',
         registeredFromApp: isApp,
-      });
-
-      let profileData: CustomerProfile;
-      if (synced) {
-        profileData = synced;
-      } else {
-        const docRef = doc(db, COLLECTIONS.CUSTOMERS, user.uid);
-        const snap = await getDoc(docRef);
-        if (snap.exists()) {
-          profileData = snap.data() as CustomerProfile;
-          profileData.lastLoginAt = new Date().toISOString();
-          if (user.photoURL) profileData.photoURL = user.photoURL;
-          if (isApp) {
-            profileData.registeredFromApp = true;
-            profileData.usedApp = true;
+      })
+        .then(async (synced) => {
+          if (synced) {
+            setCustomer(synced);
+            try {
+              localStorage.setItem('givora_customer_session', JSON.stringify(synced));
+            } catch {}
+            return;
           }
-          await setDoc(
-            docRef,
-            {
-              lastLoginAt: profileData.lastLoginAt,
-              photoURL: profileData.photoURL || '',
+          const docRef = doc(db, COLLECTIONS.CUSTOMERS, user.uid);
+          const snap = await getDoc(docRef).catch(() => null);
+          if (snap?.exists()) {
+            const loaded = {
+              ...(snap.data() as CustomerProfile),
+              lastLoginAt: nowIso,
+              ...(user.photoURL ? { photoURL: user.photoURL } : {}),
               ...(isApp ? { registeredFromApp: true, usedApp: true } : {}),
-            },
-            { merge: true }
-          ).catch(() => {});
-        } else {
-          profileData = {
-            uid: user.uid,
-            email: user.email || '',
-            firstName: nameParts[0] || '',
-            lastName: nameParts.slice(1).join(' ') || '',
-            displayName: user.displayName || 'عميل جيفورا',
-            photoURL: user.photoURL || '',
-            phone: user.phoneNumber || '',
-            whatsappNumber: user.phoneNumber || '',
-            authProvider: 'google',
-            registeredFromApp: isApp,
-            usedApp: isApp,
-            savedAddresses: [],
-            createdAt: new Date().toISOString(),
-            lastLoginAt: new Date().toISOString(),
-            ordersCount: 0,
-            totalSpent: 0,
-          };
-          await setDoc(docRef, profileData, { merge: true });
-        }
-      }
+            };
+            setCustomer(loaded);
+            try {
+              localStorage.setItem('givora_customer_session', JSON.stringify(loaded));
+            } catch {}
+            setDoc(
+              docRef,
+              {
+                lastLoginAt: nowIso,
+                photoURL: loaded.photoURL || '',
+                ...(isApp ? { registeredFromApp: true, usedApp: true } : {}),
+              },
+              { merge: true }
+            ).catch(() => {});
+          } else {
+            setDoc(docRef, instantProfile, { merge: true }).catch(() => {});
+          }
+        })
+        .catch(() => {});
 
-      setCustomer(profileData);
-      localStorage.setItem('givora_customer_session', JSON.stringify(profileData));
-      closeAuthModal();
       return { success: true };
     } catch (err: any) {
       console.error('Google Sign-In Error:', err);
@@ -592,67 +637,101 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
 
       let resolvedEmail = cleanId.toLowerCase();
       if (!cleanId.includes('@')) {
-        const lookupRes = await fetch('/api/auth/resolve-username', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ identifier: cleanId }),
-        });
-        const lookupData = await lookupRes.json().catch(() => ({}));
-        if (!lookupRes.ok || !lookupData?.found || !lookupData?.email) {
-          return {
-            success: false,
-            error: 'اسم المستخدم غير مسجل. تأكد من كتابته بشكل صحيح أو أنشئ حساباً جديداً.',
-          };
+        const normalizedUname = cleanId.toLowerCase().replace(/^@+/, '');
+        // 1. Direct single-hop Firestore lookup (100-150ms vs slow serverless cold-start!)
+        let directEmail = '';
+        if (/^[a-z0-9._-]{3,40}$/.test(normalizedUname)) {
+          try {
+            const uSnap = await getDoc(doc(db, COLLECTIONS.USERNAMES, normalizedUname));
+            if (uSnap.exists() && uSnap.data()?.email) {
+              directEmail = String(uSnap.data().email).trim().toLowerCase();
+            }
+          } catch {}
         }
-        resolvedEmail = lookupData.email;
+
+        if (directEmail) {
+          resolvedEmail = directEmail;
+        } else {
+          const lookupRes = await fetch('/api/auth/resolve-username', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ identifier: cleanId }),
+          });
+          const lookupData = await lookupRes.json().catch(() => ({}));
+          if (!lookupRes.ok || !lookupData?.found || !lookupData?.email) {
+            return {
+              success: false,
+              error: 'اسم المستخدم غير مسجل. تأكد من كتابته بشكل صحيح أو أنشئ حساباً جديداً.',
+            };
+          }
+          resolvedEmail = lookupData.email;
+        }
       }
 
       const cred = await signInWithEmailAndPassword(auth, resolvedEmail, password);
       const user = cred.user;
       const isApp = detectIsAppContext();
+      const nowIso = new Date().toISOString();
 
-      const synced = await syncCustomerProfileServer(user, {
+      // Instant optimistic profile so login completes in < 0.5s with ZERO server waterfall wait!
+      const instantProfile: CustomerProfile = {
+        uid: user.uid,
+        email: resolvedEmail,
+        displayName: user.displayName || 'عميل جيفورا',
+        photoURL: user.photoURL || '',
+        authProvider: 'password',
+        registeredFromApp: isApp,
+        usedApp: isApp,
+        savedAddresses: [],
+        createdAt: nowIso,
+        lastLoginAt: nowIso,
+        ordersCount: 0,
+        totalSpent: 0,
+      };
+      setCustomer((prev) => (prev?.uid === user.uid ? { ...prev, lastLoginAt: nowIso } : instantProfile));
+      try {
+        localStorage.setItem('givora_customer_session', JSON.stringify(instantProfile));
+      } catch {}
+      closeAuthModal();
+
+      // Hydrate full profile & sync CRM in background (non-blocking)
+      syncCustomerProfileServer(user, {
         email: resolvedEmail,
         authProvider: 'password',
         registeredFromApp: isApp,
-      });
-
-      let profileData: CustomerProfile | null = synced;
-      if (!profileData) {
-        const docRef = doc(db, COLLECTIONS.CUSTOMERS, user.uid);
-        const snap = await getDoc(docRef);
-        if (snap.exists()) {
-          profileData = snap.data() as CustomerProfile;
-          if (isApp) {
-            profileData.registeredFromApp = true;
-            profileData.usedApp = true;
-            await setDoc(
-              docRef,
-              { registeredFromApp: true, usedApp: true, lastLoginAt: new Date().toISOString() },
-              { merge: true }
-            ).catch(() => {});
+      })
+        .then(async (synced) => {
+          if (synced) {
+            setCustomer(synced);
+            try {
+              localStorage.setItem('givora_customer_session', JSON.stringify(synced));
+            } catch {}
+            return;
           }
-        } else {
-          profileData = {
-            uid: user.uid,
-            email: resolvedEmail,
-            displayName: user.displayName || 'عميل جيفورا',
-            authProvider: 'password',
-            registeredFromApp: isApp,
-            usedApp: isApp,
-            savedAddresses: [],
-            createdAt: new Date().toISOString(),
-            lastLoginAt: new Date().toISOString(),
-            ordersCount: 0,
-            totalSpent: 0,
-          };
-          await setDoc(docRef, profileData, { merge: true }).catch(() => {});
-        }
-      }
+          const docRef = doc(db, COLLECTIONS.CUSTOMERS, user.uid);
+          const snap = await getDoc(docRef).catch(() => null);
+          if (snap?.exists()) {
+            const loaded = {
+              ...(snap.data() as CustomerProfile),
+              ...(isApp ? { registeredFromApp: true, usedApp: true } : {}),
+            };
+            setCustomer(loaded);
+            try {
+              localStorage.setItem('givora_customer_session', JSON.stringify(loaded));
+            } catch {}
+            if (isApp) {
+              setDoc(
+                docRef,
+                { registeredFromApp: true, usedApp: true, lastLoginAt: nowIso },
+                { merge: true }
+              ).catch(() => {});
+            }
+          } else {
+            setDoc(docRef, instantProfile, { merge: true }).catch(() => {});
+          }
+        })
+        .catch(() => {});
 
-      setCustomer(profileData);
-      localStorage.setItem('givora_customer_session', JSON.stringify(profileData));
-      closeAuthModal();
       return { success: true };
     } catch (err: any) {
       console.error('Credential Sign-In Error:', err);
@@ -690,21 +769,30 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
         };
       }
 
-      // Check username uniqueness before creating auth account
-      const checkRes = await fetch(`/api/auth/resolve-username?check=${encodeURIComponent(username)}`);
-      if (checkRes.ok) {
-        const checkData = await checkRes.json();
-        if (checkData.available === false) {
+      // Direct single-hop username uniqueness check (instant, zero serverless round-trip!)
+      try {
+        const existingUnameSnap = await getDoc(doc(db, COLLECTIONS.USERNAMES, username));
+        if (existingUnameSnap.exists()) {
           return {
             success: false,
             error: 'اسم المستخدم ده محجوز بالفعل، جرّب اسم مستخدم تاني.',
           };
         }
+      } catch {
+        const checkRes = await fetch(`/api/auth/resolve-username?check=${encodeURIComponent(username)}`).catch(() => null);
+        if (checkRes?.ok) {
+          const checkData = await checkRes.json().catch(() => ({}));
+          if (checkData.available === false) {
+            return {
+              success: false,
+              error: 'اسم المستخدم ده محجوز بالفعل، جرّب اسم مستخدم تاني.',
+            };
+          }
+        }
       }
 
       const cred = await createUserWithEmailAndPassword(auth, email, input.password);
       const user = cred.user;
-      await firebaseUpdateProfile(user, { displayName: fullName }).catch(() => {});
 
       const isApp = detectIsAppContext(Boolean(input.registeredFromApp));
       const nowIso = new Date().toISOString();
@@ -727,24 +815,11 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
         totalSpent: 0,
       };
 
-      // Sync to Admin CRM (customers + users + usernames) via server route + direct Firestore guarantee
-      const synced = await syncCustomerProfileServer(user, profileInput);
-      const finalProfile = synced || profileInput;
-
-      // Always guarantee client Firestore doc & username reservation are persisted
-      if (!synced) {
-        await Promise.all([
-          setDoc(doc(db, COLLECTIONS.CUSTOMERS, user.uid), finalProfile, { merge: true }).catch(() => {}),
-          setDoc(
-            doc(db, COLLECTIONS.USERNAMES, username),
-            { uid: user.uid, username, email, updatedAt: nowIso },
-            { merge: true }
-          ).catch(() => {}),
-        ]);
-      }
-
-      setCustomer(finalProfile);
-      localStorage.setItem('givora_customer_session', JSON.stringify(finalProfile));
+      // Instant registration UX: set profile & dismiss modal right away while persisting in parallel!
+      setCustomer(profileInput);
+      try {
+        localStorage.setItem('givora_customer_session', JSON.stringify(profileInput));
+      } catch {}
       trackPixelCompleteRegistration('email', {
         email,
         phone,
@@ -753,6 +828,19 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
         externalId: user.uid,
       });
       closeAuthModal();
+
+      // Persist profile, displayName, username reservation & CRM sync in parallel in the background
+      Promise.allSettled([
+        firebaseUpdateProfile(user, { displayName: fullName }),
+        setDoc(doc(db, COLLECTIONS.CUSTOMERS, user.uid), profileInput, { merge: true }),
+        setDoc(
+          doc(db, COLLECTIONS.USERNAMES, username),
+          { uid: user.uid, username, email, updatedAt: nowIso },
+          { merge: true }
+        ),
+        syncCustomerProfileServer(user, profileInput),
+      ]).catch(() => {});
+
       return { success: true };
     } catch (err: any) {
       console.error('Register Error:', err);

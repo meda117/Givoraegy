@@ -1,9 +1,11 @@
+import { Suspense } from 'react';
 import type { Metadata, Viewport } from 'next';
 import { notFound } from 'next/navigation';
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages } from 'next-intl/server';
 import { ToastProvider } from '@/components/ui/toast';
 import { ThemeProvider } from '@/components/shared/theme-provider';
+import { NavigationProgress } from '@/components/shared/navigation-progress';
 import { CustomerAuthProvider } from '@/lib/store/customer-auth-context';
 import { PwaProvider } from '@/lib/store/pwa-context';
 import { NativeAndroidBridge } from '@/components/store/pwa/native-bridge';
@@ -169,6 +171,9 @@ export default async function LocaleLayout({ children, params }: Props) {
           <CustomerAuthProvider>
             <PwaProvider initialAppPromoEnabled={initialAppPromoEnabled}>
               <NextIntlClientProvider messages={messages} locale={locale}>
+                <Suspense fallback={null}>
+                  <NavigationProgress />
+                </Suspense>
                 {children}
                 <NativeAndroidBridge />
                 <RootDeferredOverlays locale={locale as 'ar' | 'en'} />

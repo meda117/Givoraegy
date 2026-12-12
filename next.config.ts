@@ -86,7 +86,7 @@ const nextConfig: NextConfig = {
     const publicSwrHeaders = [
       {
         key: 'Cache-Control',
-        value: 'public, max-age=0, s-maxage=30, stale-while-revalidate=120',
+        value: 'public, max-age=0, s-maxage=120, stale-while-revalidate=300',
       },
     ];
     const privateNoCacheHeaders = [
@@ -118,18 +118,22 @@ const nextConfig: NextConfig = {
       { source: '/icon.svg', headers: immutableAssetHeaders },
       { source: '/favicon.ico', headers: immutableAssetHeaders },
       { source: '/banners/:path*', headers: immutableAssetHeaders },
-      // Default storefront pages: allow bfcache & fast revalidation without stale caching
-      { source: '/:locale(ar|en)/:path*', headers: privateNoCacheHeaders },
-      // Public catalog & home routes: ultra-fast 30s Vercel Edge CDN + SWR (instant load in Egypt & Android APK!)
+      // Default storefront pages: fast Edge CDN + SWR for public pages (overridden below for personal/cart/admin routes)
+      { source: '/:locale(ar|en)/:path*', headers: publicSwrHeaders },
       { source: '/:locale(ar|en)', headers: publicSwrHeaders },
-      { source: '/:locale(ar|en)/products/:path*', headers: publicSwrHeaders },
-      { source: '/:locale(ar|en)/trending-gifts', headers: publicSwrHeaders },
-      { source: '/:locale(ar|en)/gift-boxes', headers: publicSwrHeaders },
+      // Personal / transactional storefront routes: strictly private no-cache
+      { source: '/:locale(ar|en)/cart', headers: privateNoCacheHeaders },
+      { source: '/:locale(ar|en)/checkout', headers: privateNoCacheHeaders },
+      { source: '/:locale(ar|en)/account', headers: privateNoCacheHeaders },
+      { source: '/:locale(ar|en)/account/:path*', headers: privateNoCacheHeaders },
+      { source: '/:locale(ar|en)/track-order', headers: privateNoCacheHeaders },
       // Sensitive / dynamic routes: strictly no-store
       { source: '/:locale(ar|en)/admin', headers: noStoreHeaders },
       { source: '/:locale(ar|en)/admin/:path*', headers: noStoreHeaders },
       { source: '/:locale(ar|en)/auth/:path*', headers: noStoreHeaders },
       { source: '/api/:path*', headers: noStoreHeaders },
+      // Cached lightweight public social proof endpoint
+      { source: '/api/store/social-proof', headers: publicSwrHeaders },
       {
         source: '/sw.js',
         headers: [

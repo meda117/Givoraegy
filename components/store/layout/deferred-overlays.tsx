@@ -41,12 +41,12 @@ export function RootDeferredOverlays({ locale }: { locale: 'ar' | 'en' }) {
 export function StoreDeferredOverlays({
   requireExplicitConsent,
   socialProofEnabled,
-  socialProofProducts,
+  socialProofProducts = [],
   initialGlobal,
 }: {
   requireExplicitConsent: boolean;
   socialProofEnabled: boolean;
-  socialProofProducts: SocialProofProductItem[];
+  socialProofProducts?: SocialProofProductItem[];
   initialGlobal?: StoreGlobalSettings | null;
 }) {
   return (
