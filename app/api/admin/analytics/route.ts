@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminSession, verifyFirebaseIdToken } from '@/lib/firebase/admin-auth';
+import { COLLECTIONS } from '@/lib/firebase/collections';
 import {
   extractBearerToken,
   restGetDoc,
@@ -12,6 +13,13 @@ import {
   shiftDateString,
   type TrafficSourceKey,
 } from '@/lib/analytics/sources';
+import {
+  buildProductCostMap,
+  computeOrderFinancials,
+  isRevenueEligibleOrder,
+  resolveItemUnitCost,
+  roundMoney,
+} from '@/lib/orders/financials';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -71,10 +79,94 @@ function normalizeDayDoc(date: string, doc: Record<string, any> | null) {
   };
 }
 
+interface ProfitSummaryBucket {
+  ordersCount: number;
+  itemsSold: number;
+  /** Product sales strictly EXCLUDING shipping fees */
+  productSales: number;
+  /** Shipping fees charged for courier (tracked separately!) */
+  shippingFeesTotal: number;
+  /** Total product cost (COGS) */
+  totalCost: number;
+  /** Net profit = productSales - totalCost */
+  netProfit: number;
+  /** Net profit margin % */
+  profitMarginPct: number;
+  /** Customer deposits transferred toward product price */
+  collectedDeposits: number;
+  /** Shipping fees already transferred by customers */
+  collectedShipping: number;
+  /** Total remaining cash due on delivery */
+  remainingCod: number;
+  /** Count of orders missing product costPrice on at least 1 item */
+  ordersMissingCost: number;
+}
+
+function createEmptyBucket(): ProfitSummaryBucket {
+  return {
+    ordersCount: 0,
+    itemsSold: 0,
+    productSales: 0,
+    shippingFeesTotal: 0,
+    totalCost: 0,
+    netProfit: 0,
+    profitMarginPct: 0,
+    collectedDeposits: 0,
+    collectedShipping: 0,
+    remainingCod: 0,
+    ordersMissingCost: 0,
+  };
+}
+
+function finalizeBucket(b: ProfitSummaryBucket): ProfitSummaryBucket {
+  b.productSales = roundMoney(b.productSales);
+  b.shippingFeesTotal = roundMoney(b.shippingFeesTotal);
+  b.totalCost = roundMoney(b.totalCost);
+  b.netProfit = roundMoney(b.productSales - b.totalCost);
+  b.profitMarginPct =
+    b.productSales > 0 ? Math.round((b.netProfit / b.productSales) * 1000) / 10 : 0;
+  b.collectedDeposits = roundMoney(b.collectedDeposits);
+  b.collectedShipping = roundMoney(b.collectedShipping);
+  b.remainingCod = roundMoney(b.remainingCod);
+  return b;
+}
+
+interface OrderProfitRow {
+  id: string;
+  orderNumber: string;
+  createdAt: string;
+  date: string;
+  customerName: string;
+  status: string;
+  itemsCount: number;
+  productSales: number;
+  shippingAmount: number;
+  shippingFeePaid: boolean;
+  depositPaid: boolean;
+  depositAmount: number;
+  remainingProductDue: number;
+  remainingAmountDue: number;
+  totalCost: number;
+  netProfit: number;
+  profitMarginPct: number;
+  hasCostData: boolean;
+}
+
+interface ProductProfitRow {
+  key: string;
+  nameAr: string;
+  nameEn: string;
+  unitsSold: number;
+  sales: number;
+  cost: number;
+  netProfit: number;
+  profitMarginPct: number;
+}
+
 /**
  * GET /api/admin/analytics?date=YYYY-MM-DD&days=14
- * Returns live daily & all-time traffic stats, source attribution (TikTok, Facebook, Instagram,
- * Google, WhatsApp, App, Direct, Other), historical calendar lookup, and daily trend series.
+ * Returns live daily & all-time traffic stats, source attribution, AND comprehensive
+ * Sales (ex-shipping) + COGS + Net Profit analytics with historical date lookup.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -107,10 +199,12 @@ export async function GET(req: NextRequest) {
     const selectedDate = /^\d{4}-\d{2}-\d{2}$/.test(reqDate) ? reqDate : todayStr;
     const daysParam = Math.min(30, Math.max(7, Number(searchParams.get('days')) || 14));
 
-    // Fetch all daily docs + totals doc in parallel
-    const [allDailyDocs, totalsDoc] = await Promise.all([
+    // Fetch daily traffic docs + totals + orders + products in parallel
+    const [allDailyDocs, totalsDoc, allOrders, allProducts] = await Promise.all([
       restListCollection('analytics_daily', token, 300).catch(() => []),
       restGetDoc('analytics_meta', 'totals', token).catch(() => null),
+      restListCollection(COLLECTIONS.ORDERS, token, 300).catch(() => []),
+      restListCollection(COLLECTIONS.PRODUCTS, token, 300).catch(() => []),
     ]);
 
     const dayMap = new Map<string, Record<string, any>>();
@@ -121,26 +215,175 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const availableDates = Array.from(dayMap.keys()).sort((a, b) => b.localeCompare(a));
+    // Build live product cost map so BOTH new and historical orders compute accurate Net Profit!
+    const productCostMap = buildProductCostMap(allProducts);
+
+    // Aggregate financials by Cairo calendar date (YYYY-MM-DD) & all-time
+    const finByDate = new Map<string, ProfitSummaryBucket>();
+    const finTotals = createEmptyBucket();
+    const orderRowsSelectedDay: OrderProfitRow[] = [];
+    const orderRowsAllTime: OrderProfitRow[] = [];
+
+    const prodMapAll = new Map<string, ProductProfitRow>();
+    const prodMapSelectedDay = new Map<string, ProductProfitRow>();
+
+    const addOrderToBucket = (bucket: ProfitSummaryBucket, fin: ReturnType<typeof computeOrderFinancials>, pcs: number) => {
+      bucket.ordersCount += 1;
+      bucket.itemsSold += pcs;
+      bucket.productSales += fin.productSales;
+      bucket.shippingFeesTotal += fin.shippingAmount;
+      bucket.totalCost += fin.totalCost;
+      bucket.collectedDeposits += fin.depositAmount;
+      bucket.collectedShipping += fin.shippingPaidAmount;
+      bucket.remainingCod += fin.remainingAmountDue;
+      if (fin.missingCostItemsCount > 0) bucket.ordersMissingCost += 1;
+    };
+
+    const addItemsToProductMap = (
+      target: Map<string, ProductProfitRow>,
+      order: Record<string, any>,
+      discountRatio: number
+    ) => {
+      const items = Array.isArray(order.items) ? order.items : [];
+      for (const it of items) {
+        const qty = Math.max(1, Number(it?.quantity) || 1);
+        const unitSell = (Number(it?.unitPrice ?? it?.price) || 0) + (Number(it?.customizationPrice) || 0);
+        const lineSales = roundMoney(qty * unitSell * discountRatio);
+        const unitCost = resolveItemUnitCost(it, productCostMap);
+        const lineCost = roundMoney(qty * unitCost);
+
+        const nameAr =
+          typeof it?.productName === 'object'
+            ? it.productName?.ar || it.productName?.en || 'منتج'
+            : typeof it?.name === 'object'
+            ? it.name?.ar || it.name?.en || 'منتج'
+            : String(it?.productName || it?.name || 'منتج');
+        const nameEn =
+          typeof it?.productName === 'object'
+            ? it.productName?.en || it.productName?.ar || 'Product'
+            : typeof it?.name === 'object'
+            ? it.name?.en || it.name?.ar || 'Product'
+            : String(it?.productName || it?.name || 'Product');
+
+        const key = String(it?.productId || it?.id || nameAr).trim();
+        const existing = target.get(key) || {
+          key,
+          nameAr,
+          nameEn,
+          unitsSold: 0,
+          sales: 0,
+          cost: 0,
+          netProfit: 0,
+          profitMarginPct: 0,
+        };
+        existing.unitsSold += qty;
+        existing.sales = roundMoney(existing.sales + lineSales);
+        existing.cost = roundMoney(existing.cost + lineCost);
+        existing.netProfit = roundMoney(existing.sales - existing.cost);
+        existing.profitMarginPct =
+          existing.sales > 0 ? Math.round((existing.netProfit / existing.sales) * 1000) / 10 : 0;
+        target.set(key, existing);
+      }
+    };
+
+    // Sort orders newest first
+    const sortedOrders = [...allOrders].sort(
+      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+    );
+
+    const orderDateSet = new Set<string>();
+
+    for (const order of sortedOrders) {
+      if (!isRevenueEligibleOrder(order?.status)) continue;
+
+      const createdDate = order?.createdAt
+        ? getCairoDateString(new Date(order.createdAt))
+        : todayStr;
+      orderDateSet.add(createdDate);
+
+      const fin = computeOrderFinancials(order, productCostMap);
+      const items = Array.isArray(order.items) ? order.items : [];
+      const pieces = items.reduce((s: number, i: any) => s + Math.max(1, Number(i?.quantity) || 1), 0);
+      const discountRatio = fin.subtotal > 0 ? fin.productSales / fin.subtotal : 1;
+
+      if (!finByDate.has(createdDate)) {
+        finByDate.set(createdDate, createEmptyBucket());
+      }
+      addOrderToBucket(finByDate.get(createdDate)!, fin, pieces);
+      addOrderToBucket(finTotals, fin, pieces);
+
+      addItemsToProductMap(prodMapAll, order, discountRatio);
+      if (createdDate === selectedDate) {
+        addItemsToProductMap(prodMapSelectedDay, order, discountRatio);
+      }
+
+      const row: OrderProfitRow = {
+        id: String(order.id || ''),
+        orderNumber: String(order.orderNumber || order.id || ''),
+        createdAt: String(order.createdAt || ''),
+        date: createdDate,
+        customerName: String(
+          order.customerName || order.shippingAddress?.fullName || order.customer?.name || 'عميل جيفورا'
+        ),
+        status: String(order.status || 'new'),
+        itemsCount: pieces,
+        productSales: fin.productSales,
+        shippingAmount: fin.shippingAmount,
+        shippingFeePaid: fin.shippingFeePaid,
+        depositPaid: fin.depositPaid,
+        depositAmount: fin.depositAmount,
+        remainingProductDue: fin.remainingProductDue,
+        remainingAmountDue: fin.remainingAmountDue,
+        totalCost: fin.totalCost,
+        netProfit: fin.netProfit,
+        profitMarginPct: fin.profitMarginPct,
+        hasCostData: fin.hasCostData,
+      };
+
+      if (createdDate === selectedDate) {
+        orderRowsSelectedDay.push(row);
+      }
+      if (orderRowsAllTime.length < 30) {
+        orderRowsAllTime.push(row);
+      }
+    }
+
+    // Finalize all financial buckets
+    for (const bucket of finByDate.values()) {
+      finalizeBucket(bucket);
+    }
+    finalizeBucket(finTotals);
+
+    const getFinDay = (dateStr: string): ProfitSummaryBucket =>
+      finByDate.get(dateStr) || createEmptyBucket();
+
+    const availableDateSet = new Set<string>([...dayMap.keys(), ...orderDateSet]);
+    const availableDates = Array.from(availableDateSet).sort((a, b) => b.localeCompare(a));
 
     const selectedDay = normalizeDayDoc(selectedDate, dayMap.get(selectedDate) || null);
     const today = normalizeDayDoc(todayStr, dayMap.get(todayStr) || null);
     const yesterday = normalizeDayDoc(yesterdayStr, dayMap.get(yesterdayStr) || null);
 
-    // Build chronological trend series ending on todayStr
+    // Build chronological trend series ending on todayStr (Traffic + Sales ex-shipping + Net Profit!)
     const dailySeries = [];
     for (let i = daysParam - 1; i >= 0; i--) {
       const ds = shiftDateString(todayStr, -i);
       const doc = dayMap.get(ds);
+      const f = getFinDay(ds);
       dailySeries.push({
         date: ds,
         totalViews: Number(doc?.totalViews) || 0,
         uniqueVisitors: Number(doc?.uniqueVisitors) || 0,
         sources: normalizeSources(doc?.sources),
+        ordersCount: f.ordersCount,
+        productSales: f.productSales,
+        totalCost: f.totalCost,
+        netProfit: f.netProfit,
+        shippingFeesTotal: f.shippingFeesTotal,
       });
     }
 
-    // Recompute fallback totals from daily docs if totals doc doesn't exist yet
+    // Recompute fallback traffic totals from daily docs if totals doc doesn't exist yet
     let totalViews = Number(totalsDoc?.totalViews) || 0;
     let totalUniqueVisitors = Number(totalsDoc?.totalUniqueVisitors) || 0;
     let totalSources = normalizeSources(totalsDoc?.sources);
@@ -161,6 +404,14 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    const topProductsAllTime = Array.from(prodMapAll.values())
+      .sort((a, b) => b.netProfit - a.netProfit || b.sales - a.sales)
+      .slice(0, 15);
+
+    const topProductsSelectedDay = Array.from(prodMapSelectedDay.values())
+      .sort((a, b) => b.netProfit - a.netProfit || b.sales - a.sales)
+      .slice(0, 15);
+
     return NextResponse.json(
       {
         success: true,
@@ -180,6 +431,16 @@ export async function GET(req: NextRequest) {
           devices: totalDevices,
           firstDate: availableDates[availableDates.length - 1] || todayStr,
           updatedAt: String(totalsDoc?.updatedAt || ''),
+        },
+        financials: {
+          today: getFinDay(todayStr),
+          yesterday: getFinDay(yesterdayStr),
+          selectedDay: getFinDay(selectedDate),
+          totals: finTotals,
+          selectedDayOrders: orderRowsSelectedDay,
+          recentOrders: orderRowsAllTime,
+          topProductsSelectedDay,
+          topProductsAllTime,
         },
       },
       { headers: { 'Cache-Control': 'no-store, max-age=0' } }

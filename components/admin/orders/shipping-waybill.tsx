@@ -3,6 +3,7 @@
 // Prints crisply on A4, A5, and 10x15cm thermal shipping label printers
 // ============================================================
 import type { RealAdminOrder } from './admin-orders-client';
+import { computeOrderFinancials } from '@/lib/orders/financials';
 import type { Locale } from '@/types';
 
 export interface WaybillStoreInfo {
@@ -82,23 +83,10 @@ export function printShippingWaybill(
   const hidePrices =
     (order.orderNotes || '').includes('إخفاء الأسعار') ||
     (order.orderNotes || '').toLowerCase().includes('hide price');
-  const isPaidFull = order.paymentStatus === 'paid';
-  const paidDeposit = isPaidFull
-    ? Number(order.total) || 0
-    : order.advanceShippingRequired || order.paymentStatus === 'advance_paid'
-    ? Number(order.advanceShippingAmount) || Number(order.shippingAmount) || 0
-    : 0;
-
-  const cashToCollect = isPaidFull
-    ? 0
-    : paidDeposit > 0
-    ? Math.max(
-        0,
-        order.remainingAmountDue !== undefined && order.remainingAmountDue !== null
-          ? Number(order.remainingAmountDue)
-          : order.total - paidDeposit
-      )
-    : order.total;
+  const fin = computeOrderFinancials(order);
+  const isPaidFull = fin.remainingAmountDue <= 0 && fin.grandTotal > 0;
+  const paidDeposit = fin.totalTransferred;
+  const cashToCollect = fin.remainingAmountDue;
 
   const totalPieces = order.items.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0);
 
@@ -107,14 +95,18 @@ export function printShippingWaybill(
       ? 'مدفوع بالكامل مسبقاً'
       : 'Fully Prepaid'
     : order.paymentMethod === 'cash_on_delivery'
-    ? paidDeposit > 0
-      ? paidDeposit > (Number(order.shippingAmount) || 0)
-        ? isAr
-          ? 'الدفع عند الاستلام (ديبوزت محوّل مسبقاً)'
-          : 'Cash on Delivery (Deposit Prepaid)'
-        : isAr
-        ? 'الدفع عند الاستلام (مقدم شحن محوّل)'
-        : 'Cash on Delivery (Advance Shipping Paid)'
+    ? fin.depositPaid && fin.shippingFeePaid
+      ? isAr
+        ? 'كاش عند الاستلام (الشحن محوّل + ديبوزت منتج)'
+        : 'COD (Shipping Paid + Product Deposit)'
+      : fin.depositPaid
+      ? isAr
+        ? 'كاش عند الاستلام (ديبوزت منتج محوّل)'
+        : 'COD (Product Deposit Prepaid)'
+      : fin.shippingFeePaid && fin.shippingAmount > 0
+      ? isAr
+        ? 'كاش عند الاستلام (رسوم الشحن محوّلة مسبقاً)'
+        : 'COD (Shipping Fee Prepaid)'
       : isAr
       ? 'الدفع كاش عند الاستلام'
       : 'Cash on Delivery (COD)'
@@ -551,18 +543,24 @@ export function printShippingWaybill(
           cashToCollect === 0
             ? `<div style="font-size:13px;font-weight:900;">${isAr ? 'الشحنة مدفوعة بالكامل مسبقاً' : 'Shipment Fully Prepaid'}</div>
                <div style="color:#444;">${isAr ? 'لا يتم تحصيل أي مبالغ نقدية من العميل عند التسليم.' : 'Do not collect any cash from the customer upon delivery.'}</div>`
-            : paidDeposit > 0
-            ? `<div style="font-size:12.5px;font-weight:900;">${isAr ? 'تحصيل كاش عند الاستلام (COD)' : 'Cash on Delivery (COD)'}</div>
-               <div style="color:#333;">${
-                 isAr
-                   ? `الإجمالي: ${order.total.toLocaleString('en-US')} ج.م${order.discountAmount > 0 ? ` (بعد خصم ${order.discountAmount.toLocaleString('en-US')} ج.م)` : ''} — تم تحويل ${paidDeposit > (Number(order.shippingAmount) || 0) ? 'ديبوزت / مقدم' : 'مقدم الشحن'} (${paidDeposit.toLocaleString('en-US')} ج.م) مسبقاً`
-                   : `Total: ${order.total.toLocaleString('en-US')} EGP${order.discountAmount > 0 ? ` (after ${order.discountAmount.toLocaleString('en-US')} EGP discount)` : ''} — ${paidDeposit > (Number(order.shippingAmount) || 0) ? 'Deposit' : 'Advance shipping'} (${paidDeposit.toLocaleString('en-US')} EGP) prepaid`
-               }</div>`
             : `<div style="font-size:12.5px;font-weight:900;">${isAr ? 'تحصيل كاش عند الاستلام (COD)' : 'Cash on Delivery (COD)'}</div>
-               <div style="color:#333;">${
+               <div style="color:#222;margin-top:2px;">${
                  isAr
-                   ? `يشمل قيمة المنتجات (${order.subtotal.toLocaleString('en-US')} ج.م) + الشحن (${order.shippingAmount.toLocaleString('en-US')} ج.م)${order.discountAmount > 0 ? ` - خصم (${order.discountAmount.toLocaleString('en-US')} ج.م)` : ''}`
-                   : `Includes items (${order.subtotal.toLocaleString('en-US')} EGP) + shipping (${order.shippingAmount.toLocaleString('en-US')} EGP)${order.discountAmount > 0 ? ` - discount (${order.discountAmount.toLocaleString('en-US')} EGP)` : ''}`
+                   ? `المنتجات: ${fin.productSales.toLocaleString('en-US')} ج.م${fin.discountAmount > 0 ? ` (بعد خصم ${fin.discountAmount.toLocaleString('en-US')} ج.م)` : ''}${fin.depositAmount > 0 ? ` − ديبوزت محوّل ${fin.depositAmount.toLocaleString('en-US')} ج.م = متبقي منتج ${fin.remainingProductDue.toLocaleString('en-US')} ج.م` : ''}`
+                   : `Products: ${fin.productSales.toLocaleString('en-US')} EGP${fin.discountAmount > 0 ? ` (after ${fin.discountAmount.toLocaleString('en-US')} EGP discount)` : ''}${fin.depositAmount > 0 ? ` − deposit ${fin.depositAmount.toLocaleString('en-US')} EGP = product due ${fin.remainingProductDue.toLocaleString('en-US')} EGP` : ''}`
+               }</div>
+               <div style="color:#333;margin-top:2px;">${
+                 isAr
+                   ? fin.shippingAmount <= 0
+                     ? 'الشحن: مجاني (0 ج.م)'
+                     : fin.shippingFeePaid
+                     ? `الشحن (${fin.shippingAmount.toLocaleString('en-US')} ج.م): محوّل مسبقاً ✓ (لا يُحصّل من العميل)`
+                     : `الشحن (${fin.shippingAmount.toLocaleString('en-US')} ج.م): غير محوّل — يُحصّل عند الاستلام`
+                   : fin.shippingAmount <= 0
+                   ? 'Shipping: Free (0 EGP)'
+                   : fin.shippingFeePaid
+                   ? `Shipping (${fin.shippingAmount.toLocaleString('en-US')} EGP): Prepaid ✓`
+                   : `Shipping (${fin.shippingAmount.toLocaleString('en-US')} EGP): Collect on delivery`
                }</div>`
         }
       </div>

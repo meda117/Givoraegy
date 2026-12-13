@@ -33,6 +33,9 @@ import {
   X,
   Trash2,
   Tag,
+  Truck,
+  Wallet,
+  Banknote,
 } from 'lucide-react';
 import { collection, getDocs, getDoc, updateDoc, setDoc, deleteDoc, doc, query, orderBy } from 'firebase/firestore';
 import { adminClientDb, adminAuth, db } from '@/lib/firebase/client';
@@ -47,6 +50,14 @@ import { Select } from '@/components/ui/select';
 import { Modal } from '@/components/ui/modal';
 import { formatPrice } from '@/lib/utils';
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/cache/admin-cache';
+import {
+  buildProductCostMap,
+  computeOrderFinancials,
+  resolveItemUnitCost,
+  isRevenueEligibleOrder,
+  roundMoney,
+} from '@/lib/orders/financials';
+import { getCairoDateString } from '@/lib/analytics/sources';
 import type { Locale, OrderStatus, ProductType, OrderCustomizationSnapshot } from '@/types';
 
 export type PaymentVerificationStatus =
@@ -86,6 +97,16 @@ export interface RealAdminOrder {
   advanceShippingRequired?: boolean;
   advanceShippingAmount?: number;
   remainingAmountDue?: number;
+  /** Explicit confirmation: did customer transfer the shipping fee? */
+  shippingFeePaid?: boolean;
+  /** Explicit confirmation: did customer pay a product deposit (separate from shipping)? */
+  depositPaid?: boolean;
+  /** Product deposit amount in EGP deducted ONLY from product price */
+  depositAmount?: number;
+  /** Snapshot total product cost (COGS) */
+  costTotal?: number;
+  /** Snapshot net profit (productSales - costTotal) */
+  netProfit?: number;
   paymentReceipt?: {
     url: string;
     fileId?: string;
@@ -99,9 +120,12 @@ export interface RealAdminOrder {
   createdAt: string;
   items: {
     id: string;
+    productId?: string;
+    productSlug?: string;
     productName: { ar: string; en: string };
     productType?: ProductType;
     unitPrice: number;
+    unitCost?: number;
     customizationPrice?: number;
     quantity: number;
     productImage?: string;
@@ -149,10 +173,11 @@ export function AdminOrdersClient({
   initialOrderNumber = '',
 }: AdminOrdersClientProps) {
   const isAr = locale === 'ar';
-  const CACHE_KEY = 'admin_orders_list';
+  const CACHE_KEY = 'admin_orders_list_v2';
   const cached = getCachedData<RealAdminOrder[]>(CACHE_KEY);
 
   const [orders, setOrders] = useState<RealAdminOrder[]>(cached || []);
+  const [productCostMap, setProductCostMap] = useState<Record<string, number>>({});
   const [isLoading, setIsLoading] = useState(!cached);
   const [activeTab, setActiveTab] = useState<'all' | 'today' | 'history' | 'new'>(defaultTab);
   const [search, setSearch] = useState('');
@@ -225,6 +250,15 @@ export function AdminOrdersClient({
         }
       })
       .catch(() => {});
+
+    getDocs(collection(db, COLLECTIONS.PRODUCTS))
+      .then((snap) => {
+        const map = buildProductCostMap(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) }))
+        );
+        setProductCostMap(map);
+      })
+      .catch(() => {});
   }, []);
 
   // Rejection modal state
@@ -240,7 +274,8 @@ export function AdminOrdersClient({
   const [isApplyingDiscount, setIsApplyingDiscount] = useState(false);
   const [discountFeedback, setDiscountFeedback] = useState<string | null>(null);
 
-  // Admin Custom Transferred Deposit / Paid Amount (EGP) state
+  // Admin Separate Shipping Fee Transfer & Product Deposit (EGP) state
+  const [depositPaidDraft, setDepositPaidDraft] = useState(false);
   const [depositInput, setDepositInput] = useState('');
   const [isApplyingDeposit, setIsApplyingDeposit] = useState(false);
   const [depositFeedback, setDepositFeedback] = useState<string | null>(null);
@@ -268,42 +303,61 @@ export function AdminOrdersClient({
       setDiscountNoteInput(selectedOrder.adminDiscountNote || '');
       setDiscountFeedback(null);
 
-      const currentPaid =
-        selectedOrder.paymentStatus === 'paid'
-          ? Number(selectedOrder.total) || 0
-          : selectedOrder.advanceShippingRequired || selectedOrder.paymentStatus === 'advance_paid'
-          ? Number(selectedOrder.advanceShippingAmount) || Number(selectedOrder.shippingAmount) || 0
-          : 0;
-      setDepositInput(currentPaid > 0 ? String(currentPaid) : '');
+      const fin = computeOrderFinancials(selectedOrder, productCostMap);
+      setDepositPaidDraft(fin.depositPaid);
+      setDepositInput(fin.depositAmount > 0 ? String(fin.depositAmount) : '');
       setDepositFeedback(null);
     }
   }, [
     selectedOrder?.id,
     selectedOrder?.discountAmount,
     selectedOrder?.adminDiscountNote,
+    selectedOrder?.shippingFeePaid,
+    selectedOrder?.depositPaid,
+    selectedOrder?.depositAmount,
     selectedOrder?.advanceShippingAmount,
     selectedOrder?.paymentStatus,
   ]);
 
-  const handleApplyTransferredDeposit = async (order: RealAdminOrder, rawAmount: string | number) => {
-    const normalized =
-      typeof rawAmount === 'number'
-        ? rawAmount
-        : parseFloat(normalizeDiscountDigits(rawAmount));
-    const orderTotal = Math.max(0, Number(order.total) || 0);
-    const cleanPaid = Number.isFinite(normalized)
-      ? Math.min(orderTotal, Math.max(0, Math.round(normalized * 100) / 100))
-      : 0;
-    const newRemaining = Math.max(0, Math.round((orderTotal - cleanPaid) * 100) / 100);
+  const handleSaveShippingAndDeposit = async (
+    order: RealAdminOrder,
+    nextShippingFeePaid: boolean,
+    nextDepositPaid: boolean,
+    rawDepositAmount: string | number
+  ) => {
+    const productSales = Math.max(
+      0,
+      roundMoney((Number(order.subtotal) || 0) - (Number(order.discountAmount) || 0))
+    );
+    const shippingAmount = Math.max(0, roundMoney(Number(order.shippingAmount) || 0));
+    const cleanShippingPaid = shippingAmount <= 0 ? true : Boolean(nextShippingFeePaid);
 
-    const isFullPaid = cleanPaid >= orderTotal && orderTotal > 0;
+    const parsedDep =
+      typeof rawDepositAmount === 'number'
+        ? rawDepositAmount
+        : parseFloat(normalizeDiscountDigits(rawDepositAmount));
+    const cleanDepositAmount =
+      nextDepositPaid && Number.isFinite(parsedDep)
+        ? Math.min(productSales, Math.max(0, roundMoney(parsedDep)))
+        : 0;
+    const cleanDepositPaid = nextDepositPaid && cleanDepositAmount > 0;
+
+    // Strictly separate: ONLY depositAmount is deducted from productSales!
+    const remainingProductDue = Math.max(0, roundMoney(productSales - cleanDepositAmount));
+    const shippingPaidAmount = cleanShippingPaid ? shippingAmount : 0;
+    const remainingShippingDue = cleanShippingPaid ? 0 : shippingAmount;
+    const totalTransferred = roundMoney(shippingPaidAmount + cleanDepositAmount);
+    const newRemaining = roundMoney(remainingProductDue + remainingShippingDue);
+    const grandTotal = roundMoney(productSales + shippingAmount);
+
+    const isFullPaid = newRemaining <= 0 && grandTotal > 0;
     const nextPaymentStatus: 'pending' | 'paid' | 'advance_paid' = isFullPaid
       ? 'paid'
-      : cleanPaid > 0
+      : totalTransferred > 0
       ? 'advance_paid'
       : 'pending';
     const nextVerificationStatus: PaymentVerificationStatus | undefined =
-      cleanPaid > 0
+      totalTransferred > 0
         ? 'verified'
         : order.paymentReceipt?.url
         ? 'receipt_submitted'
@@ -313,8 +367,11 @@ export function AdminOrdersClient({
     setDepositFeedback(null);
     try {
       const updates: Record<string, any> = {
-        advanceShippingRequired: cleanPaid > 0,
-        advanceShippingAmount: cleanPaid,
+        shippingFeePaid: cleanShippingPaid,
+        depositPaid: cleanDepositPaid,
+        depositAmount: cleanDepositAmount,
+        advanceShippingRequired: totalTransferred > 0,
+        advanceShippingAmount: totalTransferred,
         remainingAmountDue: newRemaining,
         paymentStatus: nextPaymentStatus,
         ...(nextVerificationStatus ? { paymentVerificationStatus: nextVerificationStatus } : {}),
@@ -342,6 +399,9 @@ export function AdminOrdersClient({
           await setDoc(
             doc(writeDb, COLLECTIONS.ORDER_TRACKING, code),
             {
+              shippingFeePaid: updates.shippingFeePaid,
+              depositPaid: updates.depositPaid,
+              depositAmount: updates.depositAmount,
               advanceShippingRequired: updates.advanceShippingRequired,
               advanceShippingAmount: updates.advanceShippingAmount,
               remainingAmountDue: updates.remainingAmountDue,
@@ -356,8 +416,11 @@ export function AdminOrdersClient({
 
       const updatedOrder: RealAdminOrder = {
         ...order,
-        advanceShippingRequired: cleanPaid > 0,
-        advanceShippingAmount: cleanPaid,
+        shippingFeePaid: cleanShippingPaid,
+        depositPaid: cleanDepositPaid,
+        depositAmount: cleanDepositAmount,
+        advanceShippingRequired: totalTransferred > 0,
+        advanceShippingAmount: totalTransferred,
         remainingAmountDue: newRemaining,
         paymentStatus: nextPaymentStatus,
         paymentVerificationStatus: nextVerificationStatus ?? order.paymentVerificationStatus,
@@ -369,27 +432,42 @@ export function AdminOrdersClient({
         return next;
       });
       setSelectedOrder(updatedOrder);
-      setDepositInput(cleanPaid > 0 ? String(cleanPaid) : '');
-      setDepositFeedback(
-        isFullPaid
+      setDepositPaidDraft(cleanDepositPaid);
+      setDepositInput(cleanDepositAmount > 0 ? String(cleanDepositAmount) : '');
+      invalidateCache('admin_overview_metrics_v3');
+
+      const shipMsg =
+        shippingAmount <= 0
           ? isAr
-            ? `تم تسجيل سداد الطلب بالكامل (${cleanPaid.toLocaleString('en-US')} ج.م) — المتبقي عند الاستلام 0 ج.م ✓`
-            : `Marked order as fully paid (${cleanPaid.toLocaleString('en-US')} EGP) — Remaining COD: 0 EGP ✓`
-          : cleanPaid > 0
+            ? 'شحن مجاني'
+            : 'Free shipping'
+          : cleanShippingPaid
           ? isAr
-            ? `تم تعديل المبلغ المحوّل إلى ${cleanPaid.toLocaleString('en-US')} ج.م — المتبقي عند الاستلام ${newRemaining.toLocaleString('en-US')} ج.م ✓`
-            : `Updated transferred deposit to ${cleanPaid.toLocaleString('en-US')} EGP — Remaining COD: ${newRemaining.toLocaleString('en-US')} EGP ✓`
+            ? `الشحن محوّل (${shippingAmount.toLocaleString('en-US')} ج.م) ✓`
+            : `Shipping paid (${shippingAmount.toLocaleString('en-US')} EGP) ✓`
           : isAr
-          ? `تم تصفير المبلغ المحوّل — المتبقي عند الاستلام ${orderTotal.toLocaleString('en-US')} ج.م ✓`
-          : `Cleared transferred deposit — Remaining COD: ${orderTotal.toLocaleString('en-US')} EGP ✓`
+          ? `الشحن غير محوّل (يُحصّل عند الاستلام)`
+          : `Shipping unpaid (COD)`;
+      const depMsg = cleanDepositPaid
+        ? isAr
+          ? `ديبوزت منتج ${cleanDepositAmount.toLocaleString('en-US')} ج.م (متبقي منتج: ${remainingProductDue.toLocaleString('en-US')} ج.م)`
+          : `Product deposit ${cleanDepositAmount.toLocaleString('en-US')} EGP (product due: ${remainingProductDue.toLocaleString('en-US')} EGP)`
+        : isAr
+        ? 'بدون ديبوزت'
+        : 'No product deposit';
+
+      setDepositFeedback(
+        isAr
+          ? `تم الحفظ: ${shipMsg} • ${depMsg} — المطلوب تحصيله عند الاستلام: ${newRemaining.toLocaleString('en-US')} ج.م ✓`
+          : `Saved: ${shipMsg} • ${depMsg} — Final COD: ${newRemaining.toLocaleString('en-US')} EGP ✓`
       );
-      setTimeout(() => setDepositFeedback(null), 4000);
+      setTimeout(() => setDepositFeedback(null), 4500);
     } catch (err: any) {
-      console.error('Failed to update transferred deposit amount:', err);
+      console.error('Failed to update shipping/deposit status:', err);
       alert(
         isAr
-          ? `تعذر تعديل المبلغ المحوّل: ${err?.message || ''}`
-          : `Failed to update transferred deposit: ${err?.message || ''}`
+          ? `تعذر حفظ حالة الشحن والديبوزت: ${err?.message || ''}`
+          : `Failed to save shipping & deposit status: ${err?.message || ''}`
       );
     } finally {
       setIsApplyingDeposit(false);
@@ -405,22 +483,23 @@ export function AdminOrdersClient({
       typeof rawAmount === 'number'
         ? rawAmount
         : parseFloat(normalizeDiscountDigits(rawAmount));
-    const maxDiscount = Math.max(0, (Number(order.subtotal) || 0) + (Number(order.shippingAmount) || 0));
+    const maxDiscount = Math.max(0, Number(order.subtotal) || 0);
     const cleanDiscount = Number.isFinite(normalized)
-      ? Math.min(maxDiscount, Math.max(0, Math.round(normalized * 100) / 100))
+      ? Math.min(maxDiscount, Math.max(0, roundMoney(normalized)))
       : 0;
     const cleanNote = (rawNote ?? discountNoteInput).trim();
 
-    const newTotal = Math.max(
-      0,
-      Math.round(((Number(order.subtotal) || 0) + (Number(order.shippingAmount) || 0) - cleanDiscount) * 100) / 100
+    const prevFin = computeOrderFinancials(order, productCostMap);
+    const newProductSales = Math.max(0, roundMoney((Number(order.subtotal) || 0) - cleanDiscount));
+    const newTotal = roundMoney(newProductSales + (Number(order.shippingAmount) || 0));
+    const cappedDeposit = prevFin.depositPaid ? Math.min(newProductSales, prevFin.depositAmount) : 0;
+    const newRemainingProduct = Math.max(0, roundMoney(newProductSales - cappedDeposit));
+    const newRemainingShipping = prevFin.shippingFeePaid ? 0 : prevFin.shippingAmount;
+    const newRemaining = roundMoney(newRemainingProduct + newRemainingShipping);
+    const newTotalTransferred = roundMoney(
+      (prevFin.shippingFeePaid ? prevFin.shippingAmount : 0) + cappedDeposit
     );
-    const isPaidFull =
-      order.paymentStatus === 'paid' && order.paymentMethod !== 'cash_on_delivery';
-    const advancePaid = order.advanceShippingRequired
-      ? Number(order.advanceShippingAmount) || Number(order.shippingAmount) || 0
-      : 0;
-    const newRemaining = isPaidFull ? 0 : Math.max(0, Math.round((newTotal - advancePaid) * 100) / 100);
+    const newNetProfit = roundMoney(newProductSales - prevFin.totalCost);
 
     setIsApplyingDiscount(true);
     setDiscountFeedback(null);
@@ -429,7 +508,11 @@ export function AdminOrdersClient({
         discountAmount: cleanDiscount,
         adminDiscountNote: cleanDiscount > 0 ? cleanNote || (isAr ? 'خصم خاص من الإدارة' : 'Special admin discount') : '',
         total: newTotal,
+        depositPaid: cappedDeposit > 0,
+        depositAmount: cappedDeposit,
+        advanceShippingAmount: newTotalTransferred,
         remainingAmountDue: newRemaining,
+        netProfit: newNetProfit,
       };
 
       const authHeaders = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
@@ -456,6 +539,7 @@ export function AdminOrdersClient({
             {
               discountAmount: cleanDiscount,
               total: newTotal,
+              depositAmount: cappedDeposit,
               remainingAmountDue: newRemaining,
               updatedAt: new Date().toISOString(),
             },
@@ -469,7 +553,11 @@ export function AdminOrdersClient({
         discountAmount: cleanDiscount,
         adminDiscountNote: updates.adminDiscountNote,
         total: newTotal,
+        depositPaid: cappedDeposit > 0,
+        depositAmount: cappedDeposit,
+        advanceShippingAmount: newTotalTransferred,
         remainingAmountDue: newRemaining,
+        netProfit: newNetProfit,
       };
 
       setOrders((prev) => {
@@ -480,11 +568,12 @@ export function AdminOrdersClient({
       setSelectedOrder(updatedOrder);
       setDiscountInput(cleanDiscount > 0 ? String(cleanDiscount) : '');
       setDiscountNoteInput(updates.adminDiscountNote);
+      invalidateCache('admin_overview_metrics_v3');
       setDiscountFeedback(
         cleanDiscount > 0
           ? isAr
-            ? `تم تطبيق خصم ${cleanDiscount.toLocaleString('en-US')} ج.م بنجاح — الإجمالي الجديد ${newTotal.toLocaleString('en-US')} ج.م ✓`
-            : `Applied ${cleanDiscount.toLocaleString('en-US')} EGP discount — New total: ${newTotal.toLocaleString('en-US')} EGP ✓`
+            ? `تم تطبيق خصم ${cleanDiscount.toLocaleString('en-US')} ج.م بنجاح — مبيعات المنتجات ${newProductSales.toLocaleString('en-US')} ج.م ✓`
+            : `Applied ${cleanDiscount.toLocaleString('en-US')} EGP discount — Product sales: ${newProductSales.toLocaleString('en-US')} EGP ✓`
           : isAr
           ? 'تم إلغاء الخصم وإرجاع السعر الأصلي ✓'
           : 'Discount removed and original price restored ✓'
@@ -544,14 +633,19 @@ export function AdminOrdersClient({
   const buildFullOrderSummary = (order: RealAdminOrder): string => {
     const cur = isAr ? 'ج.م' : 'EGP';
     const fmt = (n: number) => `${(Number.isFinite(n) ? n : 0).toLocaleString('en-US')} ${cur}`;
+    const fin = computeOrderFinancials(order, productCostMap);
     const statusLabel =
       (isAr ? STATUS_CONFIG[order.status]?.labelAr : STATUS_CONFIG[order.status]?.labelEn) || order.status;
     const paymentLabel =
       order.paymentMethod === 'cash_on_delivery'
-        ? order.advanceShippingRequired
+        ? fin.shippingFeePaid && fin.depositPaid
           ? isAr
-            ? 'الدفع عند الاستلام (مع تحويل مقدم الشحن)'
-            : 'Cash on Delivery (with advance shipping transfer)'
+            ? 'الدفع عند الاستلام (الشحن محوّل + ديبوزت منتج)'
+            : 'Cash on Delivery (Shipping Paid + Product Deposit)'
+          : fin.shippingFeePaid && fin.shippingAmount > 0
+          ? isAr
+            ? 'الدفع عند الاستلام (رسوم الشحن محوّلة)'
+            : 'Cash on Delivery (Shipping Fee Prepaid)'
           : isAr
           ? 'الدفع عند الاستلام'
           : 'Cash on Delivery'
@@ -565,71 +659,26 @@ export function AdminOrdersClient({
           : 'Mobile Wallet'
         : order.paymentMethod;
 
-    const isPaidFullStatus = order.paymentStatus === 'paid';
-    const isDigitalFull =
-      order.paymentMethod !== 'cash_on_delivery' && order.paymentStatus !== 'advance_paid';
-    const advanceAmt = Number(order.advanceShippingAmount) || Number(order.shippingAmount) || 0;
+    const shippingStatusText =
+      fin.shippingAmount <= 0
+        ? isAr
+          ? 'مجاني (0 ج.م)'
+          : 'Free (0 EGP)'
+        : fin.shippingFeePaid
+        ? isAr
+          ? `${fmt(fin.shippingAmount)} (تم التحويل مسبقاً ✓)`
+          : `${fmt(fin.shippingAmount)} (Transferred ✓)`
+        : isAr
+        ? `${fmt(fin.shippingAmount)} (لم يُحوّل — يُحصّل عند الاستلام)`
+        : `${fmt(fin.shippingAmount)} (Unpaid — Collect on delivery)`;
 
-    let paidAmount = 0;
-    let remainingAmount = Number(order.total) || 0;
-    let paidNote = isAr ? 'لم يتم الدفع مسبقاً' : 'Not prepaid';
-
-    if (isPaidFullStatus) {
-      paidAmount = Number(order.total) || 0;
-      remainingAmount = 0;
-      paidNote = isAr ? 'مدفوع بالكامل ومؤكد ✓' : 'Fully paid & verified ✓';
-    } else if (isDigitalFull) {
-      if (order.paymentVerificationStatus === 'verified') {
-        paidAmount = Number(order.total) || 0;
-        remainingAmount = 0;
-        paidNote = isAr ? 'مدفوع بالكامل ومؤكد ✓' : 'Fully paid & verified ✓';
-      } else if (order.paymentReceipt?.url) {
-        paidAmount = Number(order.total) || 0;
-        remainingAmount = 0;
-        paidNote = isAr
-          ? 'تم رفع إيصال التحويل بالكامل (قيد المراجعة)'
-          : 'Full transfer receipt uploaded (pending review)';
-      } else {
-        paidAmount = 0;
-        remainingAmount = Number(order.total) || 0;
-        paidNote = isAr ? 'بانتظار التحويل' : 'Awaiting transfer';
-      }
-    } else if ((order.advanceShippingRequired || order.paymentStatus === 'advance_paid') && advanceAmt > 0) {
-      const rem = Math.max(
-        0,
-        order.remainingAmountDue !== undefined && order.remainingAmountDue !== null
-          ? Number(order.remainingAmountDue)
-          : (Number(order.total) || 0) - advanceAmt
-      );
-      const isLargerDeposit = advanceAmt > (Number(order.shippingAmount) || 0);
-      if (order.paymentStatus === 'advance_paid' || order.paymentVerificationStatus === 'verified') {
-        paidAmount = advanceAmt;
-        remainingAmount = rem;
-        paidNote = isLargerDeposit
-          ? isAr
-            ? 'ديبوزت / مقدم محوّل ومؤكد ✓'
-            : 'Deposit transferred & verified ✓'
-          : isAr
-          ? 'مقدم شحن مؤكد ✓'
-          : 'Advance shipping verified ✓';
-      } else if (order.paymentReceipt?.url) {
-        paidAmount = advanceAmt;
-        remainingAmount = rem;
-        paidNote = isLargerDeposit
-          ? isAr
-            ? 'ديبوزت / مقدم بإيصال مرفوع (قيد المراجعة)'
-            : 'Deposit receipt uploaded (pending review)'
-          : isAr
-          ? 'مقدم شحن بإيصال مرفوع (قيد المراجعة)'
-          : 'Advance shipping receipt uploaded (pending review)';
-      } else {
-        paidAmount = 0;
-        remainingAmount = Number(order.total) || 0;
-        paidNote = isAr
-          ? `مطلوب مقدم ${fmt(advanceAmt)} — لم يُرفع إيصال بعد`
-          : `Advance ${fmt(advanceAmt)} required — no receipt uploaded yet`;
-      }
-    }
+    const depositStatusText = fin.depositPaid && fin.depositAmount > 0
+      ? isAr
+        ? `${fmt(fin.depositAmount)} (تم التحويل — مخصوم من سعر المنتج فقط ✓)`
+        : `${fmt(fin.depositAmount)} (Paid — Deducted from product price only ✓)`
+      : isAr
+      ? 'لا يوجد (0 ج.م)'
+      : 'None (0 EGP)';
 
     const totalPieces = order.items.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0);
     const createdStr = (() => {
@@ -709,23 +758,26 @@ export function AdminOrdersClient({
       ...(order.giftMessage ? ['', `🎁 ${isAr ? 'رسالة الإهداء' : 'Gift Message'}: ${order.giftMessage}`] : []),
       ...(order.orderNotes ? [`📝 ${isAr ? 'ملاحظات العميل' : 'Customer Notes'}: ${order.orderNotes}`] : []),
       '',
-      `💰 ${isAr ? 'التفاصيل المالية:' : 'Financial Summary:'}`,
+      `💰 ${isAr ? 'التفاصيل المالية (الشحن منفصل عن سعر المنتج):' : 'Financial Summary (Shipping Separate):'}`,
       `• ${isAr ? 'طريقة الدفع' : 'Payment Method'}: ${paymentLabel}`,
-      `• ${isAr ? 'إجمالي المنتجات' : 'Items Subtotal'}: ${fmt(order.subtotal)}`,
-      `• ${isAr ? 'مصاريف الشحن' : 'Shipping Fee'}: ${
-        order.shippingAmount > 0 ? fmt(order.shippingAmount) : isAr ? 'مجاني (0 ج.م)' : 'Free (0 EGP)'
-      }`,
-      ...(order.discountAmount > 0
+      `• ${isAr ? 'سعر المنتجات (قبل الخصم)' : 'Products Subtotal'}: ${fmt(fin.subtotal)}`,
+      ...(fin.discountAmount > 0
         ? [
-            `• ${isAr ? 'الخصم' : 'Discount'}: -${fmt(order.discountAmount)}${
+            `• ${isAr ? 'الخصم' : 'Discount'}: -${fmt(fin.discountAmount)}${
               order.adminDiscountNote ? ` (${order.adminDiscountNote})` : ''
             }`,
+            `• ${isAr ? 'صافي سعر المنتجات (بدون الشحن)' : 'Net Product Price (Excl. Shipping)'}: ${fmt(fin.productSales)}`,
           ]
         : []),
-      `• ${isAr ? 'الإجمالي الكلي' : 'Order Total'}: ${fmt(order.total)}`,
-      `• ${isAr ? 'المدفوع مسبقاً' : 'Prepaid'}: ${fmt(paidAmount)} (${paidNote})`,
-      `• ${isAr ? 'المتبقي عند الاستلام' : 'Remaining COD'}: ${
-        remainingAmount > 0 ? fmt(remainingAmount) : isAr ? '0 ج.م (مدفوع بالكامل)' : '0 EGP (Fully Paid)'
+      `• ${isAr ? 'ديبوزت سعر المنتج' : 'Product Deposit'}: ${depositStatusText}`,
+      `• ${isAr ? 'المتبقي من سعر المنتج' : 'Remaining Product Price'}: ${fmt(fin.remainingProductDue)}`,
+      `• ${isAr ? 'رسوم الشحن (لشركة الشحن)' : 'Shipping Fee (Courier)'}: ${shippingStatusText}`,
+      `• ${isAr ? 'إجمالي المطلوب تحصيله عند الاستلام (COD)' : 'Total to Collect on Delivery (COD)'}: ${
+        fin.remainingAmountDue > 0
+          ? fmt(fin.remainingAmountDue)
+          : isAr
+          ? '0 ج.م (مدفوع بالكامل)'
+          : '0 EGP (Fully Paid)'
       }`,
     ];
 
@@ -765,15 +817,26 @@ export function AdminOrdersClient({
       paymentVerificationStatus: data.paymentVerificationStatus || (data.paymentReceipt?.url ? 'receipt_submitted' : undefined),
       advanceShippingRequired: Boolean(data.advanceShippingRequired),
       advanceShippingAmount: Number(data.advanceShippingAmount) || 0,
-      remainingAmountDue: Number(data.remainingAmountDue) || (Number(data.total) - (Number(data.advanceShippingAmount) || 0)),
+      remainingAmountDue:
+        data.remainingAmountDue !== undefined && data.remainingAmountDue !== null
+          ? Number(data.remainingAmountDue)
+          : Math.max(0, (Number(data.total) || 0) - (Number(data.advanceShippingAmount) || 0)),
+      shippingFeePaid: typeof data.shippingFeePaid === 'boolean' ? data.shippingFeePaid : undefined,
+      depositPaid: typeof data.depositPaid === 'boolean' ? data.depositPaid : undefined,
+      depositAmount: typeof data.depositAmount === 'number' ? data.depositAmount : undefined,
+      costTotal: typeof data.costTotal === 'number' ? data.costTotal : undefined,
+      netProfit: typeof data.netProfit === 'number' ? data.netProfit : undefined,
       paymentReceipt: data.paymentReceipt || null,
       createdAt: data.createdAt || new Date().toISOString(),
       items: Array.isArray(data.items)
         ? data.items.map((i: any, idx: number) => ({
             id: i.id || `item_${idx}`,
+            productId: i.productId || i.id || '',
+            productSlug: i.productSlug || i.slug || '',
             productName: typeof i.name === 'object' ? i.name : typeof i.productName === 'object' ? i.productName : { ar: i.name || i.productName || '', en: i.name || i.productName || '' },
             productType: i.productType,
             unitPrice: Number(i.unitPrice) || Number(i.price) || 0,
+            unitCost: Number(i.unitCost ?? i.costPrice) || 0,
             customizationPrice: Number(i.customizationPrice) || 0,
             quantity: Number(i.quantity) || 1,
             productImage: i.image || i.productImage || (Array.isArray(i.images) ? i.images[0]?.url || i.images[0] : ''),
@@ -817,28 +880,71 @@ export function AdminOrdersClient({
     fetchOrders(!!cached);
   }, []);
 
-  // Today helper
+  // Today helper (Cairo timezone consistent with Analytics)
+  const todayCairo = useMemo(() => getCairoDateString(), []);
   const isCreatedToday = (dateStr?: string) => {
     if (!dateStr) return false;
-    const d = new Date(dateStr);
-    const today = new Date();
-    return (
-      d.getFullYear() === today.getFullYear() &&
-      d.getMonth() === today.getMonth() &&
-      d.getDate() === today.getDate()
-    );
+    try {
+      return getCairoDateString(new Date(dateStr)) === todayCairo;
+    } catch {
+      return false;
+    }
   };
 
-  // Today stats
-  const todayOrders = useMemo(() => orders.filter((o) => isCreatedToday(o.createdAt)), [orders]);
-  const todaySales = useMemo(() => todayOrders.reduce((sum, o) => sum + o.total, 0), [todayOrders]);
+  // Today stats (STRICTLY EXCLUDES shipping fees from Product Sales + computes Net Profit!)
+  const todayOrders = useMemo(() => orders.filter((o) => isCreatedToday(o.createdAt)), [orders, todayCairo]);
+  const todayStats = useMemo(() => {
+    let productSales = 0;
+    let netProfit = 0;
+    let shippingFees = 0;
+    let eligibleCount = 0;
+    for (const o of todayOrders) {
+      if (!isRevenueEligibleOrder(o.status)) continue;
+      const fin = computeOrderFinancials(o, productCostMap);
+      productSales += fin.productSales;
+      netProfit += fin.netProfit;
+      shippingFees += fin.shippingAmount;
+      eligibleCount += 1;
+    }
+    return {
+      productSales: roundMoney(productSales),
+      netProfit: roundMoney(netProfit),
+      shippingFees: roundMoney(shippingFees),
+      eligibleCount,
+    };
+  }, [todayOrders, productCostMap]);
+  const todaySales = todayStats.productSales;
 
-  // Specific Date stats if selectedDate is set
+  // Specific Date stats if selectedDate is set (Excl. shipping + Net Profit)
   const dateOrders = useMemo(() => {
     if (!selectedDate) return [];
-    return orders.filter((o) => o.createdAt && o.createdAt.startsWith(selectedDate));
+    return orders.filter((o) => {
+      if (!o.createdAt) return false;
+      try {
+        return getCairoDateString(new Date(o.createdAt)) === selectedDate || o.createdAt.startsWith(selectedDate);
+      } catch {
+        return o.createdAt.startsWith(selectedDate);
+      }
+    });
   }, [orders, selectedDate]);
-  const dateSales = useMemo(() => dateOrders.reduce((sum, o) => sum + o.total, 0), [dateOrders]);
+  const dateStats = useMemo(() => {
+    let productSales = 0;
+    let netProfit = 0;
+    let shippingFees = 0;
+    for (const o of dateOrders) {
+      if (!isRevenueEligibleOrder(o.status)) continue;
+      const fin = computeOrderFinancials(o, productCostMap);
+      productSales += fin.productSales;
+      netProfit += fin.netProfit;
+      shippingFees += fin.shippingAmount;
+    }
+    return {
+      productSales: roundMoney(productSales),
+      netProfit: roundMoney(netProfit),
+      shippingFees: roundMoney(shippingFees),
+    };
+  }, [dateOrders, productCostMap]);
+  const dateSales = dateStats.productSales;
 
   // Product Search: Find all customers who bought this searched product
   const productSearchQueryTrimmed = productSearch.trim().toLowerCase();
@@ -895,8 +1001,16 @@ export function AdminOrdersClient({
       }
 
       // 2. Specific Date Filter (if selected in history tab or globally)
-      if (selectedDate && !o.createdAt.startsWith(selectedDate)) {
-        return false;
+      if (selectedDate) {
+        let matchesDate = false;
+        try {
+          matchesDate =
+            Boolean(o.createdAt) &&
+            (getCairoDateString(new Date(o.createdAt)) === selectedDate || o.createdAt.startsWith(selectedDate));
+        } catch {
+          matchesDate = Boolean(o.createdAt && o.createdAt.startsWith(selectedDate));
+        }
+        if (!matchesDate) return false;
       }
 
       // 3. Product Search filter
@@ -1083,29 +1197,50 @@ export function AdminOrdersClient({
     }
   };
 
-  // Payment Verification: Verify Receipt
+  // Payment Verification: Verify Receipt (respects COD advance shipping vs full digital payment)
   const handleVerifyPayment = async (order: RealAdminOrder) => {
     setIsUpdatingPayment(true);
     try {
-      const updateData = {
+      const fin = computeOrderFinancials(order, productCostMap);
+      const isCodOrder = order.paymentMethod === 'cash_on_delivery';
+      const nextShippingPaid = true;
+      const nextDepositAmount = isCodOrder ? fin.depositAmount : fin.productSales;
+      const nextDepositPaid = nextDepositAmount > 0;
+      const nextRemainingProduct = Math.max(0, roundMoney(fin.productSales - nextDepositAmount));
+      const nextTotalTransferred = roundMoney(fin.shippingAmount + nextDepositAmount);
+      const nextPaymentStatus: 'paid' | 'advance_paid' =
+        nextRemainingProduct <= 0 ? 'paid' : 'advance_paid';
+
+      const updateData: Record<string, any> = {
         paymentVerificationStatus: 'verified',
-        paymentStatus: 'paid',
+        paymentStatus: nextPaymentStatus,
+        shippingFeePaid: nextShippingPaid,
+        depositPaid: nextDepositPaid,
+        depositAmount: nextDepositAmount,
+        advanceShippingRequired: nextTotalTransferred > 0,
+        advanceShippingAmount: nextTotalTransferred,
+        remainingAmountDue: nextRemainingProduct,
         status: 'confirmed',
         'paymentReceipt.verifiedAt': new Date().toISOString(),
       };
       await patchOrderInDb(order.id, updateData);
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === order.id
-            ? { ...o, paymentVerificationStatus: 'verified', paymentStatus: 'paid', status: 'confirmed' }
-            : o
-        )
-      );
+      const patchLocal = (o: RealAdminOrder): RealAdminOrder => ({
+        ...o,
+        paymentVerificationStatus: 'verified',
+        paymentStatus: nextPaymentStatus,
+        shippingFeePaid: nextShippingPaid,
+        depositPaid: nextDepositPaid,
+        depositAmount: nextDepositAmount,
+        advanceShippingRequired: nextTotalTransferred > 0,
+        advanceShippingAmount: nextTotalTransferred,
+        remainingAmountDue: nextRemainingProduct,
+        status: 'confirmed',
+      });
+      setOrders((prev) => prev.map((o) => (o.id === order.id ? patchLocal(o) : o)));
       if (selectedOrder?.id === order.id) {
-        setSelectedOrder((prev) =>
-          prev ? { ...prev, paymentVerificationStatus: 'verified', paymentStatus: 'paid', status: 'confirmed' } : null
-        );
+        setSelectedOrder((prev) => (prev ? patchLocal(prev) : null));
       }
+      invalidateCache('admin_overview_metrics_v3');
     } catch (err) {
       console.error('Failed to verify payment:', err);
     } finally {
@@ -1177,8 +1312,8 @@ export function AdminOrdersClient({
           </h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             {isAr
-              ? `إجمالي ${orders.length} طلب • مبيعات اليوم ${todayOrders.length} طلب (${formatPrice(todaySales, 'EGP', locale)})`
-              : `Total ${orders.length} orders • Today: ${todayOrders.length} orders (${formatPrice(todaySales, 'EGP', locale)})`}
+              ? `إجمالي ${orders.length} طلب • مبيعات اليوم (بدون الشحن): ${formatPrice(todaySales, 'EGP', locale)} • صافي ربح اليوم: ${formatPrice(todayStats.netProfit, 'EGP', locale)}`
+              : `Total ${orders.length} orders • Today's Product Sales (Excl. Ship): ${formatPrice(todaySales, 'EGP', locale)} • Today's Net Profit: ${formatPrice(todayStats.netProfit, 'EGP', locale)}`}
           </p>
         </div>
 
@@ -1272,37 +1407,59 @@ export function AdminOrdersClient({
         </button>
       </div>
 
-      {/* TODAY ORDERS KPI BANNER */}
+      {/* TODAY ORDERS KPI BANNER (Excl. Shipping + Net Profit!) */}
       {activeTab === 'today' && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-emerald-500/5 border border-emerald-500/20 rounded-sm p-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-emerald-500/5 border border-emerald-500/20 rounded-sm p-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xs bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold">
+            <div className="w-10 h-10 rounded-xs bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold shrink-0">
               <Calendar className="h-5 w-5" />
             </div>
             <div>
               <p className="text-[11px] text-neutral-500 font-medium">{isAr ? 'عدد طلبات اليوم' : "Today's Orders"}</p>
-              <p className="text-xl font-bold text-neutral-900 dark:text-white font-mono">{todayOrders.length} {isAr ? 'طلب' : 'orders'}</p>
+              <p className="text-lg sm:text-xl font-bold text-neutral-900 dark:text-white font-mono">
+                {todayOrders.length} {isAr ? 'طلب' : 'orders'}
+              </p>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xs bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold">
+            <div className="w-10 h-10 rounded-xs bg-sky-500/10 text-sky-600 flex items-center justify-center font-bold shrink-0">
               <TrendingUp className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-[11px] text-neutral-500 font-medium">{isAr ? 'إجمالي مبيعات اليوم' : "Today's Total Sales"}</p>
-              <p className="text-xl font-bold text-neutral-900 dark:text-white font-mono">{formatPrice(todaySales, 'EGP', locale)}</p>
+              <p className="text-[11px] text-neutral-500 font-medium">
+                {isAr ? 'مبيعات اليوم (بدون الشحن)' : "Today's Sales (Excl. Ship)"}
+              </p>
+              <p className="text-lg sm:text-xl font-bold text-neutral-900 dark:text-white font-mono">
+                {formatPrice(todaySales, 'EGP', locale)}
+              </p>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xs bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold">
-              <Package className="h-5 w-5" />
+            <div className="w-10 h-10 rounded-xs bg-emerald-500/15 text-emerald-600 flex items-center justify-center font-bold shrink-0">
+              <Wallet className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-[11px] text-neutral-500 font-medium">{isAr ? 'متوسط قيمة الطلب اليوم' : 'Avg Order Value'}</p>
-              <p className="text-xl font-bold text-neutral-900 dark:text-white font-mono">
-                {formatPrice(todayOrders.length > 0 ? Math.round(todaySales / todayOrders.length) : 0, 'EGP', locale)}
+              <p className="text-[11px] text-neutral-500 font-medium">
+                {isAr ? 'صافي ربح اليوم' : "Today's Net Profit"}
+              </p>
+              <p className={`text-lg sm:text-xl font-black font-mono ${todayStats.netProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}`}>
+                {formatPrice(todayStats.netProfit, 'EGP', locale)}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xs bg-amber-500/10 text-amber-600 flex items-center justify-center font-bold shrink-0">
+              <Truck className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-[11px] text-neutral-500 font-medium">
+                {isAr ? 'رسوم الشحن (منفصلة)' : 'Courier Shipping (Excl.)'}
+              </p>
+              <p className="text-lg sm:text-xl font-bold text-neutral-900 dark:text-white font-mono">
+                {formatPrice(todayStats.shippingFees, 'EGP', locale)}
               </p>
             </div>
           </div>
@@ -1311,24 +1468,31 @@ export function AdminOrdersClient({
 
       {/* SPECIFIC DATE FILTER BANNER */}
       {selectedDate && (
-        <div className="flex items-center justify-between gap-4 p-4 rounded-sm bg-neutral-900 text-white border border-neutral-800">
+        <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-sm bg-neutral-900 text-white border border-neutral-800">
           <div className="flex items-center gap-3">
-            <Calendar className="h-5 w-5 text-emerald-400" />
+            <Calendar className="h-5 w-5 text-emerald-400 shrink-0" />
             <div>
               <p className="text-xs font-semibold text-neutral-300">
-                {isAr ? `تقرير مبيعات يوم: ${selectedDate}` : `Sales report for: ${selectedDate}`}
+                {isAr ? `تقرير المبيعات وصافي الربح ليوم: ${selectedDate}` : `Sales & Net Profit report for: ${selectedDate}`}
               </p>
-              <p className="text-base font-bold font-mono">
-                {isAr
-                  ? `إجمالي المبيعات: ${formatPrice(dateSales, 'EGP', locale)} • عدد الطلبات: ${dateOrders.length} طلب`
-                  : `Sales: ${formatPrice(dateSales, 'EGP', locale)} • Orders: ${dateOrders.length}`}
+              <p className="text-sm sm:text-base font-bold font-mono flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>
+                  {isAr ? 'مبيعات المنتجات (بدون الشحن):' : 'Product Sales (Excl. Ship):'}{' '}
+                  {formatPrice(dateSales, 'EGP', locale)}
+                </span>
+                <span className="text-emerald-400">
+                  • {isAr ? 'صافي الربح:' : 'Net Profit:'} {formatPrice(dateStats.netProfit, 'EGP', locale)}
+                </span>
+                <span className="text-neutral-400 text-xs">
+                  • {isAr ? `الشحن: ${formatPrice(dateStats.shippingFees, 'EGP', locale)}` : `Shipping: ${formatPrice(dateStats.shippingFees, 'EGP', locale)}`} • {dateOrders.length} {isAr ? 'طلب' : 'orders'}
+                </span>
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setSelectedDate('')}
-            className="px-3 py-1.5 rounded-xs bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs font-bold transition-colors flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-xs bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />
             <span>{isAr ? 'إلغاء فلتر التاريخ' : 'Clear Date'}</span>
@@ -1508,6 +1672,7 @@ export function AdminOrdersClient({
             {filteredOrders.map((order) => {
               const statusConf = STATUS_CONFIG[order.status] || STATUS_CONFIG.new;
               const isUnopened = order.status === 'new' && !seenIds.has(order.id);
+              const fin = computeOrderFinancials(order, productCostMap);
               return (
                 <div
                   key={order.id}
@@ -1556,19 +1721,46 @@ export function AdminOrdersClient({
                     </div>
                     <div className="text-end">
                       <span className="font-extrabold text-sm text-neutral-900 dark:text-white block">
-                        {formatPrice(order.total, 'EGP', locale)}
+                        {formatPrice(fin.productSales, 'EGP', locale)}
                       </span>
-                      {order.discountAmount > 0 && (
-                        <span className="text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400 block">
-                          {isAr
-                            ? `خصم -${order.discountAmount.toLocaleString('en-US')} ج.م`
-                            : `Discount -${order.discountAmount.toLocaleString('en-US')} EGP`}
-                        </span>
-                      )}
-                      <span className="text-[11px] text-neutral-400">
-                        {order.items.length} {isAr ? 'منتج' : 'items'}
+                      <span className="text-[10px] text-neutral-500 block">
+                        {isAr ? 'بدون شحن' : 'ex-ship'} • {isAr ? `تحصيل ${fin.remainingAmountDue.toLocaleString('en-US')}` : `COD ${fin.remainingAmountDue.toLocaleString('en-US')}`}
+                      </span>
+                      <span className={`text-[10px] font-extrabold block ${fin.netProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}`}>
+                        {isAr ? 'ربح:' : 'Profit:'} {formatPrice(fin.netProfit, 'EGP', locale)}
                       </span>
                     </div>
+                  </div>
+
+                  {/* Mobile Shipping & Deposit Confirmation Pills */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-xs text-[10px] font-extrabold ${
+                        fin.shippingAmount <= 0
+                          ? 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300'
+                          : fin.shippingFeePaid
+                          ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25'
+                          : 'bg-amber-500/12 text-amber-800 dark:text-amber-300 border border-amber-500/25'
+                      }`}
+                    >
+                      <Truck className="h-3 w-3" />
+                      {fin.shippingAmount <= 0
+                        ? isAr ? 'شحن مجاني' : 'Free Ship'
+                        : fin.shippingFeePaid
+                        ? isAr ? `الشحن محوّل (${fin.shippingAmount}) ✓` : `Ship Paid (${fin.shippingAmount}) ✓`
+                        : isAr ? `الشحن لم يُحوّل (${fin.shippingAmount})` : `Ship COD (${fin.shippingAmount})`}
+                    </span>
+                    {fin.depositPaid && fin.depositAmount > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xs text-[10px] font-extrabold bg-sky-500/12 text-sky-700 dark:text-sky-300 border border-sky-500/25">
+                        <Banknote className="h-3 w-3" />
+                        {isAr ? `ديبوزت ${fin.depositAmount.toLocaleString('en-US')} ج.م` : `Deposit ${fin.depositAmount.toLocaleString('en-US')} EGP`}
+                      </span>
+                    )}
+                    {order.discountAmount > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xs text-[10px] font-extrabold bg-violet-500/12 text-violet-700 dark:text-violet-300">
+                        {isAr ? `خصم -${order.discountAmount}` : `Disc -${order.discountAmount}`}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -1662,8 +1854,8 @@ export function AdminOrdersClient({
                     <th>{isAr ? 'العميل' : 'Customer'}</th>
                     <th>{isAr ? 'المحافظة' : 'Location'}</th>
                     <th>{isAr ? 'التاريخ' : 'Date'}</th>
-                    <th>{isAr ? 'إجمالي الطلب' : 'Total'}</th>
-                    <th>{isAr ? 'طريقة الدفع' : 'Payment Method'}</th>
+                    <th>{isAr ? 'مبيعات المنتجات والربح' : 'Sales & Net Profit'}</th>
+                    <th>{isAr ? 'حالة الشحن والديبوزت' : 'Shipping & Deposit'}</th>
                     <th>{isAr ? 'إيصال التحويل' : 'Transfer Proof'}</th>
                     <th>{isAr ? 'حالة الطلب' : 'Order Status'}</th>
                     <th className="text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
@@ -1676,6 +1868,7 @@ export function AdminOrdersClient({
                       ? VERIFICATION_CONFIG[order.paymentVerificationStatus]
                       : null;
                     const isUnopened = order.status === 'new' && !seenIds.has(order.id);
+                    const fin = computeOrderFinancials(order, productCostMap);
 
                     return (
                       <tr
@@ -1746,30 +1939,44 @@ export function AdminOrdersClient({
                       </td>
 
                       <td className="font-bold text-sm text-neutral-900 dark:text-white">
-                        {formatPrice(order.total, 'EGP', locale)}
-                        {order.discountAmount > 0 && (
-                          <span className="block text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                            {isAr
-                              ? `خصم: -${order.discountAmount.toLocaleString('en-US')} ج.م`
-                              : `Discount: -${order.discountAmount.toLocaleString('en-US')} EGP`}
-                          </span>
-                        )}
-                        {order.advanceShippingRequired && (
-                          <span className="block text-[11px] font-normal text-amber-700 dark:text-amber-400 mt-0.5">
-                            {isAr ? 'محوّل:' : 'Paid:'}{' '}
-                            {formatPrice(order.advanceShippingAmount || order.shippingAmount, 'EGP', locale)}
-                          </span>
-                        )}
+                        <div>{formatPrice(fin.productSales, 'EGP', locale)}</div>
+                        <span className={`block text-[11px] font-extrabold mt-0.5 ${fin.netProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}`}>
+                          {isAr ? 'ربح:' : 'Profit:'} {formatPrice(fin.netProfit, 'EGP', locale)}
+                        </span>
+                        <span className="block text-[10px] font-medium text-neutral-500 mt-0.5">
+                          {isAr ? 'تحصيل COD:' : 'COD:'} {formatPrice(fin.remainingAmountDue, 'EGP', locale)}
+                        </span>
                       </td>
 
                       <td className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                        {order.paymentMethod === 'cash_on_delivery'
-                          ? (isAr ? 'كاش مع مقدم شحن' : 'COD (Advance Shipping)')
-                          : order.paymentMethod === 'instapay'
-                          ? (isAr ? 'إنستاباي' : 'InstaPay')
-                          : order.paymentMethod === 'wallets'
-                          ? (isAr ? 'محفظة إلكترونية' : 'Mobile Wallet')
-                          : order.paymentMethod}
+                        <div className="space-y-1">
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs text-[10px] font-extrabold ${
+                              fin.shippingAmount <= 0
+                                ? 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300'
+                                : fin.shippingFeePaid
+                                ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
+                                : 'bg-amber-500/12 text-amber-800 dark:text-amber-300'
+                            }`}
+                          >
+                            <Truck className="h-3 w-3" />
+                            {fin.shippingAmount <= 0
+                              ? isAr ? 'شحن مجاني' : 'Free Ship'
+                              : fin.shippingFeePaid
+                              ? isAr ? `الشحن محوّل (${fin.shippingAmount}) ✓` : `Ship Paid (${fin.shippingAmount}) ✓`
+                              : isAr ? `الشحن عند الاستلام (${fin.shippingAmount})` : `Ship COD (${fin.shippingAmount})`}
+                          </span>
+                          {fin.depositPaid && fin.depositAmount > 0 ? (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs text-[10px] font-extrabold bg-sky-500/12 text-sky-700 dark:text-sky-300 ms-1">
+                              <Banknote className="h-3 w-3" />
+                              {isAr ? `ديبوزت ${fin.depositAmount}` : `Dep ${fin.depositAmount}`}
+                            </span>
+                          ) : (
+                            <span className="block text-[10px] text-neutral-400">
+                              {isAr ? 'بدون ديبوزت منتج' : 'No product deposit'}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       <td>
@@ -2064,109 +2271,111 @@ export function AdminOrdersClient({
               </div>
             </div>
 
-            {/* FULL EXECUTIVE FINANCIAL SUMMARY (ALWAYS VISIBLE) */}
+            {/* FULL EXECUTIVE FINANCIAL SUMMARY (SEPARATE SHIPPING, DEPOSIT & NET PROFIT) */}
             {(() => {
-              const isPaidFull = selectedOrder.paymentStatus === 'paid';
-              const paidDeposit = isPaidFull
-                ? Number(selectedOrder.total) || 0
-                : selectedOrder.advanceShippingRequired || selectedOrder.paymentStatus === 'advance_paid'
-                ? Number(selectedOrder.advanceShippingAmount) || Number(selectedOrder.shippingAmount) || 0
-                : 0;
-              const codCollect = isPaidFull
-                ? 0
-                : paidDeposit > 0
-                ? Math.max(
-                    0,
-                    selectedOrder.remainingAmountDue !== undefined && selectedOrder.remainingAmountDue !== null
-                      ? Number(selectedOrder.remainingAmountDue)
-                      : selectedOrder.total - paidDeposit
-                  )
-                : selectedOrder.total;
+              const fin = computeOrderFinancials(selectedOrder, productCostMap);
               const totalPieces = selectedOrder.items.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0);
               return (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                  {/* 1. Product Sales (Excl. Shipping) */}
                   <div className="p-3.5 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A]">
-                    <span className="text-[11px] text-neutral-500 block">
-                      {isAr ? `إجمالي المنتجات (${totalPieces} قطعة)` : `Items Subtotal (${totalPieces} pcs)`}
+                    <span className="text-[11px] text-neutral-500 block font-semibold">
+                      {isAr ? `مبيعات المنتجات (${totalPieces} قطعة — بدون شحن)` : `Product Sales (${totalPieces} pcs — Excl. Ship)`}
                     </span>
-                    <strong className="text-sm sm:text-base font-black block mt-1">
-                      {formatPrice(selectedOrder.subtotal, 'EGP', locale)}
+                    <strong className="text-sm sm:text-base font-black block mt-1 font-mono">
+                      {formatPrice(fin.productSales, 'EGP', locale)}
                     </strong>
-                    {selectedOrder.discountAmount > 0 && (
-                      <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-extrabold block mt-0.5">
-                        {isAr ? 'خصم:' : 'Discount:'} -{formatPrice(selectedOrder.discountAmount, 'EGP', locale)}
-                        {selectedOrder.adminDiscountNote ? ` (${selectedOrder.adminDiscountNote})` : ''}
+                    {fin.discountAmount > 0 ? (
+                      <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-extrabold block mt-0.5">
+                        {isAr ? 'قبل الخصم:' : 'Before disc:'} {fin.subtotal.toLocaleString('en-US')} •{' '}
+                        {isAr ? 'خصم' : 'Disc'} -{fin.discountAmount.toLocaleString('en-US')}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-neutral-400 block mt-0.5">
+                        {isAr ? 'لا يشمل رسوم الشحن' : 'Excludes courier shipping'}
                       </span>
                     )}
                   </div>
 
-                  <div className="p-3.5 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A]">
-                    <span className="text-[11px] text-neutral-500 block">
-                      {isAr ? 'مصاريف الشحن' : 'Shipping Fee'}
+                  {/* 2. Net Profit & Cost */}
+                  <div className="p-3.5 rounded-sm border border-emerald-500/35 bg-emerald-500/5 dark:bg-emerald-950/20">
+                    <span className="text-[11px] text-emerald-700 dark:text-emerald-300 block font-bold">
+                      {isAr ? 'صافي ربح الطلب' : 'Order Net Profit'}
                     </span>
-                    <strong className="text-sm sm:text-base font-black block mt-1">
-                      {selectedOrder.shippingAmount === 0
+                    <strong className={`text-sm sm:text-base font-black block mt-1 font-mono ${fin.netProfit >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-500'}`}>
+                      {formatPrice(fin.netProfit, 'EGP', locale)}
+                    </strong>
+                    <span className="text-[10px] text-neutral-600 dark:text-neutral-400 font-semibold block mt-0.5">
+                      {fin.hasCostData
+                        ? isAr
+                          ? `التكلفة: ${fin.totalCost.toLocaleString('en-US')} ج.م • هامش ${fin.profitMarginPct}%`
+                          : `Cost: ${fin.totalCost.toLocaleString('en-US')} EGP • ${fin.profitMarginPct}% margin`
+                        : isAr
+                        ? 'أضف سعر التكلفة في صفحة المنتج'
+                        : 'Add cost price on product'}
+                    </span>
+                  </div>
+
+                  {/* 3. Shipping Fee (Separate for Courier) */}
+                  <div className="p-3.5 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A]">
+                    <span className="text-[11px] text-neutral-500 block font-semibold">
+                      {isAr ? 'رسوم الشحن (لشركة الشحن)' : 'Courier Shipping Fee'}
+                    </span>
+                    <strong className="text-sm sm:text-base font-black block mt-1 font-mono">
+                      {fin.shippingAmount <= 0
                         ? isAr
                           ? 'مجاني'
                           : 'Free'
-                        : formatPrice(selectedOrder.shippingAmount, 'EGP', locale)}
+                        : formatPrice(fin.shippingAmount, 'EGP', locale)}
                     </strong>
-                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                      <span className="text-[11px] text-neutral-500">{selectedOrder.governorateName}</span>
-                      {selectedOrder.advanceShippingRequired &&
-                        selectedOrder.shippingAmount > 0 &&
-                        (selectedOrder.paymentStatus === 'advance_paid' ||
-                          selectedOrder.paymentVerificationStatus === 'verified') && (
-                          <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-xs bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                            {isAr ? 'تم سداده مسبقاً ✓' : 'Prepaid ✓'}
-                          </span>
-                        )}
+                    <div className="mt-1">
+                      {fin.shippingAmount <= 0 ? (
+                        <span className="text-[10px] text-neutral-500">{selectedOrder.governorateName}</span>
+                      ) : fin.shippingFeePaid ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-1.5 py-0.5 rounded-xs bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                          <CheckCircle2 className="h-3 w-3" />
+                          {isAr ? 'تم تحويل الشحن ✓' : 'Shipping Paid ✓'}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-1.5 py-0.5 rounded-xs bg-amber-500/15 text-amber-800 dark:text-amber-300">
+                          <Clock className="h-3 w-3" />
+                          {isAr ? 'لم يُحوّل — عند الاستلام' : 'Unpaid — COD'}
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded-sm border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1A1A1A]">
-                    <span className="text-[11px] text-neutral-500 block">
-                      {isAr ? 'الإجمالي الكلي للطلب' : 'Order Total'}
+                  {/* 4. Product Deposit (Deducted ONLY from Product Price) */}
+                  <div className="p-3.5 rounded-sm border border-sky-500/30 bg-sky-500/5 dark:bg-sky-950/15">
+                    <span className="text-[11px] text-sky-700 dark:text-sky-300 block font-bold">
+                      {isAr ? 'ديبوزت سعر المنتج' : 'Product Deposit'}
                     </span>
-                    <strong className="text-sm sm:text-base font-black block mt-1">
-                      {formatPrice(selectedOrder.total, 'EGP', locale)}
+                    <strong className="text-sm sm:text-base font-black block mt-1 font-mono text-sky-800 dark:text-sky-200">
+                      {formatPrice(fin.depositAmount, 'EGP', locale)}
                     </strong>
-                    <span className="text-[11px] text-neutral-500">
-                      {selectedOrder.paymentMethod === 'cash_on_delivery'
-                        ? isAr
-                          ? 'الدفع عند الاستلام'
-                          : 'Cash on Delivery'
-                        : selectedOrder.paymentMethod === 'instapay'
-                        ? isAr
-                          ? 'إنستاباي'
-                          : 'InstaPay'
-                        : selectedOrder.paymentMethod === 'wallets'
-                        ? isAr
-                          ? 'محفظة إلكترونية'
-                          : 'Mobile Wallet'
-                        : selectedOrder.paymentMethod}
+                    <span className="text-[10px] text-neutral-600 dark:text-neutral-400 font-semibold block mt-0.5">
+                      {isAr
+                        ? `متبقي سعر المنتج: ${fin.remainingProductDue.toLocaleString('en-US')} ج.م`
+                        : `Product due: ${fin.remainingProductDue.toLocaleString('en-US')} EGP`}
                     </span>
                   </div>
 
-                  <div className="p-3.5 rounded-sm border-2 border-neutral-900 dark:border-white bg-neutral-950 text-white dark:bg-white dark:text-black">
+                  {/* 5. Final Cash to Collect (COD) */}
+                  <div className="col-span-2 lg:col-span-1 p-3.5 rounded-sm border-2 border-neutral-900 dark:border-white bg-neutral-950 text-white dark:bg-white dark:text-black">
                     <span className="text-[11px] opacity-75 block font-bold">
-                      {isAr ? 'المطلوب تحصيله من العميل' : 'Amount to Collect (COD)'}
+                      {isAr ? 'المطلوب تحصيله (COD)' : 'Amount to Collect (COD)'}
                     </span>
                     <strong className="text-base sm:text-lg font-black font-mono block mt-1">
-                      {formatPrice(codCollect, 'EGP', locale)}
+                      {formatPrice(fin.remainingAmountDue, 'EGP', locale)}
                     </strong>
-                    <span className="text-[10px] opacity-80 block">
-                      {codCollect === 0
+                    <span className="text-[10px] opacity-80 block mt-0.5">
+                      {fin.remainingAmountDue <= 0
                         ? isAr
-                          ? 'مدفوع بالكامل مسبقاً'
-                          : 'Fully prepaid'
-                        : paidDeposit > 0
-                        ? isAr
-                          ? `بعد خصم المحوّل (${paidDeposit.toLocaleString('en-US')} ج.م)`
-                          : `After deposit (${paidDeposit.toLocaleString('en-US')} EGP)`
+                          ? 'مدفوع بالكامل مسبقاً ✓'
+                          : 'Fully prepaid ✓'
                         : isAr
-                        ? 'تحصيل كاش للمندوب'
-                        : 'Collect cash via courier'}
+                        ? `منتج (${fin.remainingProductDue.toLocaleString('en-US')}) + شحن (${fin.remainingShippingDue.toLocaleString('en-US')})`
+                        : `Product (${fin.remainingProductDue.toLocaleString('en-US')}) + Ship (${fin.remainingShippingDue.toLocaleString('en-US')})`}
                     </span>
                   </div>
                 </div>
@@ -2175,20 +2384,16 @@ export function AdminOrdersClient({
 
             {/* ADMIN CUSTOM ORDER DISCOUNT CONTROL (EGP) */}
             {(() => {
-              const maxAllowed = Math.max(
-                0,
-                (Number(selectedOrder.subtotal) || 0) + (Number(selectedOrder.shippingAmount) || 0)
-              );
+              const fin = computeOrderFinancials(selectedOrder, productCostMap);
+              const maxAllowed = Math.max(0, Number(selectedOrder.subtotal) || 0);
               const draftNum = parseFloat(normalizeDiscountDigits(discountInput)) || 0;
               const safeDraft = Math.min(maxAllowed, Math.max(0, draftNum));
-              const previewTotal = Math.max(0, maxAllowed - safeDraft);
-              const isPaidFull =
-                selectedOrder.paymentStatus === 'paid' &&
-                selectedOrder.paymentMethod !== 'cash_on_delivery';
-              const advancePaid = selectedOrder.advanceShippingRequired
-                ? Number(selectedOrder.advanceShippingAmount) || Number(selectedOrder.shippingAmount) || 0
-                : 0;
-              const previewRemaining = isPaidFull ? 0 : Math.max(0, previewTotal - advancePaid);
+              const previewProductSales = Math.max(0, roundMoney(maxAllowed - safeDraft));
+              const cappedDeposit = fin.depositPaid ? Math.min(previewProductSales, fin.depositAmount) : 0;
+              const previewRemaining = roundMoney(
+                Math.max(0, previewProductSales - cappedDeposit) + fin.remainingShippingDue
+              );
+              const previewTotal = roundMoney(previewProductSales + fin.shippingAmount);
 
               return (
                 <div className="p-4 rounded-sm border border-emerald-300/70 dark:border-emerald-900/70 bg-emerald-50/40 dark:bg-emerald-950/15 space-y-3">
@@ -2316,154 +2521,301 @@ export function AdminOrdersClient({
               );
             })()}
 
-            {/* ADMIN CUSTOM TRANSFERRED DEPOSIT / PAID AMOUNT CONTROL (EGP) */}
+            {/* TWO-PART CONFIRMATION: (1) SHIPPING FEE PAID? + (2) PRODUCT DEPOSIT (SEPARATE FROM SHIPPING) */}
             {(() => {
-              const orderTotal = Math.max(0, Number(selectedOrder.total) || 0);
-              const currentPaid =
-                selectedOrder.paymentStatus === 'paid'
-                  ? orderTotal
-                  : selectedOrder.advanceShippingRequired || selectedOrder.paymentStatus === 'advance_paid'
-                  ? Number(selectedOrder.advanceShippingAmount) || Number(selectedOrder.shippingAmount) || 0
-                  : 0;
-              const draftPaidNum = parseFloat(normalizeDiscountDigits(depositInput)) || 0;
-              const safeDraftPaid = Math.min(orderTotal, Math.max(0, draftPaidNum));
-              const previewRemaining = Math.max(0, Math.round((orderTotal - safeDraftPaid) * 100) / 100);
-              const halfOrder = Math.round(orderTotal / 2);
+              const fin = computeOrderFinancials(selectedOrder, productCostMap);
+              const draftDepNum = parseFloat(normalizeDiscountDigits(depositInput)) || 0;
+              const safeDraftDep = depositPaidDraft
+                ? Math.min(fin.productSales, Math.max(0, roundMoney(draftDepNum)))
+                : 0;
+              const previewRemainingProduct = Math.max(0, roundMoney(fin.productSales - safeDraftDep));
+              const previewRemainingShipping = fin.shippingFeePaid ? 0 : fin.shippingAmount;
+              const previewCod = roundMoney(previewRemainingProduct + previewRemainingShipping);
+              const halfProduct = Math.round(fin.productSales / 2);
 
               return (
-                <div className="p-4 rounded-sm border border-amber-300/80 dark:border-amber-900/70 bg-amber-50/40 dark:bg-amber-950/15 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="p-4 rounded-sm border-2 border-amber-400/70 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/15 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-amber-300/60 dark:border-amber-900">
                     <div className="flex items-center gap-2">
                       <ShieldCheck className="h-4 w-4 text-amber-700 dark:text-amber-400" />
-                      <h4 className="font-extrabold text-xs sm:text-sm text-neutral-950 dark:text-white">
-                        {isAr
-                          ? 'تعديل المبلغ المحوّل / الديبوزت المدفوع مسبقاً (ج.م)'
-                          : 'Edit Customer Transferred Deposit (EGP)'}
-                      </h4>
-                    </div>
-                    {currentPaid > 0 && (
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-600 text-white">
+                      <div>
+                        <h4 className="font-extrabold text-xs sm:text-sm text-neutral-950 dark:text-white">
                           {isAr
-                            ? `المحوّل حالياً: ${currentPaid.toLocaleString('en-US')} ج.م`
-                            : `Currently paid: ${currentPaid.toLocaleString('en-US')} EGP`}
+                            ? 'تأكيد تحويل رسوم الشحن + ديبوزت سعر المنتج (منفصلان تماماً)'
+                            : 'Confirm Shipping Transfer & Product Deposit (Strictly Separate)'}
+                        </h4>
+                        <p className="text-[11px] text-neutral-600 dark:text-neutral-400">
+                          {isAr
+                            ? 'رسوم الشحن منفصلة لشركة الشحن، والديبوزت فقط يُخصم من سعر المنتج.'
+                            : 'Shipping fee is tracked separately for the courier; ONLY the deposit is deducted from product price.'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* PART 1: SHIPPING FEE CONFIRMATION */}
+                  <div className="p-3.5 rounded-sm bg-white dark:bg-[#161616] border border-neutral-200 dark:border-neutral-800 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Truck className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                        <span className="font-extrabold text-xs text-neutral-950 dark:text-white">
+                          {isAr ? '1) هل حوّل العميل رسوم الشحن؟' : '1) Did the customer transfer the shipping fee?'}
                         </span>
+                      </div>
+                      <span className="text-xs font-mono font-black px-2 py-0.5 rounded-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-900 dark:text-white">
+                        {fin.shippingAmount <= 0
+                          ? isAr
+                            ? 'شحن مجاني (0 ج.م)'
+                            : 'Free Shipping (0 EGP)'
+                          : `${fin.shippingAmount.toLocaleString('en-US')} ${isAr ? 'ج.م' : 'EGP'}`}
+                      </span>
+                    </div>
+
+                    {fin.shippingAmount > 0 ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <button
                           type="button"
                           disabled={isApplyingDeposit}
-                          onClick={() => handleApplyTransferredDeposit(selectedOrder, 0)}
-                          className="text-[11px] font-bold text-red-600 dark:text-red-400 hover:underline cursor-pointer disabled:opacity-50"
+                          onClick={() =>
+                            handleSaveShippingAndDeposit(
+                              selectedOrder,
+                              true,
+                              fin.depositPaid,
+                              fin.depositAmount
+                            )
+                          }
+                          className={`h-10 px-3 rounded-xs border text-xs font-extrabold flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 ${
+                            fin.shippingFeePaid
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                              : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-300 dark:border-neutral-700 hover:border-emerald-600'
+                          }`}
                         >
-                          {isAr ? 'تصفير' : 'Reset'}
+                          <CheckCircle2 className="h-4 w-4 shrink-0" />
+                          <span>
+                            {isAr
+                              ? `نعم، تم تحويل الشحن (${fin.shippingAmount.toLocaleString('en-US')} ج.م)`
+                              : `Yes, Shipping Transferred (${fin.shippingAmount.toLocaleString('en-US')} EGP)`}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isApplyingDeposit}
+                          onClick={() =>
+                            handleSaveShippingAndDeposit(
+                              selectedOrder,
+                              false,
+                              fin.depositPaid,
+                              fin.depositAmount
+                            )
+                          }
+                          className={`h-10 px-3 rounded-xs border text-xs font-extrabold flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 ${
+                            !fin.shippingFeePaid
+                              ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                              : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-300 dark:border-neutral-700 hover:border-amber-600'
+                          }`}
+                        >
+                          <Clock className="h-4 w-4 shrink-0" />
+                          <span>
+                            {isAr
+                              ? 'لا، لم يُحوّل الشحن (يُحصّل عند الاستلام)'
+                              : 'No, Unpaid (Collect on Delivery)'}
+                          </span>
                         </button>
                       </div>
+                    ) : (
+                      <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                        {isAr ? 'هذا الطلب بشحن مجاني (0 ج.م).' : 'This order has free shipping (0 EGP).'}
+                      </p>
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                    <div className="sm:col-span-5">
-                      <label className="text-[11px] font-bold text-neutral-600 dark:text-neutral-400 block mb-1">
-                        {isAr
-                          ? 'المبلغ الفعلي اللي العميل حوله (ديبوزت / مقدم)'
-                          : 'Actual Amount Transferred by Customer (Deposit)'}
-                      </label>
-                      <div className="relative">
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          dir="ltr"
-                          lang="en"
-                          value={depositInput}
-                          onChange={(e) => setDepositInput(normalizeDiscountDigits(e.target.value))}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleApplyTransferredDeposit(selectedOrder, depositInput);
-                            }
-                          }}
-                          placeholder="0"
-                          className="w-full h-9 px-3 pe-10 rounded-xs border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-950 dark:text-white font-mono font-extrabold text-sm"
-                        />
-                        <span className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-neutral-500">
-                          {isAr ? 'ج.م' : 'EGP'}
+                  {/* PART 2: PRODUCT DEPOSIT CONFIRMATION & EGP INPUT */}
+                  <div className="p-3.5 rounded-sm bg-white dark:bg-[#161616] border border-neutral-200 dark:border-neutral-800 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Banknote className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                        <span className="font-extrabold text-xs text-neutral-950 dark:text-white">
+                          {isAr
+                            ? '2) هل حوّل العميل ديبوزت من سعر المنتج؟ (يُخصم من المنتج فقط)'
+                            : '2) Did the customer pay a Product Deposit? (Deducted from product only)'}
                         </span>
                       </div>
+                      <span className="text-[11px] font-mono font-bold text-neutral-500">
+                        {isAr
+                          ? `سعر المنتجات: ${fin.productSales.toLocaleString('en-US')} ج.م`
+                          : `Product price: ${fin.productSales.toLocaleString('en-US')} EGP`}
+                      </span>
                     </div>
 
-                    <div className="sm:col-span-4 text-[11px] font-bold text-neutral-700 dark:text-neutral-300 pb-1.5 space-y-0.5">
-                      <div>
-                        {isAr ? 'إجمالي الطلب:' : 'Order Total:'}{' '}
-                        <strong className="font-mono text-neutral-950 dark:text-white">
-                          {orderTotal.toLocaleString('en-US')} {isAr ? 'ج.م' : 'EGP'}
-                        </strong>
-                      </div>
-                      <div>
-                        {isAr ? 'المتبقي عند الاستلام:' : 'Remaining COD:'}{' '}
-                        <strong className="font-mono text-amber-800 dark:text-amber-300">
-                          {previewRemaining > 0
-                            ? `${previewRemaining.toLocaleString('en-US')} ${isAr ? 'ج.م' : 'EGP'}`
-                            : isAr
-                            ? '0 ج.م (مدفوع بالكامل)'
-                            : '0 EGP (Fully Paid)'}
-                        </strong>
-                      </div>
-                    </div>
-
-                    <div className="sm:col-span-3">
-                      <Button
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
                         type="button"
-                        size="sm"
-                        fullWidth
-                        isLoading={isApplyingDeposit}
-                        onClick={() => handleApplyTransferredDeposit(selectedOrder, depositInput)}
-                        className="h-9 bg-amber-600 hover:bg-amber-700 text-white font-extrabold"
+                        disabled={isApplyingDeposit}
+                        onClick={() => setDepositPaidDraft(true)}
+                        className={`h-9 px-3 rounded-xs border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                          depositPaidDraft
+                            ? 'bg-sky-600 text-white border-sky-600 shadow-xs'
+                            : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-300 dark:border-neutral-700 hover:border-sky-600'
+                        }`}
                       >
-                        <Check className="h-3.5 w-3.5 me-1" />
-                        <span>{isAr ? 'حفظ المبلغ المحوّل' : 'Save Deposit'}</span>
-                      </Button>
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>{isAr ? 'نعم، حوّل ديبوزت' : 'Yes, Paid Deposit'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isApplyingDeposit}
+                        onClick={() => {
+                          setDepositPaidDraft(false);
+                          setDepositInput('');
+                          if (fin.depositPaid || fin.depositAmount > 0) {
+                            handleSaveShippingAndDeposit(selectedOrder, fin.shippingFeePaid, false, 0);
+                          }
+                        }}
+                        className={`h-9 px-3 rounded-xs border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                          !depositPaidDraft
+                            ? 'bg-neutral-900 text-white dark:bg-white dark:text-black border-neutral-900 dark:border-white shadow-xs'
+                            : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-300 dark:border-neutral-700 hover:border-neutral-900'
+                        }`}
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        <span>{isAr ? 'لا يوجد ديبوزت (0 ج.م)' : 'No Deposit (0 EGP)'}</span>
+                      </button>
                     </div>
+
+                    {depositPaidDraft && (
+                      <div className="space-y-2.5 pt-1">
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                          <div className="sm:col-span-5">
+                            <label className="text-[11px] font-bold text-neutral-600 dark:text-neutral-400 block mb-1">
+                              {isAr
+                                ? 'مبلغ الديبوزت المحوّل من سعر المنتج (بعيداً عن الشحن)'
+                                : 'Product Deposit Amount (Excl. Shipping)'}
+                            </label>
+                            <div className="relative">
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                dir="ltr"
+                                lang="en"
+                                value={depositInput}
+                                onChange={(e) => setDepositInput(normalizeDiscountDigits(e.target.value))}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleSaveShippingAndDeposit(
+                                      selectedOrder,
+                                      fin.shippingFeePaid,
+                                      true,
+                                      depositInput
+                                    );
+                                  }
+                                }}
+                                placeholder="0"
+                                className="w-full h-9 px-3 pe-10 rounded-xs border border-sky-400/70 dark:border-sky-700 bg-white dark:bg-neutral-900 text-neutral-950 dark:text-white font-mono font-extrabold text-sm"
+                              />
+                              <span className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-neutral-500">
+                                {isAr ? 'ج.م' : 'EGP'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="sm:col-span-4 text-[11px] font-bold text-neutral-700 dark:text-neutral-300 pb-1 space-y-0.5">
+                            <div>
+                              {isAr ? 'متبقي من سعر المنتج:' : 'Remaining Product:'}{' '}
+                              <strong className="font-mono text-sky-700 dark:text-sky-300">
+                                {previewRemainingProduct.toLocaleString('en-US')} {isAr ? 'ج.م' : 'EGP'}
+                              </strong>
+                            </div>
+                            <div>
+                              {isAr ? 'إجمالي التحصيل (COD):' : 'Final COD:'}{' '}
+                              <strong className="font-mono text-neutral-950 dark:text-white">
+                                {previewCod.toLocaleString('en-US')} {isAr ? 'ج.م' : 'EGP'}
+                              </strong>
+                            </div>
+                          </div>
+
+                          <div className="sm:col-span-3">
+                            <Button
+                              type="button"
+                              size="sm"
+                              fullWidth
+                              isLoading={isApplyingDeposit}
+                              onClick={() =>
+                                handleSaveShippingAndDeposit(
+                                  selectedOrder,
+                                  fin.shippingFeePaid,
+                                  true,
+                                  depositInput
+                                )
+                              }
+                              className="h-9 bg-sky-600 hover:bg-sky-700 text-white font-extrabold"
+                            >
+                              <Check className="h-3.5 w-3.5 me-1" />
+                              <span>{isAr ? 'حفظ الديبوزت' : 'Save Deposit'}</span>
+                            </Button>
+                          </div>
+                        </div>
+
+                        {/* Quick Product Deposit Presets */}
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="text-neutral-500 font-bold">{isAr ? 'قيم سريعة:' : 'Presets:'}</span>
+                          {[50, 100, 200]
+                            .filter((v) => v < fin.productSales)
+                            .map((v) => (
+                              <button
+                                key={v}
+                                type="button"
+                                onClick={() => setDepositInput(String(v))}
+                                className="px-2 py-0.5 rounded-xs border border-sky-500/35 bg-white dark:bg-neutral-900 hover:bg-sky-600 hover:text-white text-sky-700 dark:text-sky-300 font-mono font-bold transition-colors cursor-pointer"
+                              >
+                                {v} {isAr ? 'ج.م' : 'EGP'}
+                              </button>
+                            ))}
+                          {halfProduct > 0 && halfProduct < fin.productSales && (
+                            <button
+                              type="button"
+                              onClick={() => setDepositInput(String(halfProduct))}
+                              className="px-2 py-0.5 rounded-xs border border-sky-500/35 bg-white dark:bg-neutral-900 hover:bg-sky-600 hover:text-white text-sky-700 dark:text-sky-300 font-bold transition-colors cursor-pointer"
+                            >
+                              {isAr
+                                ? `نصف المنتج (${halfProduct.toLocaleString('en-US')} ج.م)`
+                                : `50% Product (${halfProduct.toLocaleString('en-US')} EGP)`}
+                            </button>
+                          )}
+                          {fin.productSales > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setDepositInput(String(fin.productSales))}
+                              className="px-2 py-0.5 rounded-xs border border-emerald-500/40 bg-white dark:bg-neutral-900 hover:bg-emerald-600 hover:text-white text-emerald-700 dark:text-emerald-300 font-bold transition-colors cursor-pointer"
+                            >
+                              {isAr
+                                ? `سعر المنتج بالكامل (${fin.productSales.toLocaleString('en-US')} ج.م)`
+                                : `Full Product (${fin.productSales.toLocaleString('en-US')} EGP)`}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
-                  {/* Quick Deposit Presets */}
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
-                    <span className="text-neutral-500 font-bold">{isAr ? 'اختيار سريع:' : 'Quick select:'}</span>
-                    {selectedOrder.shippingAmount > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setDepositInput(String(selectedOrder.shippingAmount))}
-                        className="px-2 py-0.5 rounded-xs border border-amber-500/35 bg-white dark:bg-neutral-900 hover:bg-amber-600 hover:text-white text-amber-800 dark:text-amber-300 font-bold transition-colors cursor-pointer"
-                      >
-                        {isAr
-                          ? `سعر الشحن (${selectedOrder.shippingAmount.toLocaleString('en-US')} ج.م)`
-                          : `Shipping (${selectedOrder.shippingAmount.toLocaleString('en-US')} EGP)`}
-                      </button>
-                    )}
-                    {halfOrder > 0 && halfOrder < orderTotal && (
-                      <button
-                        type="button"
-                        onClick={() => setDepositInput(String(halfOrder))}
-                        className="px-2 py-0.5 rounded-xs border border-amber-500/35 bg-white dark:bg-neutral-900 hover:bg-amber-600 hover:text-white text-amber-800 dark:text-amber-300 font-bold transition-colors cursor-pointer"
-                      >
-                        {isAr
-                          ? `نصف المبلغ (${halfOrder.toLocaleString('en-US')} ج.م)`
-                          : `Half (${halfOrder.toLocaleString('en-US')} EGP)`}
-                      </button>
-                    )}
-                    {orderTotal > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setDepositInput(String(orderTotal))}
-                        className="px-2 py-0.5 rounded-xs border border-emerald-500/40 bg-white dark:bg-neutral-900 hover:bg-emerald-600 hover:text-white text-emerald-700 dark:text-emerald-300 font-bold transition-colors cursor-pointer"
-                      >
-                        {isAr
-                          ? `مدفوع بالكامل (${orderTotal.toLocaleString('en-US')} ج.م)`
-                          : `Full Amount (${orderTotal.toLocaleString('en-US')} EGP)`}
-                      </button>
-                    )}
+                  {/* LIVE EQUATION BAR */}
+                  <div className="p-2.5 rounded-xs bg-neutral-900 text-white dark:bg-black border border-neutral-800 text-[11px] flex flex-wrap items-center justify-between gap-2 font-bold">
+                    <span>
+                      {isAr
+                        ? `المنتج (${fin.productSales.toLocaleString('en-US')}) − الديبوزت (${safeDraftDep.toLocaleString('en-US')}) = متبقي منتج (${previewRemainingProduct.toLocaleString('en-US')})`
+                        : `Product (${fin.productSales.toLocaleString('en-US')}) − Deposit (${safeDraftDep.toLocaleString('en-US')}) = Product Due (${previewRemainingProduct.toLocaleString('en-US')})`}
+                    </span>
+                    <span className="text-emerald-400 font-mono">
+                      {isAr
+                        ? `+ شحن متبقي (${previewRemainingShipping.toLocaleString('en-US')}) = تحصيل COD: ${previewCod.toLocaleString('en-US')} ج.م`
+                        : `+ Ship Due (${previewRemainingShipping.toLocaleString('en-US')}) = COD: ${previewCod.toLocaleString('en-US')} EGP`}
+                    </span>
                   </div>
 
                   {depositFeedback && (
-                    <div className="p-2 rounded-xs bg-amber-600 text-white text-xs font-extrabold flex items-center gap-1.5">
+                    <div className="p-2.5 rounded-xs bg-emerald-600 text-white text-xs font-extrabold flex items-center gap-1.5">
                       <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
                       <span>{depositFeedback}</span>
                     </div>
@@ -2530,42 +2882,45 @@ export function AdminOrdersClient({
 
                   {/* Financial Breakdown & Verification Buttons */}
                   <div className="md:col-span-7 space-y-3">
-                    <div className="p-3 rounded-xs bg-white dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800 space-y-1.5">
-                      <div className="flex justify-between">
-                        <span className="text-neutral-500">{isAr ? 'إجمالي الطلب:' : 'Order Total:'}</span>
-                        <strong className="font-bold">{formatPrice(selectedOrder.total, 'EGP', locale)}</strong>
-                      </div>
-                      <div className="flex justify-between text-amber-800 dark:text-amber-300">
-                        <span>{isAr ? 'المبلغ المحوّل / الديبوزت:' : 'Transferred / Deposit:'}</span>
-                        <strong>
-                          {formatPrice(
-                            selectedOrder.paymentStatus === 'paid'
-                              ? selectedOrder.total
-                              : Number(selectedOrder.advanceShippingAmount) || Number(selectedOrder.shippingAmount) || 0,
-                            'EGP',
-                            locale
-                          )}
-                        </strong>
-                      </div>
-                      <div className="flex justify-between pt-1 border-t border-neutral-100 dark:border-neutral-800 font-bold">
-                        <span>{isAr ? 'المتبقي كاش عند الاستلام:' : 'Remaining COD:'}</span>
-                        <strong>
-                          {formatPrice(
-                            selectedOrder.paymentStatus === 'paid'
-                              ? 0
-                              : selectedOrder.remainingAmountDue !== undefined && selectedOrder.remainingAmountDue !== null
-                              ? selectedOrder.remainingAmountDue
-                              : Math.max(
-                                  0,
-                                  selectedOrder.total -
-                                    (Number(selectedOrder.advanceShippingAmount) || Number(selectedOrder.shippingAmount) || 0)
-                                ),
-                            'EGP',
-                            locale
-                          )}
-                        </strong>
-                      </div>
-                    </div>
+                    {(() => {
+                      const fin = computeOrderFinancials(selectedOrder, productCostMap);
+                      return (
+                        <div className="p-3 rounded-xs bg-white dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800 space-y-1.5">
+                          <div className="flex justify-between">
+                            <span className="text-neutral-500">{isAr ? 'سعر المنتجات (بدون الشحن):' : 'Product Price (Excl. Ship):'}</span>
+                            <strong className="font-bold font-mono">{formatPrice(fin.productSales, 'EGP', locale)}</strong>
+                          </div>
+                          <div className="flex justify-between text-sky-700 dark:text-sky-300">
+                            <span>{isAr ? 'ديبوزت المنتج (مخصوم من المنتج فقط):' : 'Product Deposit:'}</span>
+                            <strong className="font-mono">
+                              {fin.depositAmount > 0
+                                ? `-${formatPrice(fin.depositAmount, 'EGP', locale)}`
+                                : formatPrice(0, 'EGP', locale)}
+                            </strong>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-neutral-500">{isAr ? 'المتبقي من سعر المنتج:' : 'Remaining Product:'}</span>
+                            <strong className="font-mono">{formatPrice(fin.remainingProductDue, 'EGP', locale)}</strong>
+                          </div>
+                          <div className="flex justify-between text-amber-800 dark:text-amber-300">
+                            <span>{isAr ? 'رسوم الشحن (منفصلة):' : 'Courier Shipping:'}</span>
+                            <strong>
+                              {fin.shippingAmount <= 0
+                                ? isAr ? 'مجاني' : 'Free'
+                                : `${formatPrice(fin.shippingAmount, 'EGP', locale)} (${
+                                    fin.shippingFeePaid
+                                      ? isAr ? 'محوّل ✓' : 'Paid ✓'
+                                      : isAr ? 'غير محوّل' : 'COD'
+                                  })`}
+                            </strong>
+                          </div>
+                          <div className="flex justify-between pt-1.5 border-t border-neutral-100 dark:border-neutral-800 font-bold">
+                            <span>{isAr ? 'إجمالي المطلوب كاش عند الاستلام:' : 'Total Remaining COD:'}</span>
+                            <strong className="font-mono">{formatPrice(fin.remainingAmountDue, 'EGP', locale)}</strong>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {selectedOrder.paymentReceipt.rejectionReason && (
                       <div className="p-2.5 rounded-xs bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300">
@@ -2855,8 +3210,26 @@ export function AdminOrdersClient({
                               </span>
                               <span>•</span>
                               <span>
-                                {isAr ? 'سعر القطعة:' : 'Unit Price:'} {formatPrice(item.unitPrice, 'EGP', locale)}
+                                {isAr ? 'سعر البيع:' : 'Sell:'} {formatPrice(item.unitPrice, 'EGP', locale)}
                               </span>
+                              {(() => {
+                                const unitCost = resolveItemUnitCost(item, productCostMap);
+                                const unitSell = (Number(item.unitPrice) || 0) + (Number(item.customizationPrice) || 0);
+                                const lineProfit = roundMoney((unitSell - unitCost) * (Number(item.quantity) || 1));
+                                if (unitCost <= 0) return null;
+                                return (
+                                  <>
+                                    <span>•</span>
+                                    <span>
+                                      {isAr ? 'التكلفة:' : 'Cost:'} {formatPrice(unitCost, 'EGP', locale)}
+                                    </span>
+                                    <span>•</span>
+                                    <span className={`font-extrabold ${lineProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}`}>
+                                      {isAr ? 'الربح:' : 'Profit:'} {formatPrice(lineProfit, 'EGP', locale)}
+                                    </span>
+                                  </>
+                                );
+                              })()}
                             </div>
                           </div>
                         </div>

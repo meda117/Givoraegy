@@ -16,6 +16,10 @@ import {
   Calendar,
   Sparkles,
   Truck,
+  Wallet,
+  Banknote,
+  CheckCircle2,
+  Clock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -31,16 +35,46 @@ import {
   type TrafficSourceKey,
 } from '@/lib/analytics/sources';
 import { SourceBrandIcon } from '@/components/admin/analytics/admin-analytics-client';
+import {
+  buildProductCostMap,
+  computeOrderFinancials,
+  isRevenueEligibleOrder,
+  roundMoney,
+} from '@/lib/orders/financials';
 import type { Locale, Order } from '@/types';
 
 interface OverviewMetrics {
-  totalRevenue: number;
-  todayRevenue: number;
+  /** Total product sales EXCLUDING shipping fees */
+  totalProductSales: number;
+  /** Today's product sales EXCLUDING shipping fees */
+  todayProductSales: number;
+  /** Total net profit = totalProductSales - totalCost */
+  totalNetProfit: number;
+  /** Today's net profit */
+  todayNetProfit: number;
+  /** Total COGS */
+  totalCost: number;
+  /** Profit margin percentage */
+  profitMarginPct: number;
+  /** Separate courier shipping fees (NOT in sales) */
+  totalShippingFees: number;
+  todayShippingFees: number;
   todayOrdersCount: number;
   ordersCount: number;
   productsCount: number;
   customersCount: number;
   pendingCount: number;
+}
+
+interface EnrichedRecentOrder extends Order {
+  _productSales: number;
+  _netProfit: number;
+  _shippingAmount: number;
+  _shippingFeePaid: boolean;
+  _depositPaid: boolean;
+  _depositAmount: number;
+  _remainingAmountDue: number;
+  _hasCostData: boolean;
 }
 
 interface TrafficSnapshot {
@@ -67,13 +101,19 @@ const STATUS_CONFIG: Record<string, { label: { ar: string; en: string }; variant
 export function AdminOverview({ locale }: { locale: Locale }) {
   const isAr = locale === 'ar';
   const numLocale = isAr ? 'ar-EG' : 'en-US';
-  const CACHE_KEY = 'admin_overview_metrics_v2';
-  const cached = getCachedData<{ metrics: OverviewMetrics; recentOrders: Order[] }>(CACHE_KEY);
+  const CACHE_KEY = 'admin_overview_metrics_v3';
+  const cached = getCachedData<{ metrics: OverviewMetrics; recentOrders: EnrichedRecentOrder[] }>(CACHE_KEY);
 
   const [metrics, setMetrics] = useState<OverviewMetrics>(
     cached?.metrics || {
-      totalRevenue: 0,
-      todayRevenue: 0,
+      totalProductSales: 0,
+      todayProductSales: 0,
+      totalNetProfit: 0,
+      todayNetProfit: 0,
+      totalCost: 0,
+      profitMarginPct: 0,
+      totalShippingFees: 0,
+      todayShippingFees: 0,
       todayOrdersCount: 0,
       ordersCount: 0,
       productsCount: 0,
@@ -81,7 +121,7 @@ export function AdminOverview({ locale }: { locale: Locale }) {
       pendingCount: 0,
     }
   );
-  const [recentOrders, setRecentOrders] = useState<Order[]>(cached?.recentOrders || []);
+  const [recentOrders, setRecentOrders] = useState<EnrichedRecentOrder[]>(cached?.recentOrders || []);
   const [isLoading, setIsLoading] = useState(!cached);
 
   const todayStr = useMemo(() => getCairoDateString(), []);
@@ -140,18 +180,35 @@ export function AdminOverview({ locale }: { locale: Locale }) {
         } catch {}
       }
 
-      let revenue = 0;
-      let todayRev = 0;
+      const productsSnap = await getDocs(collection(db, 'products'));
+      const productCostMap = buildProductCostMap(
+        productsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) }))
+      );
+
+      let totalProductSales = 0;
+      let todayProductSales = 0;
+      let totalNetProfit = 0;
+      let todayNetProfit = 0;
+      let totalCost = 0;
+      let totalShippingFees = 0;
+      let todayShippingFees = 0;
       let todayCount = 0;
       let pending = 0;
       const uniqueCustomers = new Set<string>();
 
       allOrders.forEach((data) => {
-        const isCancelled = data.status === 'cancelled';
-        const ordTotal = Number(data.total) || 0;
-        if (!isCancelled) revenue += ordTotal;
-        if (data.createdAt && getCairoDateString(new Date(data.createdAt)) === todayStr && !isCancelled) {
-          todayRev += ordTotal;
+        const eligible = isRevenueEligibleOrder(data.status);
+        const fin = computeOrderFinancials(data, productCostMap);
+        if (eligible) {
+          totalProductSales += fin.productSales;
+          totalCost += fin.totalCost;
+          totalNetProfit += fin.netProfit;
+          totalShippingFees += fin.shippingAmount;
+        }
+        if (data.createdAt && getCairoDateString(new Date(data.createdAt)) === todayStr && eligible) {
+          todayProductSales += fin.productSales;
+          todayNetProfit += fin.netProfit;
+          todayShippingFees += fin.shippingAmount;
           todayCount += 1;
         }
         if (data.status === 'new' || data.status === 'confirmed' || data.status === 'preparing') {
@@ -162,15 +219,35 @@ export function AdminOverview({ locale }: { locale: Locale }) {
         else if (data.customerId) uniqueCustomers.add(data.customerId);
       });
 
-      const productsSnap = await getDocs(collection(db, 'products'));
-
-      const ordersList: Order[] = [...allOrders]
+      const ordersList: EnrichedRecentOrder[] = [...allOrders]
         .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
-        .slice(0, 6) as Order[];
+        .slice(0, 6)
+        .map((ord) => {
+          const fin = computeOrderFinancials(ord, productCostMap);
+          return {
+            ...(ord as Order),
+            _productSales: fin.productSales,
+            _netProfit: fin.netProfit,
+            _shippingAmount: fin.shippingAmount,
+            _shippingFeePaid: fin.shippingFeePaid,
+            _depositPaid: fin.depositPaid,
+            _depositAmount: fin.depositAmount,
+            _remainingAmountDue: fin.remainingAmountDue,
+            _hasCostData: fin.hasCostData,
+          };
+        });
 
+      const roundedSales = roundMoney(totalProductSales);
+      const roundedProfit = roundMoney(totalNetProfit);
       const nextMetrics: OverviewMetrics = {
-        totalRevenue: revenue,
-        todayRevenue: todayRev,
+        totalProductSales: roundedSales,
+        todayProductSales: roundMoney(todayProductSales),
+        totalNetProfit: roundedProfit,
+        todayNetProfit: roundMoney(todayNetProfit),
+        totalCost: roundMoney(totalCost),
+        profitMarginPct: roundedSales > 0 ? Math.round((roundedProfit / roundedSales) * 1000) / 10 : 0,
+        totalShippingFees: roundMoney(totalShippingFees),
+        todayShippingFees: roundMoney(todayShippingFees),
         todayOrdersCount: todayCount,
         ordersCount: allOrders.length,
         productsCount: productsSnap.size,
@@ -253,8 +330,51 @@ export function AdminOverview({ locale }: { locale: Locale }) {
           </div>
         </div>
 
-        {/* Live Hero Metrics Strip */}
-        <div className="relative z-10 grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5 pt-5 border-t border-white/10">
+        {/* Live Hero Metrics Strip — Net Profit + Ex-Shipping Sales */}
+        <div className="relative z-10 grid grid-cols-2 lg:grid-cols-5 gap-3 mt-5 pt-5 border-t border-white/10">
+          <Link href={`/${locale}/admin/analytics`} className="col-span-2 lg:col-span-1 p-3.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/20 border border-emerald-400/35 transition-colors">
+            <div className="flex items-center justify-between text-[11px] font-bold text-emerald-300">
+              <span>{isAr ? 'صافي الربح الإجمالي' : 'Total Net Profit'}</span>
+              <Wallet className="h-3.5 w-3.5 text-emerald-400" />
+            </div>
+            <p className="text-xl sm:text-2xl font-black font-mono text-emerald-300 mt-1.5 truncate">
+              {isLoading ? '...' : formatPrice(metrics.totalNetProfit, 'EGP', locale)}
+            </p>
+            <p className="text-[10px] text-emerald-200/90 font-bold mt-0.5 truncate">
+              {isAr
+                ? `اليوم: ${formatPrice(metrics.todayNetProfit, 'EGP', locale)} • هامش ${metrics.profitMarginPct}%`
+                : `Today: ${formatPrice(metrics.todayNetProfit, 'EGP', locale)} • ${metrics.profitMarginPct}% margin`}
+            </p>
+          </Link>
+
+          <Link href={`/${locale}/admin/orders`} className="p-3.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">
+            <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400">
+              <span>{isAr ? 'مبيعات المنتجات (بدون الشحن)' : 'Product Sales (Ex. Ship)'}</span>
+              <TrendingUp className="h-3.5 w-3.5 text-sky-400" />
+            </div>
+            <p className="text-xl sm:text-2xl font-black font-mono text-white mt-1.5 truncate">
+              {isLoading ? '...' : formatPrice(metrics.totalProductSales, 'EGP', locale)}
+            </p>
+            <p className="text-[10px] text-neutral-400 font-semibold mt-0.5 truncate">
+              {isAr
+                ? `شحن منفصل: ${formatPrice(metrics.totalShippingFees, 'EGP', locale)}`
+                : `Shipping (excl.): ${formatPrice(metrics.totalShippingFees, 'EGP', locale)}`}
+            </p>
+          </Link>
+
+          <Link href={`/${locale}/admin/orders?tab=today`} className="p-3.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">
+            <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400">
+              <span>{isAr ? 'طلبات اليوم' : "Today's Orders"}</span>
+              <ShoppingCart className="h-3.5 w-3.5 text-emerald-400" />
+            </div>
+            <p className="text-2xl font-black font-mono text-white mt-1.5">
+              {isLoading ? '...' : metrics.todayOrdersCount.toLocaleString(numLocale)}
+            </p>
+            <p className="text-[10px] text-emerald-400 font-bold mt-0.5 truncate">
+              {formatPrice(metrics.todayProductSales, 'EGP', locale)} {isAr ? 'بدون شحن' : 'ex-ship'}
+            </p>
+          </Link>
+
           <Link href={`/${locale}/admin/analytics`} className="p-3.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">
             <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400">
               <span>{isAr ? 'زيارات اليوم' : "Today's Visits"}</span>
@@ -270,34 +390,6 @@ export function AdminOverview({ locale }: { locale: Locale }) {
             </p>
           </Link>
 
-          <Link href={`/${locale}/admin/orders?tab=today`} className="p-3.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">
-            <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400">
-              <span>{isAr ? 'طلبات اليوم' : "Today's Orders"}</span>
-              <ShoppingCart className="h-3.5 w-3.5 text-emerald-400" />
-            </div>
-            <p className="text-2xl font-black font-mono text-white mt-1.5">
-              {isLoading ? '...' : metrics.todayOrdersCount.toLocaleString(numLocale)}
-            </p>
-            <p className="text-[10px] text-emerald-400 font-bold mt-0.5">
-              {formatPrice(metrics.todayRevenue, 'EGP', locale)} {isAr ? 'مبيعات اليوم' : "today's sales"}
-            </p>
-          </Link>
-
-          <Link href={`/${locale}/admin/orders`} className="p-3.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">
-            <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400">
-              <span>{isAr ? 'إجمالي المبيعات' : 'Total Revenue'}</span>
-              <TrendingUp className="h-3.5 w-3.5 text-sky-400" />
-            </div>
-            <p className="text-xl sm:text-2xl font-black font-mono text-white mt-1.5 truncate">
-              {isLoading ? '...' : formatPrice(metrics.totalRevenue, 'EGP', locale)}
-            </p>
-            <p className="text-[10px] text-neutral-400 font-semibold mt-0.5">
-              {isAr
-                ? `${metrics.ordersCount} طلب • ${metrics.pendingCount} قيد التجهيز`
-                : `${metrics.ordersCount} orders • ${metrics.pendingCount} in progress`}
-            </p>
-          </Link>
-
           <Link href={`/${locale}/admin/products`} className="p-3.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">
             <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400">
               <span>{isAr ? 'المنتجات والعملاء' : 'Products & Customers'}</span>
@@ -306,10 +398,10 @@ export function AdminOverview({ locale }: { locale: Locale }) {
             <p className="text-2xl font-black font-mono text-white mt-1.5">
               {isLoading ? '...' : metrics.productsCount.toLocaleString(numLocale)}
             </p>
-            <p className="text-[10px] text-neutral-400 font-semibold mt-0.5">
+            <p className="text-[10px] text-neutral-400 font-semibold mt-0.5 truncate">
               {isAr
-                ? `${metrics.customersCount} عميل مسجّل بالطلبات`
-                : `${metrics.customersCount} registered order customers`}
+                ? `${metrics.ordersCount} طلب • ${metrics.pendingCount} قيد التجهيز`
+                : `${metrics.ordersCount} orders • ${metrics.pendingCount} active`}
             </p>
           </Link>
         </div>
@@ -501,7 +593,9 @@ export function AdminOverview({ locale }: { locale: Locale }) {
                   <th className="py-3 px-4 text-start font-bold">{isAr ? 'رقم الطلب' : 'Order ID'}</th>
                   <th className="py-3 px-4 text-start font-bold">{isAr ? 'العميل' : 'Customer'}</th>
                   <th className="py-3 px-4 text-start font-bold hidden sm:table-cell">{isAr ? 'المحافظة' : 'Governorate'}</th>
-                  <th className="py-3 px-4 text-start font-bold">{isAr ? 'الإجمالي' : 'Total'}</th>
+                  <th className="py-3 px-4 text-start font-bold">{isAr ? 'مبيعات المنتجات' : 'Product Sales'}</th>
+                  <th className="py-3 px-4 text-start font-bold hidden md:table-cell">{isAr ? 'صافي الربح' : 'Net Profit'}</th>
+                  <th className="py-3 px-4 text-start font-bold hidden lg:table-cell">{isAr ? 'الشحن والديبوزت' : 'Shipping & Deposit'}</th>
                   <th className="py-3 px-4 text-start font-bold">{isAr ? 'الحالة' : 'Status'}</th>
                   <th className="py-3 px-4 text-end font-bold">{isAr ? 'الإجراء' : 'Action'}</th>
                 </tr>
@@ -521,8 +615,47 @@ export function AdminOverview({ locale }: { locale: Locale }) {
                       <td className="py-3 px-4 text-[var(--text-secondary)] hidden sm:table-cell">
                         {(ord as any).governorateName || ord.shippingAddress?.governorate || ord.shippingAddress?.city || '—'}
                       </td>
-                      <td className="py-3 px-4 font-mono font-extrabold text-[var(--text-main)]">
-                        {formatPrice(ord.total || 0, 'EGP', locale)}
+                      <td className="py-3 px-4">
+                        <div className="font-mono font-extrabold text-[var(--text-main)]">
+                          {formatPrice(ord._productSales ?? (ord.subtotal || ord.total || 0), 'EGP', locale)}
+                        </div>
+                        {ord._shippingAmount > 0 && (
+                          <div className="text-[10px] text-[var(--text-secondary)]">
+                            + {formatPrice(ord._shippingAmount, 'EGP', locale)} {isAr ? 'شحن' : 'ship'}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 hidden md:table-cell">
+                        <span className={`font-mono font-extrabold ${(ord._netProfit ?? 0) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}`}>
+                          {formatPrice(ord._netProfit ?? 0, 'EGP', locale)}
+                        </span>
+                        {!ord._hasCostData && (
+                          <div className="text-[9px] text-amber-600 dark:text-amber-400">
+                            {isAr ? 'بدون تكلفة مسجلة' : 'no cost set'}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 hidden lg:table-cell">
+                        <div className="flex flex-wrap gap-1">
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              ord._shippingFeePaid
+                                ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
+                                : 'bg-amber-500/12 text-amber-700 dark:text-amber-400'
+                            }`}
+                          >
+                            {ord._shippingFeePaid ? <CheckCircle2 className="h-2.5 w-2.5" /> : <Clock className="h-2.5 w-2.5" />}
+                            {ord._shippingFeePaid
+                              ? (isAr ? 'الشحن محوّل' : 'Ship Paid')
+                              : (isAr ? 'الشحن عند الاستلام' : 'Ship COD')}
+                          </span>
+                          {ord._depositPaid && ord._depositAmount > 0 && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-500/12 text-sky-700 dark:text-sky-400">
+                              <Banknote className="h-2.5 w-2.5" />
+                              {isAr ? `ديبوزت ${ord._depositAmount}` : `Dep ${ord._depositAmount}`}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-4">
                         <Badge variant={statusConf.variant} size="sm">

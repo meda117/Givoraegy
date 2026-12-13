@@ -9,6 +9,12 @@ import { sendLuxuryPushNotification } from '@/lib/push/server';
 import { getGoogleServiceAccessToken } from '@/lib/push/fcm-v1';
 import { dispatchServerConversionEvent } from '@/lib/marketing/server-capi';
 import { getPurchaseEventId } from '@/lib/marketing/pixels';
+import { getAllProductsRest } from '@/lib/firebase/rest';
+import {
+  buildProductCostMap,
+  computeOrderFinancials,
+  resolveItemUnitCost,
+} from '@/lib/orders/financials';
 import {
   getLiveFreeShippingSettingsServer,
   recordFreeShippingClaims,
@@ -226,10 +232,50 @@ export async function POST(request: NextRequest) {
         })
       : undefined;
 
+    // Snapshot live product costPrice onto each order item so historical Net Profit stays 100% accurate
+    // even if product costs are changed later!
+    const catalogForCost = await getAllProductsRest().catch(() => []);
+    const productCostMap = buildProductCostMap(catalogForCost as any[]);
+    const enrichedItems = Array.isArray(items)
+      ? items.map((it: any) => {
+          const unitCost = resolveItemUnitCost(it, productCostMap);
+          return unitCost > 0 ? { ...it, unitCost } : it;
+        })
+      : items;
+
+    const initialShippingAmt = Math.max(0, Number(body.shippingAmount) || 0);
+    const initialShippingFeePaid =
+      initialShippingAmt === 0
+        ? true
+        : body.paymentStatus === 'paid' || body.paymentStatus === 'advance_paid';
+    const initialDepositPaid = body.paymentStatus === 'paid';
+    const initialProductSales = Math.max(
+      0,
+      (Number(body.subtotal) || 0) - (Number(body.discountAmount) || 0)
+    );
+    const initialDepositAmount = initialDepositPaid ? initialProductSales : 0;
+
+    const previewFin = computeOrderFinancials(
+      {
+        ...body,
+        items: enrichedItems,
+        shippingFeePaid: initialShippingFeePaid,
+        depositPaid: initialDepositPaid,
+        depositAmount: initialDepositAmount,
+      },
+      productCostMap
+    );
+
     const order = stripUndefinedDeep({
       id: orderId,
       orderNumber,
       ...body,
+      items: enrichedItems,
+      costTotal: previewFin.totalCost,
+      netProfit: previewFin.netProfit,
+      shippingFeePaid: initialShippingFeePaid,
+      depositPaid: initialDepositPaid,
+      depositAmount: initialDepositAmount,
       ...(cleanAttribution && Object.keys(cleanAttribution).length > 0 ? { attribution: cleanAttribution } : {}),
       customerName,
       customerEmail: effectiveEmail,

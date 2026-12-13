@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import Link from 'next/link';
 import {
   BarChart3,
   Calendar,
@@ -19,8 +20,15 @@ import {
   Clock,
   Flame,
   Sparkles,
+  DollarSign,
+  Wallet,
+  Truck,
+  Package,
+  ShoppingBag,
+  AlertTriangle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { formatPrice } from '@/lib/utils';
 import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import {
   TRAFFIC_SOURCE_KEYS,
@@ -43,6 +51,52 @@ interface DayData {
   updatedAt: string;
 }
 
+interface ProfitSummaryBucket {
+  ordersCount: number;
+  itemsSold: number;
+  productSales: number;
+  shippingFeesTotal: number;
+  totalCost: number;
+  netProfit: number;
+  profitMarginPct: number;
+  collectedDeposits: number;
+  collectedShipping: number;
+  remainingCod: number;
+  ordersMissingCost: number;
+}
+
+interface OrderProfitRow {
+  id: string;
+  orderNumber: string;
+  createdAt: string;
+  date: string;
+  customerName: string;
+  status: string;
+  itemsCount: number;
+  productSales: number;
+  shippingAmount: number;
+  shippingFeePaid: boolean;
+  depositPaid: boolean;
+  depositAmount: number;
+  remainingProductDue: number;
+  remainingAmountDue: number;
+  totalCost: number;
+  netProfit: number;
+  profitMarginPct: number;
+  hasCostData: boolean;
+}
+
+interface ProductProfitRow {
+  key: string;
+  nameAr: string;
+  nameEn: string;
+  unitsSold: number;
+  sales: number;
+  cost: number;
+  netProfit: number;
+  profitMarginPct: number;
+}
+
 interface AnalyticsPayload {
   success: boolean;
   todayDate: string;
@@ -55,6 +109,11 @@ interface AnalyticsPayload {
     totalViews: number;
     uniqueVisitors: number;
     sources: Record<TrafficSourceKey, number>;
+    ordersCount?: number;
+    productSales?: number;
+    totalCost?: number;
+    netProfit?: number;
+    shippingFeesTotal?: number;
   }>;
   availableDates: string[];
   totals: {
@@ -66,6 +125,16 @@ interface AnalyticsPayload {
     devices: { app: number; mobile: number; desktop: number };
     firstDate: string;
     updatedAt: string;
+  };
+  financials?: {
+    today: ProfitSummaryBucket;
+    yesterday: ProfitSummaryBucket;
+    selectedDay: ProfitSummaryBucket;
+    totals: ProfitSummaryBucket;
+    selectedDayOrders: OrderProfitRow[];
+    recentOrders: OrderProfitRow[];
+    topProductsSelectedDay: ProductProfitRow[];
+    topProductsAllTime: ProductProfitRow[];
   };
 }
 
@@ -137,6 +206,7 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
   const [selectedDate, setSelectedDate] = useState(todayDefault);
   const [viewMode, setViewMode] = useState<'day' | 'all_time'>('day');
   const [chartRange, setChartRange] = useState<14 | 30>(14);
+  const [profitDetailTab, setProfitDetailTab] = useState<'orders' | 'products'>('orders');
   const [data, setData] = useState<AnalyticsPayload | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -230,6 +300,43 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
     return Math.max(1, ...vals);
   }, [data]);
 
+  const maxSeriesProfit = useMemo(() => {
+    const vals = (data?.dailySeries || []).map((d) => Math.max(0, Number(d.netProfit) || 0));
+    return Math.max(1, ...vals);
+  }, [data]);
+
+  const activeFinancials: ProfitSummaryBucket = useMemo(() => {
+    const empty: ProfitSummaryBucket = {
+      ordersCount: 0,
+      itemsSold: 0,
+      productSales: 0,
+      shippingFeesTotal: 0,
+      totalCost: 0,
+      netProfit: 0,
+      profitMarginPct: 0,
+      collectedDeposits: 0,
+      collectedShipping: 0,
+      remainingCod: 0,
+      ordersMissingCost: 0,
+    };
+    if (!data?.financials) return empty;
+    return viewMode === 'all_time' ? data.financials.totals : data.financials.selectedDay;
+  }, [data, viewMode]);
+
+  const activeOrderRows: OrderProfitRow[] = useMemo(() => {
+    if (!data?.financials) return [];
+    return viewMode === 'all_time'
+      ? data.financials.recentOrders || []
+      : data.financials.selectedDayOrders || [];
+  }, [data, viewMode]);
+
+  const activeProductRows: ProductProfitRow[] = useMemo(() => {
+    if (!data?.financials) return [];
+    return viewMode === 'all_time'
+      ? data.financials.topProductsAllTime || []
+      : data.financials.topProductsSelectedDay || [];
+  }, [data, viewMode]);
+
   const maxHourlyViews = useMemo(() => {
     const vals = (data?.selectedDay.hourly || []).map((h) => h.views);
     return Math.max(1, ...vals);
@@ -265,12 +372,12 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
       {/* Luxury Header + Date Navigation Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-[var(--border-color)]">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D4AF37]/15 text-[#B59224] dark:text-[#E8C868] border border-[#D4AF37]/30 text-[10px] font-extrabold uppercase tracking-wider mb-1.5">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D4AF37]/15 text-[#7A5B0B] dark:text-[#E8C868] border border-[#D4AF37]/30 text-[10px] font-extrabold uppercase tracking-wider mb-1.5">
             <BarChart3 className="h-3 w-3" />
-            <span>{isAr ? 'تحليلات الزيارات المباشرة' : 'Live Traffic Intelligence'}</span>
+            <span>{isAr ? 'الأرباح والمبيعات وتحليلات الزيارات' : 'Profit, Sales & Traffic Intelligence'}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[var(--text-main)] tracking-tight">
-            {isAr ? 'الزيارات ومصادر العملاء' : 'Traffic & Customer Sources'}
+            {isAr ? 'صافي الربح والمبيعات والزيارات' : 'Net Profit, Sales & Traffic'}
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
             {viewMode === 'all_time'
@@ -389,6 +496,401 @@ export function AdminAnalyticsClient({ locale }: { locale: Locale }) {
           {errorMsg}
         </div>
       )}
+
+      {/* ============================================================ */}
+      {/* EXECUTIVE NET PROFIT & SALES (EXCLUDING SHIPPING) DASHBOARD  */}
+      {/* ============================================================ */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-md bg-emerald-600/15 border border-emerald-600/30 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
+              <DollarSign className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-extrabold text-[var(--text-main)]">
+                {viewMode === 'all_time'
+                  ? isAr
+                    ? 'ملخص الأرباح والمبيعات الكلي (بدون مصاريف الشحن)'
+                    : 'All-Time Net Profit & Sales (Excl. Shipping)'
+                  : selectedDate === todayDate
+                  ? isAr
+                    ? 'أرباح ومبيعات اليوم (بدون مصاريف الشحن)'
+                    : "Today's Net Profit & Sales (Excl. Shipping)"
+                  : isAr
+                  ? `أرباح ومبيعات يوم ${formatShortDay(selectedDate)} (بدون مصاريف الشحن)`
+                  : `Net Profit & Sales — ${formatShortDay(selectedDate)} (Excl. Shipping)`}
+              </h2>
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                {isAr
+                  ? 'صافي الربح = مبيعات المنتجات (بعد الخصم وبدون الشحن) − تكلفة المنتجات • الطلبات الملغية والمرتجعة مستبعدة تلقائياً'
+                  : 'Net Profit = Product Sales (after discounts, excl. shipping) − Product Cost • Cancelled/returned orders excluded'}
+              </p>
+            </div>
+          </div>
+
+          {activeFinancials.ordersMissingCost > 0 && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-800 text-[11px] font-bold">
+              <AlertTriangle className="h-3.5 w-3.5" />
+              <span>
+                {isAr
+                  ? `${activeFinancials.ordersMissingCost} طلب به منتجات بدون سعر تكلفة مسجل`
+                  : `${activeFinancials.ordersMissingCost} order(s) have items missing cost price`}
+              </span>
+            </span>
+          )}
+        </div>
+
+        {/* 4 Financial KPI Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          {/* Card 1: NET PROFIT */}
+          <div className="relative overflow-hidden rounded-lg border-2 border-emerald-500/40 bg-gradient-to-br from-emerald-950 via-[#09090B] to-[#09090B] text-white p-4 sm:p-5 shadow-lg">
+            <div className="absolute -top-10 -end-10 w-28 h-28 rounded-full bg-emerald-500/20 blur-2xl pointer-events-none" />
+            <div className="flex items-center justify-between mb-2 relative z-10">
+              <span className="text-[11px] font-bold text-emerald-300">
+                {isAr ? 'صافي الربح' : 'Net Profit'}
+              </span>
+              <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-mono">
+                {activeFinancials.profitMarginPct}%
+              </span>
+            </div>
+            <p className="text-xl sm:text-3xl font-black font-mono tracking-tight text-emerald-400 relative z-10">
+              {isLoading && !data ? '...' : formatPrice(activeFinancials.netProfit, 'EGP', locale)}
+            </p>
+            <p className="text-[11px] text-neutral-300 mt-1.5 relative z-10">
+              {viewMode === 'day'
+                ? isAr
+                  ? `إجمالي الربح الكلي: ${formatPrice(data?.financials?.totals.netProfit || 0, 'EGP', locale)}`
+                  : `All-time profit: ${formatPrice(data?.financials?.totals.netProfit || 0, 'EGP', locale)}`
+                : isAr
+                ? `ربح اليوم: ${formatPrice(data?.financials?.today.netProfit || 0, 'EGP', locale)}`
+                : `Today's profit: ${formatPrice(data?.financials?.today.netProfit || 0, 'EGP', locale)}`}
+            </p>
+          </div>
+
+          {/* Card 2: PRODUCT SALES (EXCLUDING SHIPPING!) */}
+          <div className="rounded-lg border border-[var(--border-color)] bg-[var(--card-bg)] p-4 sm:p-5 shadow-xs">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[11px] font-bold text-[var(--text-secondary)]">
+                {isAr ? 'مبيعات المنتجات (بدون الشحن)' : 'Product Sales (Excl. Shipping)'}
+              </span>
+              <div className="w-8 h-8 rounded-md bg-blue-500/10 border border-blue-500/25 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                <ShoppingBag className="h-4 w-4" />
+              </div>
+            </div>
+            <p className="text-xl sm:text-2xl font-black font-mono text-[var(--text-main)]">
+              {isLoading && !data ? '...' : formatPrice(activeFinancials.productSales, 'EGP', locale)}
+            </p>
+            <p className="text-[11px] text-[var(--text-secondary)] mt-1.5">
+              {isAr
+                ? `${activeFinancials.ordersCount} طلب • ${activeFinancials.itemsSold} قطعة مباعة`
+                : `${activeFinancials.ordersCount} orders • ${activeFinancials.itemsSold} units sold`}
+            </p>
+          </div>
+
+          {/* Card 3: PRODUCT COST (COGS) */}
+          <div className="rounded-lg border border-[var(--border-color)] bg-[var(--card-bg)] p-4 sm:p-5 shadow-xs">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[11px] font-bold text-[var(--text-secondary)]">
+                {isAr ? 'إجمالي تكلفة المنتجات' : 'Total Product Cost (COGS)'}
+              </span>
+              <div className="w-8 h-8 rounded-md bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                <Package className="h-4 w-4" />
+              </div>
+            </div>
+            <p className="text-xl sm:text-2xl font-black font-mono text-[var(--text-main)]">
+              {isLoading && !data ? '...' : formatPrice(activeFinancials.totalCost, 'EGP', locale)}
+            </p>
+            <p className="text-[11px] text-[var(--text-secondary)] mt-1.5">
+              {isAr
+                ? 'محسوبة تلقائياً من تكلفة كل منتج × الكمية'
+                : 'Auto-calculated from product cost × quantity'}
+            </p>
+          </div>
+
+          {/* Card 4: COURIER SHIPPING & DEPOSITS (SEPARATE!) */}
+          <div className="rounded-lg border border-[var(--border-color)] bg-[var(--card-bg)] p-4 sm:p-5 shadow-xs">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[11px] font-bold text-[var(--text-secondary)]">
+                {isAr ? 'رسوم الشحن (لشركة الشحن)' : 'Courier Shipping Fees'}
+              </span>
+              <div className="w-8 h-8 rounded-md bg-amber-500/10 border border-amber-500/25 text-amber-700 dark:text-amber-400 flex items-center justify-center">
+                <Truck className="h-4 w-4" />
+              </div>
+            </div>
+            <p className="text-xl sm:text-2xl font-black font-mono text-[var(--text-main)]">
+              {isLoading && !data ? '...' : formatPrice(activeFinancials.shippingFeesTotal, 'EGP', locale)}
+            </p>
+            <p className="text-[11px] text-[var(--text-secondary)] mt-1.5">
+              {isAr
+                ? `مخصومة من المبيعات • ديبوزت محوّل: ${formatPrice(activeFinancials.collectedDeposits, 'EGP', locale)}`
+                : `Excluded from sales • Deposits: ${formatPrice(activeFinancials.collectedDeposits, 'EGP', locale)}`}
+            </p>
+          </div>
+        </div>
+
+        {/* Daily Net Profit Trend Chart (Clickable to inspect ANY past day!) */}
+        {data?.dailySeries && data.dailySeries.length > 0 && (
+          <div className="rounded-lg border border-[var(--border-color)] bg-[var(--card-bg)] p-4 sm:p-5 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-[var(--text-main)] flex items-center gap-2">
+                  <Wallet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>
+                    {isAr
+                      ? `مخطط صافي الربح اليومي (آخر ${chartRange} يوم — اضغط على أي يوم لعرض تفاصيله)`
+                      : `Daily Net Profit Trend (Last ${chartRange} Days — Click any day)`}
+                  </span>
+                </h3>
+              </div>
+              <div className="inline-flex rounded-md border border-[var(--border-color)] p-0.5 bg-[var(--bg-secondary)]">
+                {([14, 30] as const).map((days) => (
+                  <button
+                    key={days}
+                    type="button"
+                    onClick={() => setChartRange(days)}
+                    className={`px-2.5 py-1 rounded-xs text-[11px] font-bold cursor-pointer transition-colors ${
+                      chartRange === days
+                        ? 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {isAr ? `${days} يوم` : `${days}d`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="h-40 flex items-end gap-1.5 sm:gap-2 overflow-x-auto pb-1">
+              {data.dailySeries.map((day) => {
+                const profit = Number(day.netProfit) || 0;
+                const sales = Number(day.productSales) || 0;
+                const hPct = profit > 0 ? Math.max(8, Math.round((profit / maxSeriesProfit) * 100)) : 4;
+                const isSelected = viewMode === 'day' && day.date === selectedDate;
+                return (
+                  <button
+                    key={day.date}
+                    type="button"
+                    onClick={() => {
+                      setViewMode('day');
+                      setSelectedDate(day.date);
+                    }}
+                    className="flex-1 min-w-[28px] h-full flex flex-col items-center justify-end gap-1 group cursor-pointer"
+                    title={`${day.date} | ${isAr ? 'الربح' : 'Profit'}: ${profit} EGP | ${isAr ? 'المبيعات' : 'Sales'}: ${sales} EGP (${day.ordersCount || 0})`}
+                  >
+                    <span className="text-[9px] font-mono font-bold text-emerald-700 dark:text-emerald-400 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
+                      {profit > 0 ? profit.toLocaleString('en-US') : '0'}
+                    </span>
+                    <div
+                      className={`w-full rounded-t-xs transition-all ${
+                        isSelected
+                          ? 'bg-emerald-500 ring-2 ring-emerald-400/50'
+                          : profit > 0
+                          ? 'bg-emerald-600/75 group-hover:bg-emerald-500'
+                          : 'bg-neutral-200 dark:bg-neutral-800'
+                      }`}
+                      style={{ height: `${hPct}%` }}
+                    />
+                    <span
+                      className={`text-[9px] font-mono whitespace-nowrap ${
+                        isSelected
+                          ? 'font-black text-emerald-700 dark:text-emerald-400'
+                          : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {formatShortDay(day.date)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Detailed Profit Breakdown: Orders vs Products */}
+        <div className="rounded-lg border border-[var(--border-color)] bg-[var(--card-bg)] overflow-hidden shadow-xs">
+          <div className="p-4 border-b border-[var(--border-color)] flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-extrabold text-[var(--text-main)]">
+                {isAr ? 'تفاصيل الربح والمبيعات والديبوزت والشحن' : 'Detailed Profit, Deposit & Shipping Breakdown'}
+              </h3>
+              <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                {viewMode === 'all_time'
+                  ? isAr
+                    ? 'أحدث الطلبات والمنتجات الأكثر ربحية على الإطلاق'
+                    : 'Recent orders and top profitable products all-time'
+                  : isAr
+                  ? `تفصيل كل طلبات ومنتجات يوم ${formatShortDay(selectedDate)}`
+                  : `Order & product breakdown for ${formatShortDay(selectedDate)}`}
+              </p>
+            </div>
+
+            <div className="inline-flex rounded-md border border-[var(--border-color)] p-0.5 bg-[var(--bg-secondary)]">
+              <button
+                type="button"
+                onClick={() => setProfitDetailTab('orders')}
+                className={`px-3 py-1 rounded-xs text-xs font-bold cursor-pointer ${
+                  profitDetailTab === 'orders'
+                    ? 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                {isAr ? `حسب الطلب (${activeOrderRows.length})` : `By Order (${activeOrderRows.length})`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfitDetailTab('products')}
+                className={`px-3 py-1 rounded-xs text-xs font-bold cursor-pointer ${
+                  profitDetailTab === 'products'
+                    ? 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                {isAr ? `حسب المنتج (${activeProductRows.length})` : `By Product (${activeProductRows.length})`}
+              </button>
+            </div>
+          </div>
+
+          {profitDetailTab === 'orders' ? (
+            activeOrderRows.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[var(--text-secondary)]">
+                {isAr ? 'لا توجد طلبات مسجلة في هذا اليوم.' : 'No orders recorded on this day.'}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="admin-table text-xs">
+                  <thead>
+                    <tr>
+                      <th>{isAr ? 'الطلب' : 'Order'}</th>
+                      <th>{isAr ? 'العميل' : 'Customer'}</th>
+                      <th>{isAr ? 'مبيعات المنتجات' : 'Product Sales'}</th>
+                      <th>{isAr ? 'التكلفة' : 'Cost'}</th>
+                      <th>{isAr ? 'صافي الربح' : 'Net Profit'}</th>
+                      <th>{isAr ? 'رسوم الشحن' : 'Shipping'}</th>
+                      <th>{isAr ? 'الديبوزت' : 'Deposit'}</th>
+                      <th>{isAr ? 'المتبقي COD' : 'Remaining COD'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeOrderRows.map((row) => (
+                      <tr key={row.id}>
+                        <td className="font-mono font-bold whitespace-nowrap">
+                          <Link
+                            href={`/${locale}/admin/orders?order=${encodeURIComponent(row.orderNumber)}`}
+                            className="text-neutral-900 dark:text-white underline hover:text-emerald-600"
+                          >
+                            #{row.orderNumber}
+                          </Link>
+                          <span className="block text-[10px] text-[var(--text-secondary)] font-normal">
+                            {row.date}
+                          </span>
+                        </td>
+                        <td className="font-semibold max-w-[140px] truncate">{row.customerName}</td>
+                        <td className="font-mono font-bold whitespace-nowrap">
+                          {formatPrice(row.productSales, 'EGP', locale)}
+                        </td>
+                        <td className="font-mono text-[var(--text-secondary)] whitespace-nowrap">
+                          {row.hasCostData
+                            ? formatPrice(row.totalCost, 'EGP', locale)
+                            : isAr
+                            ? 'غير مسجلة'
+                            : 'Not set'}
+                        </td>
+                        <td className="whitespace-nowrap">
+                          <span
+                            className={`font-mono font-black ${
+                              row.netProfit >= 0
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-red-600 dark:text-red-400'
+                            }`}
+                          >
+                            {formatPrice(row.netProfit, 'EGP', locale)}
+                          </span>
+                          <span className="block text-[10px] text-[var(--text-secondary)] font-mono">
+                            {row.profitMarginPct}%
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap">
+                          <span className="font-mono font-semibold block">
+                            {formatPrice(row.shippingAmount, 'EGP', locale)}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-xs ${
+                              row.shippingFeePaid
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                                : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                            }`}
+                          >
+                            {row.shippingFeePaid
+                              ? isAr
+                                ? 'محوّل ✓'
+                                : 'Paid ✓'
+                              : isAr
+                              ? 'غير محوّل'
+                              : 'Unpaid'}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap">
+                          {row.depositPaid && row.depositAmount > 0 ? (
+                            <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-xs bg-blue-500/15 text-blue-700 dark:text-blue-300">
+                              -{formatPrice(row.depositAmount, 'EGP', locale)}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-[var(--text-secondary)]">
+                              {isAr ? 'لا يوجد' : 'None'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="font-mono font-black whitespace-nowrap">
+                          {formatPrice(row.remainingAmountDue, 'EGP', locale)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : activeProductRows.length === 0 ? (
+            <div className="p-8 text-center text-xs text-[var(--text-secondary)]">
+              {isAr ? 'لا توجد مبيعات منتجات في هذا اليوم.' : 'No product sales on this day.'}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="admin-table text-xs">
+                <thead>
+                  <tr>
+                    <th>{isAr ? 'المنتج' : 'Product'}</th>
+                    <th>{isAr ? 'الكمية المباعة' : 'Units'}</th>
+                    <th>{isAr ? 'إجمالي المبيعات (بدون الشحن)' : 'Product Sales'}</th>
+                    <th>{isAr ? 'إجمالي التكلفة' : 'Total Cost'}</th>
+                    <th>{isAr ? 'صافي الربح' : 'Net Profit'}</th>
+                    <th>{isAr ? 'هامش الربح' : 'Margin'}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeProductRows.map((p) => (
+                    <tr key={p.key}>
+                      <td className="font-bold max-w-[220px] truncate">
+                        {isAr ? p.nameAr : p.nameEn}
+                      </td>
+                      <td className="font-mono font-bold">{p.unitsSold}</td>
+                      <td className="font-mono font-bold whitespace-nowrap">
+                        {formatPrice(p.sales, 'EGP', locale)}
+                      </td>
+                      <td className="font-mono text-[var(--text-secondary)] whitespace-nowrap">
+                        {formatPrice(p.cost, 'EGP', locale)}
+                      </td>
+                      <td className="font-mono font-black text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                        {formatPrice(p.netProfit, 'EGP', locale)}
+                      </td>
+                      <td className="font-mono font-bold">{p.profitMarginPct}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
 
       {/* Executive KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
