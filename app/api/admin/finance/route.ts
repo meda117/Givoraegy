@@ -313,6 +313,7 @@ export async function GET(req: NextRequest) {
         partnersAllTime,
         configuredPartners,
         hasPartnersConfig,
+        partnersCount: Math.max(1, configuredPartners.length || 2),
         knownPartners: Array.from(knownPartnersSet),
         savedMonthIncome,
         monthlyIncomeMap,
@@ -339,6 +340,25 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const action = String(body?.action || 'create_entry');
+
+    // Action 1: Save Partners Count Only (1..30, stored as string slots in `partners` to stay 100% compatible with Firestore rules)
+    if (action === 'save_partners_count') {
+      const rawCount = Math.floor(Number(body?.partnersCount) || 1);
+      const count = Math.min(30, Math.max(1, rawCount));
+      const slots = Array.from({ length: count }, (_, idx) => String(idx + 1));
+      const docData = {
+        partners: slots,
+        updatedAt: new Date().toISOString(),
+        updatedBy: auth.actor.slice(0, 128),
+      };
+      await restSetDoc(COLLECTIONS.FINANCE_SETTINGS, 'partners', docData, auth.authToken, false);
+      return NextResponse.json({
+        success: true,
+        partnersCount: count,
+        partners: slots,
+        hasPartnersConfig: true,
+      });
+    }
 
     // Action 1A: Explicit Remove Partner (PIN protected, deterministic)
     if (action === 'remove_partner') {
@@ -461,10 +481,10 @@ export async function POST(req: NextRequest) {
     const category = String(body?.category || '') as FinanceEntryCategory;
     const title = String(body?.title || '').trim().slice(0, 300);
     const amount = roundMoney(Number(body?.amount) || 0);
-    const paidBy = String(body?.paidBy || '').trim().slice(0, 120);
+    const paidBy = String(body?.paidBy || 'المتجر').trim().slice(0, 120) || 'المتجر';
     const paymentSource = VALID_PAYMENT_SOURCES.includes(body?.paymentSource)
       ? (body.paymentSource as FinancePaymentSource)
-      : 'personal';
+      : 'store_safe';
     const notes = String(body?.notes || '').trim().slice(0, 2000);
 
     if (!FINANCE_CATEGORY_KEYS.includes(category)) {
@@ -475,9 +495,6 @@ export async function POST(req: NextRequest) {
     }
     if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
       return NextResponse.json({ error: 'Amount must be greater than 0' }, { status: 400 });
-    }
-    if (!paidBy) {
-      return NextResponse.json({ error: 'Partner / payer name is required' }, { status: 400 });
     }
 
     const nowIso = new Date().toISOString();
