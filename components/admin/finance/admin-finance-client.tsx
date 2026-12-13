@@ -58,6 +58,7 @@ interface FinanceApiResponse {
   monthlySeries: MonthlyAuditBucket[];
   selectedMonthEntries: FinanceEntry[];
   configuredPartners: string[];
+  hasPartnersConfig?: boolean;
   knownPartners: string[];
   savedMonthIncome: SavedMonthIncome;
   monthlyIncomeMap: Record<string, SavedMonthIncome>;
@@ -182,8 +183,13 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
     fetchFinance(selectedMonth);
   }, [selectedMonth, fetchFinance]);
 
-  // Active Partners List (configured partners, or fallback to names found in entries)
+  // Active Partners List:
+  // Once partners have been saved in finance_settings/partners (even if empty []),
+  // ALWAYS respect configuredPartners strictly so deleted partners NEVER reappear!
   const partners = useMemo(() => {
+    if (data?.hasPartnersConfig) {
+      return data.configuredPartners || [];
+    }
     if (data?.configuredPartners && data.configuredPartners.length > 0) {
       return data.configuredPartners;
     }
@@ -193,14 +199,23 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
     return [];
   }, [data]);
 
-  // Auto-select first partner as default in forms when empty
+  // Keep selected partner in forms synced with active partners list
   useEffect(() => {
     if (partners.length > 0) {
-      if (!goodsPartner) setGoodsPartner(partners[0]);
-      if (!adsPartner) setAdsPartner(partners[0]);
-      if (!expPartner) setExpPartner(partners[0]);
+      if (!goodsPartner || !partners.includes(goodsPartner)) setGoodsPartner(partners[0]);
+      if (!adsPartner || !partners.includes(adsPartner)) setAdsPartner(partners[0]);
+      if (
+        !expPartner ||
+        (expPartner !== (isAr ? 'خزنة المتجر' : 'Store Safe') && !partners.includes(expPartner))
+      ) {
+        setExpPartner(partners[0]);
+      }
+    } else {
+      setGoodsPartner('');
+      setAdsPartner('');
+      setExpPartner('');
     }
-  }, [partners, goodsPartner, adsPartner, expPartner]);
+  }, [partners, isAr]);
 
   // Split Selected Month Entries cleanly into the 3 requested buckets
   const entries = data?.selectedMonthEntries || [];
@@ -545,15 +560,13 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
         );
         await fetchFinance(selectedMonth);
       } else if (pinAction.kind === 'remove_partner') {
-        const nextPartners = partners.filter(
-          (p) => p.toLowerCase() !== pinAction.partnerName.toLowerCase()
-        );
         const res = await fetch('/api/admin/finance', {
           method: 'POST',
           headers,
           body: JSON.stringify({
-            action: 'save_partners',
-            partners: nextPartners,
+            action: 'remove_partner',
+            partnerName: pinAction.partnerName,
+            currentPartners: partners,
             pin: cleanPin,
           }),
         });
@@ -561,8 +574,24 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
           setPinError(isAr ? 'الرقم السري غير صحيح' : 'Incorrect PIN');
           return;
         }
-        if (!res.ok) throw new Error('Failed to remove partner');
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(json?.error || (isAr ? 'تعذر حذف الشريك' : 'Failed to remove partner'));
+        }
         const removed = pinAction.partnerName;
+        const nextPartnersList: string[] = Array.isArray(json?.partners)
+          ? json.partners
+          : partners.filter((p) => p.trim().toLowerCase() !== removed.trim().toLowerCase());
+
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                configuredPartners: nextPartnersList,
+                hasPartnersConfig: true,
+              }
+            : prev
+        );
         setPinAction(null);
         showToast(isAr ? `تم حذف الشريك «${removed}» ✓` : `Removed partner "${removed}" ✓`);
         await fetchFinance(selectedMonth);
@@ -873,8 +902,9 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
                 <button
                   type="button"
                   onClick={() => openPinModal({ kind: 'remove_partner', partnerName: name })}
-                  className="p-0.5 rounded-full text-[var(--text-secondary)] hover:text-red-600 hover:bg-red-500/10 cursor-pointer print:hidden"
+                  className="p-1 rounded-full text-red-500/80 hover:text-red-600 hover:bg-red-500/15 cursor-pointer transition-colors print:hidden"
                   title={isAr ? 'حذف الشريك (يتطلب الرقم السري)' : 'Remove partner (PIN required)'}
+                  aria-label={isAr ? `حذف الشريك ${name}` : `Remove partner ${name}`}
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>

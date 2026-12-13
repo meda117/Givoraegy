@@ -143,13 +143,15 @@ export async function GET(req: NextRequest) {
 
     // Extract saved partners list & saved manual monthly incomes from finance_settings
     let configuredPartners: string[] = [];
+    let hasPartnersConfig = false;
     const monthlyIncomeMap: Record<string, { monthlyIncome: number; notes: string; saved: boolean }> = {};
 
     for (const s of rawSettings) {
-      if (s.id === 'partners' && Array.isArray(s.partners)) {
-        configuredPartners = s.partners
-          .map((p: any) => String(p || '').trim())
-          .filter(Boolean);
+      if (s.id === 'partners') {
+        hasPartnersConfig = true;
+        configuredPartners = Array.isArray(s.partners)
+          ? s.partners.map((p: any) => String(p || '').trim()).filter(Boolean)
+          : [];
       } else if (typeof s.id === 'string' && s.id.startsWith('month_')) {
         const mk = s.id.slice(6);
         if (isValidMonthKey(mk)) {
@@ -159,6 +161,21 @@ export async function GET(req: NextRequest) {
             saved: true,
           };
         }
+      }
+    }
+
+    // Fallback single-doc lookup for `partners` in case list omitted empty doc
+    if (!hasPartnersConfig) {
+      const directPartnersDoc = await restGetDoc(
+        COLLECTIONS.FINANCE_SETTINGS,
+        'partners',
+        auth.authToken
+      ).catch(() => null);
+      if (directPartnersDoc) {
+        hasPartnersConfig = true;
+        configuredPartners = Array.isArray(directPartnersDoc.partners)
+          ? directPartnersDoc.partners.map((p: any) => String(p || '').trim()).filter(Boolean)
+          : [];
       }
     }
 
@@ -295,6 +312,7 @@ export async function GET(req: NextRequest) {
         partnersSelectedMonth,
         partnersAllTime,
         configuredPartners,
+        hasPartnersConfig,
         knownPartners: Array.from(knownPartnersSet),
         savedMonthIncome,
         monthlyIncomeMap,
@@ -322,7 +340,42 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const action = String(body?.action || 'create_entry');
 
-    // Action 1: Save Partners List (Adding is free; removing/renaming existing partner requires PIN!)
+    // Action 1A: Explicit Remove Partner (PIN protected, deterministic)
+    if (action === 'remove_partner') {
+      const pin = req.headers.get('x-finance-pin') || body?.pin;
+      if (!isValidFinancePin(pin)) {
+        return NextResponse.json(
+          { error: 'الرقم السري غير صحيح — حذف الشريك يتطلب الرقم السري', code: 'INVALID_PIN' },
+          { status: 403 }
+        );
+      }
+
+      const targetName = String(body?.partnerName || '').trim();
+      if (!targetName) {
+        return NextResponse.json({ error: 'Partner name is required' }, { status: 400 });
+      }
+
+      const existingDoc = await restGetDoc(COLLECTIONS.FINANCE_SETTINGS, 'partners', auth.authToken).catch(
+        () => null
+      );
+      const baseList: string[] =
+        existingDoc && Array.isArray(existingDoc.partners)
+          ? existingDoc.partners.map((p: any) => String(p || '').trim()).filter(Boolean)
+          : Array.isArray(body?.currentPartners)
+          ? body.currentPartners.map((p: any) => String(p || '').trim()).filter(Boolean)
+          : [];
+
+      const cleaned = baseList.filter((n) => n.toLowerCase() !== targetName.toLowerCase());
+      const docData = {
+        partners: cleaned,
+        updatedAt: new Date().toISOString(),
+        updatedBy: auth.actor.slice(0, 128),
+      };
+      await restSetDoc(COLLECTIONS.FINANCE_SETTINGS, 'partners', docData, auth.authToken, false);
+      return NextResponse.json({ success: true, partners: cleaned, hasPartnersConfig: true });
+    }
+
+    // Action 1B: Save Partners List (Adding is free; removing/renaming existing partner requires PIN!)
     if (action === 'save_partners') {
       const incomingRaw = Array.isArray(body?.partners) ? body.partners : [];
       const cleaned: string[] = [];

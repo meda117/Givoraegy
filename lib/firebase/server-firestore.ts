@@ -56,10 +56,9 @@ export function toFirestoreValue(val: any): Record<string, any> {
     return { timestampValue: val.toISOString() };
   }
   if (Array.isArray(val)) {
+    const mapped = val.filter((item) => item !== undefined).map((item) => toFirestoreValue(item));
     return {
-      arrayValue: {
-        values: val.filter((item) => item !== undefined).map((item) => toFirestoreValue(item)),
-      },
+      arrayValue: mapped.length > 0 ? { values: mapped } : {},
     };
   }
   if (typeof val === 'object') {
