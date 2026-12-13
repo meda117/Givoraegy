@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { timingSafeEqual } from 'crypto';
 import { getAdminSession, verifyFirebaseIdToken } from '@/lib/firebase/admin-auth';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import {
@@ -42,6 +43,25 @@ const VALID_PAYMENT_SOURCES: FinancePaymentSource[] = [
   'wallet',
   'bank',
 ];
+
+const FINANCE_LEDGER_PIN = (process.env.FINANCE_LEDGER_PIN || '442001').trim();
+
+function normalizePinInput(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .trim();
+}
+
+function isValidFinancePin(raw: unknown): boolean {
+  const provided = normalizePinInput(raw);
+  if (!provided || provided.length !== FINANCE_LEDGER_PIN.length) return false;
+  try {
+    return timingSafeEqual(Buffer.from(provided, 'utf8'), Buffer.from(FINANCE_LEDGER_PIN, 'utf8'));
+  } catch {
+    return false;
+  }
+}
 
 async function authenticateAdmin(req: NextRequest) {
   const session = await getAdminSession();
@@ -321,6 +341,26 @@ export async function POST(req: NextRequest) {
   }
 }
 
+export async function PUT(req: NextRequest) {
+  try {
+    const auth = await authenticateAdmin(req);
+    if (!auth) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    const body = await req.json().catch(() => ({}));
+    const pin = req.headers.get('x-finance-pin') || body?.pin;
+    if (!isValidFinancePin(pin)) {
+      return NextResponse.json(
+        { error: 'الرقم السري غير صحيح', code: 'INVALID_PIN' },
+        { status: 403 }
+      );
+    }
+    return NextResponse.json({ success: true, verified: true });
+  } catch (err: any) {
+    return NextResponse.json({ error: err?.message || 'PIN verification failed' }, { status: 500 });
+  }
+}
+
 export async function PATCH(req: NextRequest) {
   try {
     const auth = await authenticateAdmin(req);
@@ -329,6 +369,14 @@ export async function PATCH(req: NextRequest) {
     }
 
     const body = await req.json();
+    const pin = req.headers.get('x-finance-pin') || body?.pin;
+    if (!isValidFinancePin(pin)) {
+      return NextResponse.json(
+        { error: 'الرقم السري غير صحيح — لا يمكن تعديل القيد بدون الرقم السري الصحيح', code: 'INVALID_PIN' },
+        { status: 403 }
+      );
+    }
+
     const id = String(body?.id || '').trim();
     if (!id) {
       return NextResponse.json({ error: 'Entry id is required' }, { status: 400 });
@@ -393,11 +441,16 @@ export async function DELETE(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    let id = String(searchParams.get('id') || '').trim();
-    if (!id) {
-      const body = await req.json().catch(() => ({}));
-      id = String(body?.id || '').trim();
+    const body = await req.json().catch(() => ({}));
+    const pin = req.headers.get('x-finance-pin') || body?.pin || searchParams.get('pin');
+    if (!isValidFinancePin(pin)) {
+      return NextResponse.json(
+        { error: 'الرقم السري غير صحيح — لا يمكن حذف القيد بدون الرقم السري الصحيح', code: 'INVALID_PIN' },
+        { status: 403 }
+      );
     }
+
+    const id = String(searchParams.get('id') || body?.id || '').trim();
     if (!id) {
       return NextResponse.json({ error: 'Entry id is required' }, { status: 400 });
     }

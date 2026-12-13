@@ -30,6 +30,9 @@ import {
   X,
   Scale,
   Warehouse,
+  Lock,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { collection, doc, setDoc, deleteDoc } from 'firebase/firestore';
 import { adminClientDb, adminAuth, db } from '@/lib/firebase/client';
@@ -143,6 +146,17 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [copiedReport, setCopiedReport] = useState(false);
 
+  // PIN Protection Modal State (required for editing or deleting any ledger entry)
+  const [pinModalAction, setPinModalAction] = useState<{
+    mode: 'edit' | 'delete';
+    entry: FinanceEntry;
+  } | null>(null);
+  const [pinInput, setPinInput] = useState('');
+  const [showPin, setShowPin] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [verifyingPin, setVerifyingPin] = useState(false);
+  const [authorizedEditPin, setAuthorizedEditPin] = useState<string>('');
+
   const fetchFinance = useCallback(async (monthKey: string) => {
     setLoading(true);
     setError(null);
@@ -243,14 +257,23 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
 
   const resetForm = () => {
     setEditingEntryId(null);
+    setAuthorizedEditPin('');
     setTitle('');
     setAmountInput('');
     setNotes('');
     setEntryDate(selectedMonth === currentMonth ? todayCairo : `${selectedMonth}-01`);
   };
 
-  const startEditEntry = (entry: FinanceEntry) => {
+  const openPinModal = (mode: 'edit' | 'delete', entry: FinanceEntry) => {
+    setPinModalAction({ mode, entry });
+    setPinInput('');
+    setShowPin(false);
+    setPinError(null);
+  };
+
+  const applyEditEntry = (entry: FinanceEntry, verifiedPin: string) => {
     setEditingEntryId(entry.id);
+    setAuthorizedEditPin(verifiedPin);
     setCategory(entry.category);
     setTitle(entry.title);
     setAmountInput(String(entry.amount));
@@ -260,6 +283,88 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
     setNotes(entry.notes || '');
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleConfirmPinAction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pinModalAction) return;
+    const cleanPin = normalizeDigits(pinInput).replace(/\./g, '');
+    if (!cleanPin) {
+      setPinError(isAr ? 'يرجى إدخال الرقم السري' : 'Please enter the PIN');
+      return;
+    }
+
+    setVerifyingPin(true);
+    setPinError(null);
+    try {
+      const headers = await getAdminAuthHeaders({
+        'Content-Type': 'application/json',
+        'x-finance-pin': cleanPin,
+      });
+
+      if (pinModalAction.mode === 'edit') {
+        const res = await fetch('/api/admin/finance', {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({ pin: cleanPin }),
+        });
+        if (res.status === 403) {
+          setPinError(isAr ? 'الرقم السري غير صحيح — حاول مرة أخرى' : 'Incorrect PIN — please try again');
+          return;
+        }
+        if (!res.ok) {
+          const j = await res.json().catch(() => ({}));
+          throw new Error(j?.error || `HTTP ${res.status}`);
+        }
+        const target = pinModalAction.entry;
+        setPinModalAction(null);
+        setPinInput('');
+        applyEditEntry(target, cleanPin);
+      } else {
+        // Delete mode: send PIN directly to DELETE endpoint
+        const target = pinModalAction.entry;
+        setDeletingId(target.id);
+        const res = await fetch(`/api/admin/finance?id=${encodeURIComponent(target.id)}`, {
+          method: 'DELETE',
+          headers,
+          body: JSON.stringify({ id: target.id, pin: cleanPin }),
+        });
+        if (res.status === 403) {
+          setPinError(isAr ? 'الرقم السري غير صحيح — لم يتم الحذف' : 'Incorrect PIN — entry was not deleted');
+          return;
+        }
+        if (!res.ok) {
+          // Verify PIN first before any client fallback
+          const verifyRes = await fetch('/api/admin/finance', {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify({ pin: cleanPin }),
+          });
+          if (!verifyRes.ok) {
+            setPinError(isAr ? 'الرقم السري غير صحيح — لم يتم الحذف' : 'Incorrect PIN — entry was not deleted');
+            return;
+          }
+          const targetDb = adminAuth.currentUser ? adminClientDb : db;
+          await deleteDoc(doc(targetDb, COLLECTIONS.FINANCE_ENTRIES, target.id));
+        }
+
+        if (editingEntryId === target.id) resetForm();
+        setPinModalAction(null);
+        setPinInput('');
+        setFeedback(
+          isAr
+            ? `تم حذف قيد "${target.title}" (${target.amount.toLocaleString('en-US')} ج.م) بنجاح ✓`
+            : `Deleted "${target.title}" (${target.amount.toLocaleString('en-US')} EGP) ✓`
+        );
+        setTimeout(() => setFeedback(null), 4000);
+        await fetchFinance(selectedMonth);
+      }
+    } catch (err: any) {
+      setPinError(err?.message || (isAr ? 'حدث خطأ أثناء التحقق من الرقم السري' : 'Verification failed'));
+    } finally {
+      setVerifyingPin(false);
+      setDeletingId(null);
+    }
   };
 
   const handleSubmitEntry = async (e: React.FormEvent) => {
@@ -279,11 +384,17 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
       return;
     }
 
+    if (editingEntryId && !authorizedEditPin) {
+      const target = activeEntries.find((x) => x.id === editingEntryId);
+      if (target) openPinModal('edit', target);
+      return;
+    }
+
     setSubmitting(true);
     setFeedback(null);
     try {
       const payload = {
-        ...(editingEntryId ? { id: editingEntryId } : {}),
+        ...(editingEntryId ? { id: editingEntryId, pin: authorizedEditPin } : {}),
         date: entryDate,
         category,
         title: cleanTitle,
@@ -293,18 +404,32 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
         notes: notes.trim(),
       };
 
-      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+      const headers = await getAdminAuthHeaders({
+        'Content-Type': 'application/json',
+        ...(editingEntryId && authorizedEditPin ? { 'x-finance-pin': authorizedEditPin } : {}),
+      });
       const res = await fetch('/api/admin/finance', {
         method: editingEntryId ? 'PATCH' : 'POST',
         headers,
         body: JSON.stringify(payload),
       });
 
+      if (res.status === 403) {
+        alert(
+          isAr
+            ? 'الرقم السري غير صحيح — لا يمكن تعديل القيد بدون الرقم السري الصحيح'
+            : 'Invalid PIN — cannot edit entry without valid PIN'
+        );
+        return;
+      }
+
       if (!res.ok) {
-        // Fallback to direct authenticated adminClientDb write
+        if (editingEntryId) {
+          throw new Error(isAr ? 'تعذر حفظ التعديل على السيرفر' : 'Failed to save edit on server');
+        }
+        // Fallback to direct authenticated adminClientDb write for new entries only
         const targetDb = adminAuth.currentUser ? adminClientDb : db;
-        const docId =
-          editingEntryId || `fin_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const docId = `fin_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         const nowIso = new Date().toISOString();
         await setDoc(
           doc(targetDb, COLLECTIONS.FINANCE_ENTRIES, docId),
@@ -354,34 +479,6 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
       );
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleDeleteEntry = async (entry: FinanceEntry) => {
-    const ok = window.confirm(
-      isAr
-        ? `هل تريد حذف قيد "${entry.title}" (${entry.amount.toLocaleString('en-US')} ج.م — ${entry.paidBy})؟`
-        : `Delete entry "${entry.title}" (${entry.amount.toLocaleString('en-US')} EGP — ${entry.paidBy})?`
-    );
-    if (!ok) return;
-
-    setDeletingId(entry.id);
-    try {
-      const headers = await getAdminAuthHeaders();
-      const res = await fetch(`/api/admin/finance?id=${encodeURIComponent(entry.id)}`, {
-        method: 'DELETE',
-        headers,
-      });
-      if (!res.ok) {
-        const targetDb = adminAuth.currentUser ? adminClientDb : db;
-        await deleteDoc(doc(targetDb, COLLECTIONS.FINANCE_ENTRIES, entry.id));
-      }
-      if (editingEntryId === entry.id) resetForm();
-      await fetchFinance(selectedMonth);
-    } catch (err: any) {
-      alert(isAr ? `تعذر حذف القيد: ${err?.message || ''}` : `Failed to delete entry: ${err?.message || ''}`);
-    } finally {
-      setDeletingId(null);
     }
   };
 
@@ -1546,16 +1643,16 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
                     <div className="flex items-center justify-end gap-2 pt-1 print:hidden">
                       <button
                         type="button"
-                        onClick={() => startEditEntry(entry)}
+                        onClick={() => openPinModal('edit', entry)}
                         className="px-2.5 py-1 rounded border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-main)] inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <Edit3 className="h-3 w-3" />
+                        <Lock className="h-3 w-3 text-[#D4AF37]" />
                         <span>{isAr ? 'تعديل' : 'Edit'}</span>
                       </button>
                       <button
                         type="button"
                         disabled={deletingId === entry.id}
-                        onClick={() => handleDeleteEntry(entry)}
+                        onClick={() => openPinModal('delete', entry)}
                         className="px-2.5 py-1 rounded border border-red-300 dark:border-red-900 bg-red-500/10 text-red-600 dark:text-red-400 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
                       >
                         <Trash2 className="h-3 w-3" />
@@ -1638,18 +1735,18 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => startEditEntry(entry)}
+                              onClick={() => openPinModal('edit', entry)}
                               className="p-1.5 rounded border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)] cursor-pointer"
-                              title={isAr ? 'تعديل' : 'Edit'}
+                              title={isAr ? 'تعديل (يتطلب الرقم السري)' : 'Edit (PIN required)'}
                             >
                               <Edit3 className="h-3.5 w-3.5" />
                             </button>
                             <button
                               type="button"
                               disabled={deletingId === entry.id}
-                              onClick={() => handleDeleteEntry(entry)}
+                              onClick={() => openPinModal('delete', entry)}
                               className="p-1.5 rounded border border-red-200 dark:border-red-900/60 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-600 hover:text-white cursor-pointer disabled:opacity-40"
-                              title={isAr ? 'حذف' : 'Delete'}
+                              title={isAr ? 'حذف (يتطلب الرقم السري)' : 'Delete (PIN required)'}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -1664,6 +1761,136 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
           </>
         )}
       </div>
+      {/* PIN PROTECTION MODAL FOR EDITING OR DELETING LEDGER ENTRIES */}
+      {pinModalAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] text-[var(--text-main)] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="p-4 sm:p-5 border-b border-[var(--border-color)] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                    pinModalAction.mode === 'delete'
+                      ? 'bg-red-500/15 text-red-600 dark:text-red-400'
+                      : 'bg-[#D4AF37]/15 text-[#9A7A14] dark:text-[#E8C868]'
+                  }`}
+                >
+                  <Lock className="h-4.5 w-4.5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black">
+                    {pinModalAction.mode === 'delete'
+                      ? isAr
+                        ? 'تأكيد حذف القيد بالرقم السري'
+                        : 'Confirm Entry Deletion (PIN Required)'
+                      : isAr
+                      ? 'تأكيد تعديل القيد بالرقم السري'
+                      : 'Unlock Entry Editing (PIN Required)'}
+                  </h3>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    {isAr
+                      ? 'أدخل الرقم السري الخاص بنظام الجرد للمتابعة'
+                      : 'Enter the ledger security PIN to proceed'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPinModalAction(null)}
+                className="p-1.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)] cursor-pointer"
+                aria-label={isAr ? 'إغلاق' : 'Close'}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmPinAction} className="p-4 sm:p-5 space-y-4">
+              {/* Target Entry Summary */}
+              <div className="p-3 rounded-lg bg-[var(--bg-secondary)]/80 border border-[var(--border-color)] text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-extrabold text-[var(--text-main)] truncate">
+                    {pinModalAction.entry.title}
+                  </span>
+                  <span className="font-mono font-black text-sm shrink-0">
+                    {formatPrice(pinModalAction.entry.amount, 'EGP', locale)}
+                  </span>
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)] flex items-center justify-between">
+                  <span>
+                    {isAr ? 'بواسطة:' : 'By:'} <strong>{pinModalAction.entry.paidBy}</strong>
+                  </span>
+                  <span className="font-mono">{pinModalAction.entry.date}</span>
+                </div>
+              </div>
+
+              {/* PIN Input */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-extrabold block">
+                  {isAr ? 'الرقم السري (PIN)' : 'Security PIN'}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPin ? 'text' : 'password'}
+                    inputMode="numeric"
+                    dir="ltr"
+                    lang="en"
+                    autoFocus
+                    required
+                    value={pinInput}
+                    onChange={(e) => {
+                      setPinInput(normalizeDigits(e.target.value).replace(/\./g, ''));
+                      if (pinError) setPinError(null);
+                    }}
+                    placeholder="••••••"
+                    className="w-full h-11 px-3.5 pe-11 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-[var(--text-main)] font-mono font-black text-base tracking-[0.25em] text-center focus:outline-none focus:border-neutral-900 dark:focus:border-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPin((s) => !s)}
+                    className="absolute end-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)] hover:text-[var(--text-main)] cursor-pointer"
+                    tabIndex={-1}
+                  >
+                    {showPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                {pinError && (
+                  <p className="text-xs font-extrabold text-red-600 dark:text-red-400 flex items-center gap-1.5 pt-0.5">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>{pinError}</span>
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPinModalAction(null)}
+                  className="h-10 px-4 rounded-md border border-[var(--border-color)] text-xs font-bold text-[var(--text-main)] hover:bg-[var(--bg-secondary)] cursor-pointer"
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={verifyingPin}
+                  className={`h-10 px-5 rounded-md text-xs font-black text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                    pinModalAction.mode === 'delete'
+                      ? 'bg-red-600 hover:bg-red-700'
+                      : 'bg-neutral-950 hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200'
+                  }`}
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>
+                    {verifyingPin
+                      ? isAr ? 'جاري التحقق...' : 'Verifying...'
+                      : pinModalAction.mode === 'delete'
+                      ? isAr ? 'تأكيد الحذف نهائياً' : 'Confirm Delete'
+                      : isAr ? 'فتح للتعديل' : 'Unlock & Edit'}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
