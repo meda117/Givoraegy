@@ -24,6 +24,7 @@ import {
   Bell,
   Radio,
   BarChart3,
+  Wallet,
 } from 'lucide-react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -59,8 +60,14 @@ const NAV_GROUPS: NavGroup[] = [
       {
         id: 'analytics',
         icon: BarChart3,
-        label: { ar: 'الزيارات ومصادر العملاء', en: 'Traffic & Sources' },
+        label: { ar: 'الأرباح والزيارات', en: 'Profits & Traffic' },
         href: '/admin/analytics',
+      },
+      {
+        id: 'finance',
+        icon: Wallet,
+        label: { ar: 'الجرد الذكي والمالية', en: 'Smart Finance & Audit' },
+        href: '/admin/finance',
       },
       {
         id: 'orders',

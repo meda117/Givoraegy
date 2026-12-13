@@ -30,6 +30,7 @@ export const COLLECTIONS = {
   ABANDONED_CARTS: 'abandoned_carts',
   PUSH_SUBSCRIPTIONS: 'push_subscriptions',
   USERNAMES: 'usernames',
+  FINANCE_ENTRIES: 'finance_entries',
 } as const;
 
 export type CollectionName = typeof COLLECTIONS[keyof typeof COLLECTIONS];

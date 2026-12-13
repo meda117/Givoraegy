@@ -483,7 +483,24 @@ export function AdminOverview({ locale }: { locale: Locale }) {
       </div>
 
       {/* Quick Actions Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <Link
+          href={`/${locale}/admin/finance`}
+          className="col-span-2 sm:col-span-1 p-4 rounded-lg border border-[#D4AF37]/45 bg-[#D4AF37]/8 hover:border-[#D4AF37] transition-all flex items-center gap-3 shadow-xs"
+        >
+          <div className="w-9 h-9 rounded-md bg-[#D4AF37]/20 text-[#9A7A14] dark:text-[#E8C868] flex items-center justify-center shrink-0">
+            <Wallet className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-[var(--text-main)] truncate">
+              {isAr ? 'الجرد والمالية' : 'Smart Audit'}
+            </p>
+            <p className="text-[10px] text-[var(--text-secondary)] truncate">
+              {isAr ? 'رأس المال والشركاء' : 'Capital & partners'}
+            </p>
+          </div>
+        </Link>
+
         <Link
           href={`/${locale}/admin/orders?tab=today`}
           className="p-4 rounded-lg border border-[var(--border-color)] bg-[var(--card-bg)] hover:border-neutral-900 dark:hover:border-white transition-all flex items-center gap-3 shadow-xs"
