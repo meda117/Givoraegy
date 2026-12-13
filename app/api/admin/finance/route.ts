@@ -134,11 +134,33 @@ export async function GET(req: NextRequest) {
     const selectedMonth = isValidMonthKey(reqMonth) ? reqMonth : currentMonth;
     const monthsWindow = Math.min(24, Math.max(3, Number(searchParams.get('months')) || 12));
 
-    const [rawEntries, rawOrders, rawProducts] = await Promise.all([
+    const [rawEntries, rawOrders, rawProducts, rawSettings] = await Promise.all([
       restListCollection(COLLECTIONS.FINANCE_ENTRIES, auth.authToken, 500).catch(() => []),
       restListCollection(COLLECTIONS.ORDERS, auth.authToken, 500).catch(() => []),
       restListCollection(COLLECTIONS.PRODUCTS, auth.authToken, 500).catch(() => []),
+      restListCollection(COLLECTIONS.FINANCE_SETTINGS, auth.authToken, 200).catch(() => []),
     ]);
+
+    // Extract saved partners list & saved manual monthly incomes from finance_settings
+    let configuredPartners: string[] = [];
+    const monthlyIncomeMap: Record<string, { monthlyIncome: number; notes: string; saved: boolean }> = {};
+
+    for (const s of rawSettings) {
+      if (s.id === 'partners' && Array.isArray(s.partners)) {
+        configuredPartners = s.partners
+          .map((p: any) => String(p || '').trim())
+          .filter(Boolean);
+      } else if (typeof s.id === 'string' && s.id.startsWith('month_')) {
+        const mk = s.id.slice(6);
+        if (isValidMonthKey(mk)) {
+          monthlyIncomeMap[mk] = {
+            monthlyIncome: roundMoney(Math.max(0, Number(s.monthlyIncome) || 0)),
+            notes: String(s.notes || '').trim(),
+            saved: true,
+          };
+        }
+      }
+    }
 
     const entries: FinanceEntry[] = rawEntries
       .map(normalizeEntry)
@@ -150,7 +172,7 @@ export async function GET(req: NextRequest) {
 
     const productCostMap = buildProductCostMap(rawProducts);
 
-    // 1. Live Warehouse Stock Valuation (الجرد الفعلي للمخزن بالتكلفة وسعر البيع)
+    // 1. Live Warehouse Stock Valuation
     let totalProducts = 0;
     let totalUnitsInStock = 0;
     let inventoryCostValue = 0;
@@ -177,7 +199,7 @@ export async function GET(req: NextRequest) {
       productsMissingCost,
     };
 
-    // 2. Build Monthly Audit Buckets (merging Live Orders + Manual Ledger Entries)
+    // 2. Build Monthly Buckets
     const monthBuckets = new Map<string, MonthlyAuditBucket>();
     const getBucket = (monthKey: string): MonthlyAuditBucket => {
       let b = monthBuckets.get(monthKey);
@@ -188,7 +210,6 @@ export async function GET(req: NextRequest) {
       return b;
     };
 
-    // Seed last `monthsWindow` months + selectedMonth so charts always have clean continuity
     const windowMonths: string[] = [];
     for (let i = monthsWindow - 1; i >= 0; i--) {
       const mk = shiftMonthKey(currentMonth, -i);
@@ -199,7 +220,6 @@ export async function GET(req: NextRequest) {
 
     const allTimeBucket = createEmptyAuditBucket('all');
 
-    // Apply live revenue-eligible orders to their respective month & all-time
     for (const ord of rawOrders) {
       if (!isRevenueEligibleOrder(ord?.status)) continue;
       const fin = computeOrderFinancials(ord, productCostMap);
@@ -222,7 +242,6 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Apply manual finance entries to their respective month & all-time
     for (const entry of entries) {
       applyEntryToBucket(allTimeBucket, entry);
       if (isValidMonthKey(entry.month)) {
@@ -230,7 +249,6 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Finalize all buckets
     finalizeAuditBucket(allTimeBucket);
     for (const b of monthBuckets.values()) {
       finalizeAuditBucket(b);
@@ -238,17 +256,29 @@ export async function GET(req: NextRequest) {
 
     const selectedMonthSummary = getBucket(selectedMonth);
     const monthlySeries = windowMonths.map((mk) => getBucket(mk));
-
     const availableMonths = Array.from(monthBuckets.keys()).sort((a, b) => b.localeCompare(a));
 
     const selectedMonthEntries = entries.filter((e) => e.month === selectedMonth);
     const partnersSelectedMonth = computePartnerSummaries(selectedMonthEntries);
     const partnersAllTime = computePartnerSummaries(entries);
 
-    const knownPartnersSet = new Set<string>();
+    // Combine configured partners + any historical payer names
+    const knownPartnersSet = new Set<string>(configuredPartners);
     for (const p of partnersAllTime) {
       if (p.name) knownPartnersSet.add(p.name);
     }
+
+    // Selected month manual income record
+    const savedMonthIncome = monthlyIncomeMap[selectedMonth] || {
+      monthlyIncome: 0,
+      notes: '',
+      saved: false,
+    };
+
+    // Total manual income across all saved months
+    const totalSavedMonthlyIncomes = roundMoney(
+      Object.values(monthlyIncomeMap).reduce((sum, x) => sum + (x.monthlyIncome || 0), 0)
+    );
 
     return NextResponse.json(
       {
@@ -264,7 +294,11 @@ export async function GET(req: NextRequest) {
         allEntries: entries,
         partnersSelectedMonth,
         partnersAllTime,
+        configuredPartners,
         knownPartners: Array.from(knownPartnersSet),
+        savedMonthIncome,
+        monthlyIncomeMap,
+        totalSavedMonthlyIncomes,
         warehouseInventory,
       },
       { headers: { 'Cache-Control': 'no-store' } }
@@ -286,6 +320,88 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
+    const action = String(body?.action || 'create_entry');
+
+    // Action 1: Save Partners List (Adding is free; removing/renaming existing partner requires PIN!)
+    if (action === 'save_partners') {
+      const incomingRaw = Array.isArray(body?.partners) ? body.partners : [];
+      const cleaned: string[] = [];
+      const seen = new Set<string>();
+      for (const item of incomingRaw) {
+        const name = String(item || '').trim().slice(0, 80);
+        if (name && !seen.has(name.toLowerCase())) {
+          seen.add(name.toLowerCase());
+          cleaned.push(name);
+        }
+      }
+      if (cleaned.length > 30) {
+        return NextResponse.json({ error: 'Too many partners (max 30)' }, { status: 400 });
+      }
+
+      const existingDoc = await restGetDoc(COLLECTIONS.FINANCE_SETTINGS, 'partners', auth.authToken).catch(
+        () => null
+      );
+      const prevPartners: string[] = Array.isArray(existingDoc?.partners)
+        ? existingDoc!.partners.map((p: any) => String(p || '').trim()).filter(Boolean)
+        : [];
+      const removedAny = prevPartners.some(
+        (oldName) => !cleaned.some((n) => n.toLowerCase() === oldName.toLowerCase())
+      );
+
+      if (removedAny) {
+        const pin = req.headers.get('x-finance-pin') || body?.pin;
+        if (!isValidFinancePin(pin)) {
+          return NextResponse.json(
+            { error: 'الرقم السري غير صحيح — حذف أو تعديل شريك يتطلب الرقم السري', code: 'INVALID_PIN' },
+            { status: 403 }
+          );
+        }
+      }
+
+      const docData = {
+        partners: cleaned,
+        updatedAt: new Date().toISOString(),
+        updatedBy: auth.actor.slice(0, 128),
+      };
+      await restSetDoc(COLLECTIONS.FINANCE_SETTINGS, 'partners', docData, auth.authToken, false);
+      return NextResponse.json({ success: true, partners: cleaned });
+    }
+
+    // Action 2: Save Monthly Total Income (First save is free; editing an existing saved income requires PIN!)
+    if (action === 'save_monthly_income') {
+      const month = String(body?.month || '').trim();
+      if (!isValidMonthKey(month)) {
+        return NextResponse.json({ error: 'Invalid month (YYYY-MM)' }, { status: 400 });
+      }
+      const monthlyIncome = roundMoney(Math.max(0, Number(body?.monthlyIncome) || 0));
+      const notes = String(body?.notes || '').trim().slice(0, 1000);
+      const docId = `month_${month}`;
+
+      const existingDoc = await restGetDoc(COLLECTIONS.FINANCE_SETTINGS, docId, auth.authToken).catch(
+        () => null
+      );
+      if (existingDoc && Number(existingDoc.monthlyIncome) > 0) {
+        const pin = req.headers.get('x-finance-pin') || body?.pin;
+        if (!isValidFinancePin(pin)) {
+          return NextResponse.json(
+            { error: 'الرقم السري غير صحيح — تعديل إجمالي الدخل المحفوظ يتطلب الرقم السري', code: 'INVALID_PIN' },
+            { status: 403 }
+          );
+        }
+      }
+
+      const docData = {
+        month,
+        monthlyIncome,
+        notes,
+        updatedAt: new Date().toISOString(),
+        updatedBy: auth.actor.slice(0, 128),
+      };
+      await restSetDoc(COLLECTIONS.FINANCE_SETTINGS, docId, docData, auth.authToken, false);
+      return NextResponse.json({ success: true, savedMonthIncome: { monthlyIncome, notes, saved: true } });
+    }
+
+    // Default Action: Create new ledger entry
     const rawDate = String(body?.date || '').trim();
     const date = isValidDateKey(rawDate) ? rawDate : getCairoDateString();
     const month = getMonthFromDate(date);
@@ -335,7 +451,7 @@ export async function POST(req: NextRequest) {
   } catch (err: any) {
     console.error('[api/admin/finance POST] Error:', err);
     return NextResponse.json(
-      { error: err?.message || 'Failed to create finance entry' },
+      { error: err?.message || 'Failed to save finance record' },
       { status: 500 }
     );
   }

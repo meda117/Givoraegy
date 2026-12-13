@@ -1,10 +1,7 @@
 'use client';
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import Link from 'next/link';
 import {
   Wallet,
-  TrendingUp,
-  TrendingDown,
   Plus,
   RefreshCw,
   Calendar,
@@ -13,54 +10,43 @@ import {
   Users,
   Package,
   Megaphone,
-  Box,
   Receipt,
-  ArrowDownLeft,
-  ArrowUpRight,
   Edit3,
   Trash2,
   Copy,
   Check,
   Printer,
-  Search,
-  Filter,
   Sparkles,
   CheckCircle2,
   AlertTriangle,
   X,
-  Scale,
-  Warehouse,
   Lock,
   Eye,
   EyeOff,
+  UserPlus,
+  Banknote,
+  Calculator,
 } from 'lucide-react';
-import { collection, doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { doc, setDoc } from 'firebase/firestore';
 import { adminClientDb, adminAuth, db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
 import { getAdminAuthHeaders } from '@/lib/firebase/admin-client-headers';
 import { formatPrice } from '@/lib/utils';
 import { getCairoDateString } from '@/lib/analytics/sources';
+import { roundMoney } from '@/lib/orders/financials';
 import {
-  FINANCE_CATEGORIES,
-  FINANCE_CATEGORY_KEYS,
-  PAYMENT_SOURCE_META,
   formatMonthLabel,
   shiftMonthKey,
   type FinanceEntry,
   type FinanceEntryCategory,
-  type FinancePaymentSource,
   type MonthlyAuditBucket,
-  type PartnerSummaryRow,
 } from '@/lib/finance/ledger';
 import type { Locale } from '@/types';
 
-interface WarehouseInventoryStats {
-  totalProducts: number;
-  totalUnitsInStock: number;
-  inventoryCostValue: number;
-  inventoryRetailValue: number;
-  expectedInventoryProfit: number;
-  productsMissingCost: number;
+interface SavedMonthIncome {
+  monthlyIncome: number;
+  notes: string;
+  saved: boolean;
 }
 
 interface FinanceApiResponse {
@@ -69,16 +55,19 @@ interface FinanceApiResponse {
   currentMonth: string;
   selectedMonth: string;
   selectedMonthSummary: MonthlyAuditBucket;
-  allTimeSummary: MonthlyAuditBucket;
   monthlySeries: MonthlyAuditBucket[];
-  availableMonths: string[];
   selectedMonthEntries: FinanceEntry[];
-  allEntries: FinanceEntry[];
-  partnersSelectedMonth: PartnerSummaryRow[];
-  partnersAllTime: PartnerSummaryRow[];
+  configuredPartners: string[];
   knownPartners: string[];
-  warehouseInventory: WarehouseInventoryStats;
+  savedMonthIncome: SavedMonthIncome;
+  monthlyIncomeMap: Record<string, SavedMonthIncome>;
 }
+
+type PinAction =
+  | { kind: 'edit_entry'; entry: FinanceEntry }
+  | { kind: 'delete_entry'; entry: FinanceEntry }
+  | { kind: 'remove_partner'; partnerName: string }
+  | { kind: 'update_income'; nextIncome: number };
 
 function normalizeDigits(raw: string): string {
   const western = String(raw ?? '')
@@ -97,200 +86,413 @@ function normalizeDigits(raw: string): string {
   return out;
 }
 
-function CategoryIcon({ category, className = 'h-4 w-4' }: { category: FinanceEntryCategory; className?: string }) {
-  switch (category) {
-    case 'capital_goods':
-      return <Package className={className} />;
-    case 'ads':
-      return <Megaphone className={className} />;
-    case 'packaging_flyers':
-      return <Box className={className} />;
-    case 'other_expenses':
-      return <Receipt className={className} />;
-    case 'partner_withdrawal':
-      return <ArrowUpRight className={className} />;
-    case 'extra_income':
-      return <ArrowDownLeft className={className} />;
-  }
-}
-
 export function AdminFinanceClient({ locale }: { locale: Locale }) {
   const isAr = locale === 'ar';
-  const numLocale = isAr ? 'ar-EG' : 'en-US';
   const todayCairo = useMemo(() => getCairoDateString(), []);
   const currentMonth = useMemo(() => todayCairo.slice(0, 7), [todayCairo]);
 
   const [selectedMonth, setSelectedMonth] = useState(currentMonth);
-  const [scope, setScope] = useState<'month' | 'all'>('month');
   const [data, setData] = useState<FinanceApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  // Quick Entry / Edit Form State
-  const [showForm, setShowForm] = useState(true);
-  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
-  const [category, setCategory] = useState<FinanceEntryCategory>('capital_goods');
-  const [title, setTitle] = useState('');
-  const [amountInput, setAmountInput] = useState('');
-  const [paidBy, setPaidBy] = useState('');
-  const [entryDate, setEntryDate] = useState(todayCairo);
-  const [paymentSource, setPaymentSource] = useState<FinancePaymentSource>('personal');
-  const [notes, setNotes] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
-
-  // Filters
-  const [categoryFilter, setCategoryFilter] = useState<string>('');
-  const [partnerFilter, setPartnerFilter] = useState<string>('');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [copiedReport, setCopiedReport] = useState(false);
 
-  // PIN Protection Modal State (required for editing or deleting any ledger entry)
-  const [pinModalAction, setPinModalAction] = useState<{
-    mode: 'edit' | 'delete';
-    entry: FinanceEntry;
-  } | null>(null);
+  // 1. Partners Management State
+  const [newPartnerName, setNewPartnerName] = useState('');
+  const [savingPartners, setSavingPartners] = useState(false);
+
+  // 2. Three Simple Section Add-Forms State
+  // Section A: Goods / Capital (البضاعة ورأس المال)
+  const [goodsPartner, setGoodsPartner] = useState('');
+  const [goodsAmount, setGoodsAmount] = useState('');
+  const [goodsTitle, setGoodsTitle] = useState('');
+  const [savingGoods, setSavingGoods] = useState(false);
+
+  // Section B: Paid Ads (الإعلانات الممولة)
+  const [adsPartner, setAdsPartner] = useState('');
+  const [adsAmount, setAdsAmount] = useState('');
+  const [adsTitle, setAdsTitle] = useState('');
+  const [savingAds, setSavingAds] = useState(false);
+
+  // Section C: General Expenses (المصروفات - فلايرات، تغليف، وغيرها)
+  const [expTitle, setExpTitle] = useState('');
+  const [expAmount, setExpAmount] = useState('');
+  const [expPartner, setExpPartner] = useState('');
+  const [savingExp, setSavingExp] = useState(false);
+
+  // 3. Monthly Income State (إجمالي الدخل الشهري)
+  const [incomeInput, setIncomeInput] = useState('');
+  const [savingIncome, setSavingIncome] = useState(false);
+
+  // 4. PIN Protection Modal State (442001 required for edit/delete)
+  const [pinAction, setPinAction] = useState<PinAction | null>(null);
   const [pinInput, setPinInput] = useState('');
   const [showPin, setShowPin] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
   const [verifyingPin, setVerifyingPin] = useState(false);
-  const [authorizedEditPin, setAuthorizedEditPin] = useState<string>('');
 
-  const fetchFinance = useCallback(async (monthKey: string) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const headers = await getAdminAuthHeaders();
-      const res = await fetch(
-        `/api/admin/finance?month=${encodeURIComponent(monthKey)}&months=12`,
-        { cache: 'no-store', headers }
-      );
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j?.error || `HTTP ${res.status}`);
+  // 5. Edit Entry Modal State (opens ONLY after PIN is verified!)
+  const [editingEntry, setEditingEntry] = useState<{
+    entry: FinanceEntry;
+    pin: string;
+    title: string;
+    amount: string;
+    paidBy: string;
+    date: string;
+  } | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const showToast = useCallback((msg: string) => {
+    setFeedback(msg);
+    setTimeout(() => setFeedback(null), 4000);
+  }, []);
+
+  const fetchFinance = useCallback(
+    async (monthKey: string) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const headers = await getAdminAuthHeaders();
+        const res = await fetch(
+          `/api/admin/finance?month=${encodeURIComponent(monthKey)}&months=6`,
+          { cache: 'no-store', headers }
+        );
+        if (!res.ok) {
+          const j = await res.json().catch(() => ({}));
+          throw new Error(j?.error || `HTTP ${res.status}`);
+        }
+        const json: FinanceApiResponse = await res.json();
+        setData(json);
+        const savedInc = json.savedMonthIncome?.monthlyIncome || 0;
+        setIncomeInput(savedInc > 0 ? String(savedInc) : '');
+      } catch (e: any) {
+        setError(
+          e?.message ||
+            (isAr ? 'تعذر تحميل بيانات الجرد الشهري' : 'Failed to load monthly audit')
+        );
+      } finally {
+        setLoading(false);
       }
-      const json: FinanceApiResponse = await res.json();
-      setData(json);
-    } catch (e: any) {
-      setError(e?.message || (isAr ? 'تعذر تحميل بيانات الجرد والمالية' : 'Failed to load finance data'));
-    } finally {
-      setLoading(false);
-    }
-  }, [isAr]);
+    },
+    [isAr]
+  );
 
   useEffect(() => {
     fetchFinance(selectedMonth);
   }, [selectedMonth, fetchFinance]);
 
-  // Keep default entryDate aligned with selectedMonth when adding new entries
-  useEffect(() => {
-    if (editingEntryId) return;
-    if (selectedMonth === currentMonth) {
-      setEntryDate(todayCairo);
-    } else if (!entryDate.startsWith(selectedMonth)) {
-      setEntryDate(`${selectedMonth}-01`);
+  // Active Partners List (configured partners, or fallback to names found in entries)
+  const partners = useMemo(() => {
+    if (data?.configuredPartners && data.configuredPartners.length > 0) {
+      return data.configuredPartners;
     }
-  }, [selectedMonth, currentMonth, todayCairo, editingEntryId]);
+    if (data?.knownPartners && data.knownPartners.length > 0) {
+      return data.knownPartners;
+    }
+    return [];
+  }, [data]);
 
-  const activeSummary: MonthlyAuditBucket | null = useMemo(() => {
-    if (!data) return null;
-    return scope === 'all' ? data.allTimeSummary : data.selectedMonthSummary;
-  }, [data, scope]);
+  // Auto-select first partner as default in forms when empty
+  useEffect(() => {
+    if (partners.length > 0) {
+      if (!goodsPartner) setGoodsPartner(partners[0]);
+      if (!adsPartner) setAdsPartner(partners[0]);
+      if (!expPartner) setExpPartner(partners[0]);
+    }
+  }, [partners, goodsPartner, adsPartner, expPartner]);
 
-  const activePartners: PartnerSummaryRow[] = useMemo(() => {
-    if (!data) return [];
-    return scope === 'all' ? data.partnersAllTime : data.partnersSelectedMonth;
-  }, [data, scope]);
-
-  const activeEntries: FinanceEntry[] = useMemo(() => {
-    if (!data) return [];
-    return scope === 'all' ? data.allEntries : data.selectedMonthEntries;
-  }, [data, scope]);
-
-  const filteredEntries = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return activeEntries.filter((e) => {
-      if (categoryFilter && e.category !== categoryFilter) return false;
-      if (partnerFilter && e.paidBy.trim().toLowerCase() !== partnerFilter.trim().toLowerCase()) {
-        return false;
-      }
-      if (q) {
-        const hay = `${e.title} ${e.paidBy} ${e.notes || ''} ${e.date}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [activeEntries, categoryFilter, partnerFilter, searchQuery]);
-
-  const filteredTotalAmount = useMemo(
-    () => filteredEntries.reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
-    [filteredEntries]
+  // Split Selected Month Entries cleanly into the 3 requested buckets
+  const entries = data?.selectedMonthEntries || [];
+  const goodsEntries = useMemo(
+    () => entries.filter((e) => e.category === 'capital_goods'),
+    [entries]
+  );
+  const adsEntries = useMemo(
+    () => entries.filter((e) => e.category === 'ads'),
+    [entries]
+  );
+  const expenseEntries = useMemo(
+    () =>
+      entries.filter(
+        (e) => e.category === 'packaging_flyers' || e.category === 'other_expenses'
+      ),
+    [entries]
   );
 
-  // Quick partner suggestion chips
-  const partnerChips = useMemo(() => {
-    const known = data?.knownPartners || [];
-    if (known.length > 0) return known;
-    return isAr ? ['يوسف', 'عبد الرحمن', 'خزنة المتجر'] : ['Youssef', 'Abdelrahman', 'Store Safe'];
-  }, [data?.knownPartners, isAr]);
+  // Totals for the selected month
+  const totalGoods = useMemo(
+    () => roundMoney(goodsEntries.reduce((s, e) => s + e.amount, 0)),
+    [goodsEntries]
+  );
+  const totalAds = useMemo(
+    () => roundMoney(adsEntries.reduce((s, e) => s + e.amount, 0)),
+    [adsEntries]
+  );
+  const totalExpenses = useMemo(
+    () => roundMoney(expenseEntries.reduce((s, e) => s + e.amount, 0)),
+    [expenseEntries]
+  );
+  const totalAllSpent = useMemo(
+    () => roundMoney(totalGoods + totalAds + totalExpenses),
+    [totalGoods, totalAds, totalExpenses]
+  );
 
-  // Smart Partner Settlement calculation (when 2+ partners contributed)
-  const partnerSettlement = useMemo(() => {
-    const contributors = activePartners.filter((p) => p.totalContributed > 0 || p.withdrawals > 0);
-    if (contributors.length < 2) return null;
-    const totalNetContributions = contributors.reduce((s, p) => s + p.netBalance, 0);
-    const avgPerPartner = totalNetContributions / contributors.length;
-    const profitPerPartner = (activeSummary?.finalNetProfit || 0) / contributors.length;
-    return {
-      count: contributors.length,
-      totalNetContributions,
-      avgPerPartner: Math.round(avgPerPartner * 100) / 100,
-      profitPerPartner: Math.round(profitPerPartner * 100) / 100,
-      rows: contributors.map((p) => ({
-        name: p.name,
-        netBalance: p.netBalance,
-        diffFromAvg: Math.round((p.netBalance - avgPerPartner) * 100) / 100,
-      })),
-    };
-  }, [activePartners, activeSummary]);
+  // Live Draft Monthly Income for real-time calculation
+  const draftIncomeNum = useMemo(() => {
+    const n = parseFloat(normalizeDigits(incomeInput));
+    return Number.isFinite(n) && n >= 0 ? roundMoney(n) : 0;
+  }, [incomeInput]);
 
-  const resetForm = () => {
-    setEditingEntryId(null);
-    setAuthorizedEditPin('');
-    setTitle('');
-    setAmountInput('');
-    setNotes('');
-    setEntryDate(selectedMonth === currentMonth ? todayCairo : `${selectedMonth}-01`);
+  const savedMonthlyIncome = data?.savedMonthIncome?.monthlyIncome || 0;
+  const activeMonthlyIncome = draftIncomeNum;
+  const netProfit = useMemo(
+    () => roundMoney(activeMonthlyIncome - totalAllSpent),
+    [activeMonthlyIncome, totalAllSpent]
+  );
+
+  const partnersCount = Math.max(1, partners.length);
+  const perPartnerExpenseShare = useMemo(
+    () => roundMoney(totalAllSpent / partnersCount),
+    [totalAllSpent, partnersCount]
+  );
+  const perPartnerProfitShare = useMemo(
+    () => roundMoney(netProfit / partnersCount),
+    [netProfit, partnersCount]
+  );
+
+  // Per-Partner Detailed Breakdown (includes ALL configured partners + any extra payer name in this month's entries)
+  const partnerBreakdowns = useMemo(() => {
+    const allNames: string[] = [...partners];
+    const lowerSet = new Set(allNames.map((n) => n.toLowerCase()));
+    for (const e of [...goodsEntries, ...adsEntries, ...expenseEntries]) {
+      const p = (e.paidBy || '').trim();
+      if (p && !lowerSet.has(p.toLowerCase())) {
+        lowerSet.add(p.toLowerCase());
+        allNames.push(p);
+      }
+    }
+
+    return allNames.map((name) => {
+      const lc = name.toLowerCase();
+      const goods = roundMoney(
+        goodsEntries
+          .filter((e) => e.paidBy.trim().toLowerCase() === lc)
+          .reduce((s, e) => s + e.amount, 0)
+      );
+      const ads = roundMoney(
+        adsEntries
+          .filter((e) => e.paidBy.trim().toLowerCase() === lc)
+          .reduce((s, e) => s + e.amount, 0)
+      );
+      const expenses = roundMoney(
+        expenseEntries
+          .filter((e) => e.paidBy.trim().toLowerCase() === lc)
+          .reduce((s, e) => s + e.amount, 0)
+      );
+      const totalPaid = roundMoney(goods + ads + expenses);
+      const isConfiguredPartner = partners.some((p) => p.toLowerCase() === lc);
+      const expenseShare = isConfiguredPartner ? perPartnerExpenseShare : 0;
+      const expenseDiff = roundMoney(totalPaid - expenseShare);
+      const profitShare = isConfiguredPartner ? perPartnerProfitShare : 0;
+      const finalPayout = roundMoney(totalPaid + profitShare);
+
+      return {
+        name,
+        isConfiguredPartner,
+        goods,
+        ads,
+        expenses,
+        totalPaid,
+        expenseShare,
+        expenseDiff,
+        profitShare,
+        finalPayout,
+      };
+    });
+  }, [
+    partners,
+    goodsEntries,
+    adsEntries,
+    expenseEntries,
+    perPartnerExpenseShare,
+    perPartnerProfitShare,
+  ]);
+
+  // Helper: default date inside selected month
+  const defaultEntryDate =
+    selectedMonth === currentMonth ? todayCairo : `${selectedMonth}-01`;
+
+  // Save Partners List (Add partner without PIN; Remove partner triggers PIN modal)
+  const handleAddPartner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newPartnerName.trim();
+    if (!clean) return;
+    if (partners.some((p) => p.toLowerCase() === clean.toLowerCase())) {
+      alert(isAr ? 'هذا الشريك مضاف بالفعل' : 'Partner already exists');
+      return;
+    }
+
+    const nextPartners = [...partners, clean];
+    setSavingPartners(true);
+    try {
+      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/admin/finance', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ action: 'save_partners', partners: nextPartners }),
+      });
+      if (!res.ok) {
+        const targetDb = adminAuth.currentUser ? adminClientDb : db;
+        await setDoc(
+          doc(targetDb, COLLECTIONS.FINANCE_SETTINGS, 'partners'),
+          { partners: nextPartners, updatedAt: new Date().toISOString() },
+          { merge: true }
+        );
+      }
+      setNewPartnerName('');
+      showToast(isAr ? `تمت إضافة الشريك «${clean}» بنجاح ✓` : `Added partner "${clean}" ✓`);
+      await fetchFinance(selectedMonth);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to add partner');
+    } finally {
+      setSavingPartners(false);
+    }
   };
 
-  const openPinModal = (mode: 'edit' | 'delete', entry: FinanceEntry) => {
-    setPinModalAction({ mode, entry });
+  // Add Entry Helper for any of the 3 sections
+  const createQuickEntry = async (opts: {
+    category: FinanceEntryCategory;
+    paidBy: string;
+    amountStr: string;
+    title: string;
+    defaultTitle: string;
+    onSuccess: () => void;
+    setBusy: (b: boolean) => void;
+  }) => {
+    const num = parseFloat(normalizeDigits(opts.amountStr));
+    const payer = opts.paidBy.trim();
+    const cleanTitle = opts.title.trim() || opts.defaultTitle;
+
+    if (!Number.isFinite(num) || num <= 0) {
+      alert(isAr ? 'اكتب المبلغ بالجنيه بشكل صحيح' : 'Please enter a valid amount');
+      return;
+    }
+    if (!payer) {
+      alert(isAr ? 'اكتب أو اختر اسم الشخص اللي دفع' : 'Please enter or select who paid');
+      return;
+    }
+
+    opts.setBusy(true);
+    try {
+      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+      const payload = {
+        date: defaultEntryDate,
+        category: opts.category,
+        title: cleanTitle,
+        amount: roundMoney(num),
+        paidBy: payer,
+        paymentSource: 'personal',
+        notes: '',
+      };
+      const res = await fetch('/api/admin/finance', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const targetDb = adminAuth.currentUser ? adminClientDb : db;
+        const docId = `fin_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const nowIso = new Date().toISOString();
+        await setDoc(doc(targetDb, COLLECTIONS.FINANCE_ENTRIES, docId), {
+          id: docId,
+          ...payload,
+          month: defaultEntryDate.slice(0, 7),
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+      }
+      opts.onSuccess();
+      showToast(
+        isAr
+          ? `تم التسجيل بنجاح ✓ (${payer} — ${roundMoney(num).toLocaleString('en-US')} ج.م)`
+          : `Saved ✓ (${payer} — ${roundMoney(num).toLocaleString('en-US')} EGP)`
+      );
+      await fetchFinance(selectedMonth);
+    } catch (err: any) {
+      alert(err?.message || (isAr ? 'تعذر حفظ القيد' : 'Failed to save'));
+    } finally {
+      opts.setBusy(false);
+    }
+  };
+
+  // Save Monthly Income (if previously saved > 0 and changed, require PIN 442001!)
+  const handleSaveMonthlyIncome = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const num = parseFloat(normalizeDigits(incomeInput));
+    const cleanIncome = Number.isFinite(num) && num >= 0 ? roundMoney(num) : 0;
+
+    if (savedMonthlyIncome > 0 && cleanIncome !== savedMonthlyIncome) {
+      openPinModal({ kind: 'update_income', nextIncome: cleanIncome });
+      return;
+    }
+
+    setSavingIncome(true);
+    try {
+      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/admin/finance', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: 'save_monthly_income',
+          month: selectedMonth,
+          monthlyIncome: cleanIncome,
+        }),
+      });
+      if (res.status === 403) {
+        openPinModal({ kind: 'update_income', nextIncome: cleanIncome });
+        return;
+      }
+      if (!res.ok) {
+        const targetDb = adminAuth.currentUser ? adminClientDb : db;
+        await setDoc(
+          doc(targetDb, COLLECTIONS.FINANCE_SETTINGS, `month_${selectedMonth}`),
+          {
+            month: selectedMonth,
+            monthlyIncome: cleanIncome,
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+      }
+      showToast(
+        isAr
+          ? `تم حفظ إجمالي الدخل الشهري (${cleanIncome.toLocaleString('en-US')} ج.م) ✓`
+          : `Saved monthly income (${cleanIncome.toLocaleString('en-US')} EGP) ✓`
+      );
+      await fetchFinance(selectedMonth);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to save monthly income');
+    } finally {
+      setSavingIncome(false);
+    }
+  };
+
+  // Open PIN Verification Modal
+  const openPinModal = (action: PinAction) => {
+    setPinAction(action);
     setPinInput('');
     setShowPin(false);
     setPinError(null);
   };
 
-  const applyEditEntry = (entry: FinanceEntry, verifiedPin: string) => {
-    setEditingEntryId(entry.id);
-    setAuthorizedEditPin(verifiedPin);
-    setCategory(entry.category);
-    setTitle(entry.title);
-    setAmountInput(String(entry.amount));
-    setPaidBy(entry.paidBy);
-    setEntryDate(entry.date);
-    setPaymentSource(entry.paymentSource || 'personal');
-    setNotes(entry.notes || '');
-    setShowForm(true);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleConfirmPinAction = async (e: React.FormEvent) => {
+  // Execute PIN-protected action after verifying with server
+  const handleConfirmPin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pinModalAction) return;
+    if (!pinAction) return;
     const cleanPin = normalizeDigits(pinInput).replace(/\./g, '');
     if (!cleanPin) {
-      setPinError(isAr ? 'يرجى إدخال الرقم السري' : 'Please enter the PIN');
+      setPinError(isAr ? 'أدخل الرقم السري أولاً' : 'Please enter the PIN');
       return;
     }
 
@@ -302,312 +504,272 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
         'x-finance-pin': cleanPin,
       });
 
-      if (pinModalAction.mode === 'edit') {
+      if (pinAction.kind === 'edit_entry') {
         const res = await fetch('/api/admin/finance', {
           method: 'PUT',
           headers,
           body: JSON.stringify({ pin: cleanPin }),
         });
         if (res.status === 403) {
-          setPinError(isAr ? 'الرقم السري غير صحيح — حاول مرة أخرى' : 'Incorrect PIN — please try again');
+          setPinError(isAr ? 'الرقم السري غير صحيح — حاول مرة أخرى' : 'Incorrect PIN');
           return;
         }
-        if (!res.ok) {
-          const j = await res.json().catch(() => ({}));
-          throw new Error(j?.error || `HTTP ${res.status}`);
-        }
-        const target = pinModalAction.entry;
-        setPinModalAction(null);
-        setPinInput('');
-        applyEditEntry(target, cleanPin);
-      } else {
-        // Delete mode: send PIN directly to DELETE endpoint
-        const target = pinModalAction.entry;
-        setDeletingId(target.id);
-        const res = await fetch(`/api/admin/finance?id=${encodeURIComponent(target.id)}`, {
+        if (!res.ok) throw new Error('PIN check failed');
+        const entry = pinAction.entry;
+        setPinAction(null);
+        setEditingEntry({
+          entry,
+          pin: cleanPin,
+          title: entry.title,
+          amount: String(entry.amount),
+          paidBy: entry.paidBy,
+          date: entry.date,
+        });
+      } else if (pinAction.kind === 'delete_entry') {
+        const entry = pinAction.entry;
+        const res = await fetch(`/api/admin/finance?id=${encodeURIComponent(entry.id)}`, {
           method: 'DELETE',
           headers,
-          body: JSON.stringify({ id: target.id, pin: cleanPin }),
+          body: JSON.stringify({ id: entry.id, pin: cleanPin }),
         });
         if (res.status === 403) {
-          setPinError(isAr ? 'الرقم السري غير صحيح — لم يتم الحذف' : 'Incorrect PIN — entry was not deleted');
+          setPinError(isAr ? 'الرقم السري غير صحيح — لم يتم الحذف' : 'Incorrect PIN');
           return;
         }
-        if (!res.ok) {
-          // Verify PIN first before any client fallback
-          const verifyRes = await fetch('/api/admin/finance', {
-            method: 'PUT',
-            headers,
-            body: JSON.stringify({ pin: cleanPin }),
-          });
-          if (!verifyRes.ok) {
-            setPinError(isAr ? 'الرقم السري غير صحيح — لم يتم الحذف' : 'Incorrect PIN — entry was not deleted');
-            return;
-          }
-          const targetDb = adminAuth.currentUser ? adminClientDb : db;
-          await deleteDoc(doc(targetDb, COLLECTIONS.FINANCE_ENTRIES, target.id));
-        }
-
-        if (editingEntryId === target.id) resetForm();
-        setPinModalAction(null);
-        setPinInput('');
-        setFeedback(
+        if (!res.ok) throw new Error(isAr ? 'تعذر الحذف' : 'Delete failed');
+        setPinAction(null);
+        showToast(
           isAr
-            ? `تم حذف قيد "${target.title}" (${target.amount.toLocaleString('en-US')} ج.م) بنجاح ✓`
-            : `Deleted "${target.title}" (${target.amount.toLocaleString('en-US')} EGP) ✓`
+            ? `تم حذف «${entry.title}» (${entry.amount.toLocaleString('en-US')} ج.م) ✓`
+            : `Deleted "${entry.title}" ✓`
         );
-        setTimeout(() => setFeedback(null), 4000);
+        await fetchFinance(selectedMonth);
+      } else if (pinAction.kind === 'remove_partner') {
+        const nextPartners = partners.filter(
+          (p) => p.toLowerCase() !== pinAction.partnerName.toLowerCase()
+        );
+        const res = await fetch('/api/admin/finance', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            action: 'save_partners',
+            partners: nextPartners,
+            pin: cleanPin,
+          }),
+        });
+        if (res.status === 403) {
+          setPinError(isAr ? 'الرقم السري غير صحيح' : 'Incorrect PIN');
+          return;
+        }
+        if (!res.ok) throw new Error('Failed to remove partner');
+        const removed = pinAction.partnerName;
+        setPinAction(null);
+        showToast(isAr ? `تم حذف الشريك «${removed}» ✓` : `Removed partner "${removed}" ✓`);
+        await fetchFinance(selectedMonth);
+      } else if (pinAction.kind === 'update_income') {
+        const res = await fetch('/api/admin/finance', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            action: 'save_monthly_income',
+            month: selectedMonth,
+            monthlyIncome: pinAction.nextIncome,
+            pin: cleanPin,
+          }),
+        });
+        if (res.status === 403) {
+          setPinError(isAr ? 'الرقم السري غير صحيح' : 'Incorrect PIN');
+          return;
+        }
+        if (!res.ok) throw new Error('Failed to update monthly income');
+        const val = pinAction.nextIncome;
+        setPinAction(null);
+        showToast(
+          isAr
+            ? `تم تعديل إجمالي الدخل الشهري إلى ${val.toLocaleString('en-US')} ج.م ✓`
+            : `Updated monthly income to ${val.toLocaleString('en-US')} EGP ✓`
+        );
         await fetchFinance(selectedMonth);
       }
     } catch (err: any) {
-      setPinError(err?.message || (isAr ? 'حدث خطأ أثناء التحقق من الرقم السري' : 'Verification failed'));
+      setPinError(err?.message || (isAr ? 'حدث خطأ' : 'Error occurred'));
     } finally {
       setVerifyingPin(false);
-      setDeletingId(null);
     }
   };
 
-  const handleSubmitEntry = async (e: React.FormEvent) => {
+  // Save Edited Entry (uses verified PIN)
+  const handleSaveEditedEntry = async (e: React.FormEvent) => {
     e.preventDefault();
-    const numericAmount = parseFloat(normalizeDigits(amountInput));
-    const cleanPaidBy = paidBy.trim();
-    const cleanTitle =
-      title.trim() ||
-      (isAr ? FINANCE_CATEGORIES[category].shortAr : FINANCE_CATEGORIES[category].shortEn);
-
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      alert(isAr ? 'اكتب مبلغاً صحيحاً أكبر من صفر' : 'Please enter a valid amount greater than 0');
+    if (!editingEntry) return;
+    const num = parseFloat(normalizeDigits(editingEntry.amount));
+    if (!Number.isFinite(num) || num <= 0) {
+      alert(isAr ? 'اكتب مبلغاً صحيحاً أكبر من صفر' : 'Enter a valid amount');
       return;
     }
-    if (!cleanPaidBy) {
-      alert(isAr ? 'اكتب أو اختر اسم الشخص اللي دفع' : 'Please enter or select the person who paid');
+    if (!editingEntry.paidBy.trim() || !editingEntry.title.trim()) {
+      alert(isAr ? 'تأكد من كتابة البيان واسم الشخص' : 'Description and name are required');
       return;
     }
 
-    if (editingEntryId && !authorizedEditPin) {
-      const target = activeEntries.find((x) => x.id === editingEntryId);
-      if (target) openPinModal('edit', target);
-      return;
-    }
-
-    setSubmitting(true);
-    setFeedback(null);
+    setSavingEdit(true);
     try {
-      const payload = {
-        ...(editingEntryId ? { id: editingEntryId, pin: authorizedEditPin } : {}),
-        date: entryDate,
-        category,
-        title: cleanTitle,
-        amount: Math.round(numericAmount * 100) / 100,
-        paidBy: cleanPaidBy,
-        paymentSource,
-        notes: notes.trim(),
-      };
-
       const headers = await getAdminAuthHeaders({
         'Content-Type': 'application/json',
-        ...(editingEntryId && authorizedEditPin ? { 'x-finance-pin': authorizedEditPin } : {}),
+        'x-finance-pin': editingEntry.pin,
       });
       const res = await fetch('/api/admin/finance', {
-        method: editingEntryId ? 'PATCH' : 'POST',
+        method: 'PATCH',
         headers,
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          id: editingEntry.entry.id,
+          pin: editingEntry.pin,
+          category: editingEntry.entry.category,
+          title: editingEntry.title.trim(),
+          amount: roundMoney(num),
+          paidBy: editingEntry.paidBy.trim(),
+          date: editingEntry.date,
+        }),
       });
-
-      if (res.status === 403) {
-        alert(
-          isAr
-            ? 'الرقم السري غير صحيح — لا يمكن تعديل القيد بدون الرقم السري الصحيح'
-            : 'Invalid PIN — cannot edit entry without valid PIN'
-        );
-        return;
-      }
-
       if (!res.ok) {
-        if (editingEntryId) {
-          throw new Error(isAr ? 'تعذر حفظ التعديل على السيرفر' : 'Failed to save edit on server');
-        }
-        // Fallback to direct authenticated adminClientDb write for new entries only
-        const targetDb = adminAuth.currentUser ? adminClientDb : db;
-        const docId = `fin_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-        const nowIso = new Date().toISOString();
-        await setDoc(
-          doc(targetDb, COLLECTIONS.FINANCE_ENTRIES, docId),
-          {
-            id: docId,
-            date: entryDate,
-            month: entryDate.slice(0, 7),
-            category,
-            title: cleanTitle,
-            amount: Math.round(numericAmount * 100) / 100,
-            paidBy: cleanPaidBy,
-            paymentSource,
-            notes: notes.trim(),
-            createdAt: nowIso,
-            updatedAt: nowIso,
-          },
-          { merge: true }
-        );
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j?.error || 'Failed to update');
       }
-
-      const targetMonth = entryDate.slice(0, 7);
-      const wasEditing = Boolean(editingEntryId);
-      resetForm();
-
-      setFeedback(
-        wasEditing
-          ? isAr
-            ? `تم تعديل القيد بنجاح ✓ (${cleanPaidBy} — ${numericAmount.toLocaleString('en-US')} ج.م)`
-            : `Entry updated successfully ✓ (${cleanPaidBy} — ${numericAmount.toLocaleString('en-US')} EGP)`
-          : isAr
-          ? `تم تسجيل القيد في الجرد بنجاح ✓ (${cleanPaidBy} دفع ${numericAmount.toLocaleString('en-US')} ج.م — ${FINANCE_CATEGORIES[category].shortAr})`
-          : `Entry recorded successfully ✓ (${cleanPaidBy} paid ${numericAmount.toLocaleString('en-US')} EGP)`
-      );
-      setTimeout(() => setFeedback(null), 4500);
-
-      if (targetMonth !== selectedMonth) {
-        setSelectedMonth(targetMonth);
-      } else {
-        await fetchFinance(selectedMonth);
-      }
+      setEditingEntry(null);
+      showToast(isAr ? 'تم حفظ التعديل بنجاح ✓' : 'Changes saved ✓');
+      await fetchFinance(selectedMonth);
     } catch (err: any) {
-      console.error('Failed to save finance entry:', err);
-      alert(
-        isAr
-          ? `تعذر حفظ القيد المالي: ${err?.message || ''}`
-          : `Failed to save entry: ${err?.message || ''}`
-      );
+      alert(err?.message || 'Update failed');
     } finally {
-      setSubmitting(false);
+      setSavingEdit(false);
     }
   };
 
-  // Build WhatsApp-ready Monthly Smart Audit & Partner Settlement Report
-  const handleCopyMonthlyReport = () => {
-    if (!activeSummary) return;
+  // Copy Complete Simplified Monthly Settlement Report for WhatsApp
+  const handleCopyWhatsAppReport = () => {
     const cur = isAr ? 'ج.م' : 'EGP';
     const fmt = (n: number) => `${Math.round(n).toLocaleString('en-US')} ${cur}`;
-    const periodLabel =
-      scope === 'all'
-        ? isAr
-          ? 'الإجمالي الكلي (كل الشهور)'
-          : 'All-Time Summary'
-        : formatMonthLabel(selectedMonth, locale);
+    const monthLabel = formatMonthLabel(selectedMonth, locale);
 
-    const partnerLines = activePartners.map(
+    const goodsLines = goodsEntries.map(
+      (e) => `  • ${e.paidBy}: ${fmt(e.amount)}${e.title ? ` (${e.title})` : ''}`
+    );
+    const adsLines = adsEntries.map(
+      (e) => `  • ${e.paidBy}: ${fmt(e.amount)}${e.title ? ` (${e.title})` : ''}`
+    );
+    const expLines = expenseEntries.map(
+      (e) => `  • ${e.title}: ${fmt(e.amount)} (${e.paidBy})`
+    );
+    const partnerLines = partnerBreakdowns.map(
       (p) =>
-        `• ${p.name}: ${fmt(p.totalContributed)} (${p.contributionSharePct}%) — ${
-          isAr ? 'بضاعة' : 'Goods'
-        }: ${fmt(p.capitalGoods)} | ${isAr ? 'إعلانات' : 'Ads'}: ${fmt(p.ads)} | ${
-          isAr ? 'فلايرات/مصاريف' : 'Flyers/Other'
-        }: ${fmt(p.packagingFlyers + p.otherExpenses)}${
-          p.withdrawals > 0 ? ` | ${isAr ? 'مسحوبات' : 'Draws'}: -${fmt(p.withdrawals)}` : ''
-        }`
+        `• ${p.name}:\n   - ${isAr ? 'دفع' : 'Paid'}: ${fmt(p.totalPaid)} (${isAr ? 'بضاعة' : 'Goods'} ${p.goods} + ${isAr ? 'إعلانات' : 'Ads'} ${p.ads} + ${isAr ? 'مصروفات' : 'Exp'} ${p.expenses})\n   - ${isAr ? 'نصيبه من صافي الربح' : 'Profit share'}: ${fmt(p.profitShare)}\n   - ${isAr ? 'الإجمالي المستحق له عند التصفية' : 'Final payout'}: ${fmt(p.finalPayout)}`
     );
 
     const lines = [
-      `📊 ${isAr ? 'تقرير الجرد الشهري والمالية — متجر جيفورا' : 'GIVORA Smart Monthly Audit Report'}`,
-      `🗓️ ${isAr ? 'الفترة' : 'Period'}: ${periodLabel}`,
+      `📊 ${isAr ? 'تصفية وجرد شهر' : 'Monthly Settlement'} — ${monthLabel}`,
+      `👥 ${isAr ? 'الشركاء' : 'Partners'} (${partners.length}): ${partners.join(' • ') || '—'}`,
       '',
-      `💰 ${isAr ? 'المبيعات والأرباح (بدون رسوم الشحن):' : 'Sales & Profits (Excl. Shipping):'}`,
-      `• ${isAr ? 'عدد الطلبات' : 'Orders'}: ${activeSummary.ordersCount} (${activeSummary.itemsSold} ${isAr ? 'قطعة' : 'pcs'})`,
-      `• ${isAr ? 'مبيعات المنتجات (بدون الشحن)' : 'Product Sales (Excl. Ship)'}: ${fmt(activeSummary.productSales)}`,
-      `• ${isAr ? 'تكلفة البضاعة المباعة (COGS)' : 'Cost of Goods Sold'}: ${fmt(activeSummary.cogsTotal)}`,
-      `• ${isAr ? 'مجمل ربح المبيعات' : 'Gross Order Profit'}: ${fmt(activeSummary.grossOrderProfit)}`,
-      ...(activeSummary.extraIncome > 0
-        ? [`• ${isAr ? 'إيرادات إضافية' : 'Extra Income'}: +${fmt(activeSummary.extraIncome)}`]
-        : []),
+      `📦 ${isAr ? '1) البضاعة ورأس المال' : '1) Goods & Capital'}: ${fmt(totalGoods)}`,
+      ...(goodsLines.length > 0 ? goodsLines : [`  • ${isAr ? 'لا يوجد' : 'None'}`]),
       '',
-      `🧾 ${isAr ? 'رأس المال والمصروفات المسجلة:' : 'Recorded Capital & Expenses:'}`,
-      `• ${isAr ? 'رأس مال / شراء بضاعة' : 'Goods Capital'}: ${fmt(activeSummary.capitalGoodsSpent)}`,
-      `• ${isAr ? 'إعلانات ممولة' : 'Paid Ads'}: ${fmt(activeSummary.adsSpent)}${activeSummary.roas > 0 ? ` (ROAS: ${activeSummary.roas}x)` : ''}`,
-      `• ${isAr ? 'فلايرات الشحن والتغليف' : 'Flyers & Packaging'}: ${fmt(activeSummary.packagingFlyersSpent)}`,
-      `• ${isAr ? 'مصاريف تشغيل أخرى' : 'Other Expenses'}: ${fmt(activeSummary.otherExpensesSpent)}`,
-      `• ${isAr ? 'إجمالي المنصرف الكلي' : 'Total Cash Spent'}: ${fmt(activeSummary.totalCashSpent)}`,
+      `📢 ${isAr ? '2) الإعلانات الممولة' : '2) Paid Ads'}: ${fmt(totalAds)}`,
+      ...(adsLines.length > 0 ? adsLines : [`  • ${isAr ? 'لا يوجد' : 'None'}`]),
       '',
-      `✅ ${isAr ? 'النتيجة النهائية:' : 'Bottom Line:'}`,
-      `• ${isAr ? 'صافي الربح النهائي الحقيقي' : 'True Final Net Profit'}: ${fmt(activeSummary.finalNetProfit)} (${activeSummary.finalProfitMarginPct}%)`,
-      `• ${isAr ? 'صافي حركة الكاش (الداخل − الخارج)' : 'Real Cash Flow (In − Out)'}: ${fmt(activeSummary.realCashFlow)}`,
-      `• ${isAr ? 'رسوم الشحن لشركة الشحن (منفصلة)' : 'Courier Shipping (Excl.)'}: ${fmt(activeSummary.shippingFeesTotal)}`,
+      `🧾 ${isAr ? '3) المصروفات' : '3) Expenses'}: ${fmt(totalExpenses)}`,
+      ...(expLines.length > 0 ? expLines : [`  • ${isAr ? 'لا يوجد' : 'None'}`]),
+      '',
+      `━━━━━━━━━━━━━━━`,
+      `💰 ${isAr ? 'إجمالي الدخل الشهري' : 'Total Monthly Income'}: ${fmt(activeMonthlyIncome)}`,
+      `➖ ${isAr ? 'إجمالي المنصرف (بضاعة + إعلانات + مصروفات)' : 'Total Spent'}: ${fmt(totalAllSpent)}`,
+      `   (${isAr ? 'نصيب كل شريك من المصاريف' : 'Expense per partner'}: ${fmt(perPartnerExpenseShare)})`,
+      `🏆 ${isAr ? 'صافي الربح الشهري' : 'Monthly Net Profit'}: ${fmt(netProfit)}`,
+      `🎯 ${isAr ? 'نصيب كل شريك من صافي الربح' : 'Net Profit per Partner'}: ${fmt(perPartnerProfitShare)}`,
       ...(partnerLines.length > 0
-        ? ['', `👥 ${isAr ? 'كشف حسابات الشركاء:' : 'Partner Contributions:'}`, ...partnerLines]
+        ? ['', `🤝 ${isAr ? 'تصفية كل شريك:' : 'Partner Settlement:'}`, ...partnerLines]
         : []),
     ];
 
-    const text = lines.join('\n');
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(text).then(() => {
+      navigator.clipboard.writeText(lines.join('\n')).then(() => {
         setCopiedReport(true);
         setTimeout(() => setCopiedReport(false), 2500);
       });
     }
   };
 
-  const maxChartVal = useMemo(() => {
-    if (!data?.monthlySeries?.length) return 1;
-    return Math.max(
-      1,
-      ...data.monthlySeries.map((m) =>
-        Math.max(m.productSales, m.totalCashSpent, Math.abs(m.finalNetProfit))
-      )
-    );
-  }, [data?.monthlySeries]);
+  const websiteMonthSales = data?.selectedMonthSummary?.productSales || 0;
 
   return (
-    <div className="space-y-6 pb-8">
-      {/* Executive Command Header */}
+    <div className="space-y-6 pb-10">
+      {/* 1. CLEAN EXECUTIVE HEADER + MONTH PICKER */}
       <div className="relative overflow-hidden rounded-xl bg-[#09090B] text-white border border-white/10 p-5 sm:p-6 shadow-xl">
-        <div className="absolute -top-20 -end-16 w-60 h-60 rounded-full bg-[#D4AF37]/15 blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-20 -start-16 w-52 h-52 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none" />
+        <div className="absolute -top-20 -end-16 w-56 h-56 rounded-full bg-[#D4AF37]/15 blur-3xl pointer-events-none" />
 
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/35 text-[#E8C868] text-[10px] font-extrabold uppercase tracking-wider mb-2">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/35 text-[#E8C868] text-[10px] font-extrabold mb-2">
               <Sparkles className="h-3 w-3" />
-              <span>{isAr ? 'نظام الجرد الذكي وحسابات الشركاء' : 'SMART MONTHLY AUDIT & PARTNER LEDGER'}</span>
+              <span>{isAr ? 'نظام الجرد الشهري المبسط' : 'SIMPLE MONTHLY AUDIT'}</span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-              {isAr ? 'الجرد الشهري، رأس المال، الإعلانات والأرباح' : 'Smart Finance, Capital, Ads & Net Profit'}
+            <h1 className="text-xl sm:text-2xl font-black text-white">
+              {isAr ? 'جرد الشهر وتقسيم الأرباح على الشركاء' : 'Monthly Ledger & Partner Profit Split'}
             </h1>
             <p className="text-xs text-neutral-400 mt-1">
               {isAr
-                ? 'سجّل كل ما يدفعه كل شريك (بضاعة، إعلانات ممولة، فلايرات شحن، مصاريف) مع حساب تلقائي لصافي الربح الحقيقي كل شهر'
-                : 'Log partner payments (stock capital, paid ads, shipping flyers, expenses) with live monthly net profit & partner settlement'}
+                ? 'سجّل البضاعة + الإعلانات + المصروفات + إجمالي دخل الشهر — والنظام يصفّي صافي الربح ويقسمه على الشركاء تلقائياً'
+                : 'Log goods, ads, expenses & monthly income — automatically calculates net profit and splits among partners'}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 print:hidden">
-            <button
-              type="button"
-              onClick={() => setShowForm((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#D4AF37] hover:bg-[#c5a02c] text-neutral-950 text-xs font-black cursor-pointer transition-colors shadow-sm"
-            >
-              <Plus className="h-4 w-4" />
-              <span>
-                {showForm
-                  ? isAr ? 'إخفاء نموذج التسجيل' : 'Hide Entry Form'
-                  : isAr ? 'تسجيل مصروف / رأس مال' : 'Add Entry'}
-              </span>
-            </button>
+            {/* Month Picker */}
+            <div className="inline-flex items-center gap-1 bg-white/10 border border-white/15 rounded-md px-1.5 py-1">
+              <button
+                type="button"
+                onClick={() => setSelectedMonth((m) => shiftMonthKey(m, -1))}
+                className="p-1 rounded hover:bg-white/15 text-neutral-200 cursor-pointer"
+                title={isAr ? 'الشهر السابق' : 'Previous month'}
+              >
+                {isAr ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+              </button>
+              <label className="inline-flex items-center gap-1.5 px-2 text-xs font-extrabold text-white cursor-pointer">
+                <Calendar className="h-3.5 w-3.5 text-[#E8C868]" />
+                <input
+                  type="month"
+                  value={selectedMonth}
+                  max={currentMonth}
+                  onChange={(e) => e.target.value && setSelectedMonth(e.target.value)}
+                  className="bg-transparent font-mono text-xs font-black text-white focus:outline-none cursor-pointer"
+                />
+              </label>
+              <button
+                type="button"
+                disabled={selectedMonth >= currentMonth}
+                onClick={() => setSelectedMonth((m) => shiftMonthKey(m, 1))}
+                className="p-1 rounded hover:bg-white/15 text-neutral-200 disabled:opacity-30 cursor-pointer"
+                title={isAr ? 'الشهر التالي' : 'Next month'}
+              >
+                {isAr ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+              </button>
+            </div>
 
             <button
               type="button"
-              onClick={handleCopyMonthlyReport}
-              disabled={!activeSummary}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer transition-colors disabled:opacity-50"
+              onClick={handleCopyWhatsAppReport}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer transition-colors"
             >
               {copiedReport ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
               <span>
                 {copiedReport
-                  ? isAr ? 'تم نسخ تقرير الجرد ✓' : 'Report Copied ✓'
-                  : isAr ? 'نسخ تقرير للواتساب' : 'Copy Audit Report'}
+                  ? isAr ? 'تم النسخ ✓' : 'Copied ✓'
+                  : isAr ? 'نسخ للواتساب' : 'Copy Report'}
               </span>
             </button>
 
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white cursor-pointer"
             >
               <Printer className="h-3.5 w-3.5" />
               <span>{isAr ? 'طباعة' : 'Print'}</span>
@@ -617,106 +779,27 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
               type="button"
               onClick={() => fetchFinance(selectedMonth)}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>{isAr ? 'تحديث' : 'Sync'}</span>
             </button>
           </div>
         </div>
 
-        {/* Month Navigation & Scope Bar */}
-        <div className="relative z-10 mt-5 pt-4 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-md bg-white/10 p-0.5 border border-white/10">
-              <button
-                type="button"
-                onClick={() => setScope('month')}
-                className={`px-3 py-1.5 rounded text-xs font-extrabold transition-colors cursor-pointer ${
-                  scope === 'month' ? 'bg-white text-neutral-950 shadow-xs' : 'text-neutral-300 hover:text-white'
-                }`}
-              >
-                {isAr ? 'جرد الشهر المحدد' : 'Selected Month'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setScope('all')}
-                className={`px-3 py-1.5 rounded text-xs font-extrabold transition-colors cursor-pointer ${
-                  scope === 'all' ? 'bg-white text-neutral-950 shadow-xs' : 'text-neutral-300 hover:text-white'
-                }`}
-              >
-                {isAr ? 'الإجمالي الكلي (كل الشهور)' : 'All-Time Total'}
-              </button>
-            </div>
-
-            {scope === 'month' && (
-              <div className="inline-flex items-center gap-1 bg-white/10 border border-white/15 rounded-md px-1.5 py-1">
-                <button
-                  type="button"
-                  onClick={() => setSelectedMonth((m) => shiftMonthKey(m, -1))}
-                  className="p-1 rounded hover:bg-white/15 text-neutral-200 cursor-pointer"
-                  title={isAr ? 'الشهر السابق' : 'Previous month'}
-                >
-                  {isAr ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-                </button>
-
-                <label className="inline-flex items-center gap-1.5 px-2 text-xs font-extrabold text-white cursor-pointer">
-                  <Calendar className="h-3.5 w-3.5 text-[#E8C868]" />
-                  <input
-                    type="month"
-                    value={selectedMonth}
-                    max={currentMonth}
-                    onChange={(e) => {
-                      if (e.target.value) setSelectedMonth(e.target.value);
-                    }}
-                    className="bg-transparent font-mono text-xs font-black text-white focus:outline-none cursor-pointer"
-                  />
-                </label>
-
-                <button
-                  type="button"
-                  disabled={selectedMonth >= currentMonth}
-                  onClick={() => setSelectedMonth((m) => shiftMonthKey(m, 1))}
-                  className="p-1 rounded hover:bg-white/15 text-neutral-200 disabled:opacity-30 cursor-pointer"
-                  title={isAr ? 'الشهر التالي' : 'Next month'}
-                >
-                  {isAr ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                </button>
-              </div>
-            )}
-
-            {scope === 'month' && selectedMonth !== currentMonth && (
-              <button
-                type="button"
-                onClick={() => setSelectedMonth(currentMonth)}
-                className="px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/20 text-[11px] font-bold text-[#E8C868] cursor-pointer"
-              >
-                {isAr ? 'العودة للشهر الحالي' : 'Back to Current Month'}
-              </button>
-            )}
-          </div>
-
-          <div className="text-xs font-bold text-neutral-300">
-            {scope === 'all' ? (
-              <span>
-                {isAr
-                  ? `إجمالي كل الفترات • ${data?.allEntries.length || 0} قيد مالي مسجل`
-                  : `All-time ledger • ${data?.allEntries.length || 0} entries`}
-              </span>
-            ) : (
-              <span>
-                {formatMonthLabel(selectedMonth, locale)} •{' '}
-                {isAr
-                  ? `${data?.selectedMonthEntries.length || 0} قيد مسجل`
-                  : `${data?.selectedMonthEntries.length || 0} entries`}
-              </span>
-            )}
-          </div>
+        {/* Active Month Badge + Security Notice */}
+        <div className="relative z-10 mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-extrabold text-[#E8C868]">
+            {isAr ? `شهر الجرد الحالي: ${formatMonthLabel(selectedMonth, locale)}` : `Auditing: ${formatMonthLabel(selectedMonth, locale)}`}
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-[11px] text-neutral-400 font-semibold">
+            <Lock className="h-3 w-3 text-[#E8C868]" />
+            {isAr ? 'تعديل أو حذف أي بيانات محمي بالرقم السري' : 'Editing & deleting entries is PIN-protected'}
+          </span>
         </div>
       </div>
 
       {error && (
-        <div className="p-4 rounded-lg border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300 text-xs font-bold flex items-center gap-2">
+        <div className="p-3.5 rounded-lg border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300 text-xs font-bold flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -729,1100 +812,965 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
         </div>
       )}
 
-      {/* QUICK SMART ENTRY FORM (Log Goods Capital, Ads, Flyers, Other Expenses + Partner Name in 3 Seconds) */}
-      {showForm && (
-        <form
-          onSubmit={handleSubmitEntry}
-          className="rounded-xl border-2 border-[#D4AF37]/40 bg-[var(--card-bg)] p-4 sm:p-5 shadow-xs space-y-4 print:hidden"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-color)]">
+      {/* 2. PARTNERS SETUP BAR (أضف عدد الشركاء بأسمائهم) */}
+      <div className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] p-4 sm:p-5 shadow-xs space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-[#D4AF37]/15 text-[#9A7A14] dark:text-[#E8C868] flex items-center justify-center shrink-0">
+              <Users className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-black text-[var(--text-main)]">
+                {isAr
+                  ? `الشركاء (${partners.length} ${partners.length === 1 ? 'شريك' : 'شركاء'})`
+                  : `Partners (${partners.length})`}
+              </h2>
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                {isAr
+                  ? 'أضف أسماء الشركاء هنا ليتم تقسيم المصاريف وصافي الربح عليهم تلقائياً'
+                  : 'Add partner names here — all expenses & net profit split equally across them'}
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleAddPartner} className="flex items-center gap-2 print:hidden">
+            <input
+              type="text"
+              value={newPartnerName}
+              onChange={(e) => setNewPartnerName(e.target.value)}
+              placeholder={isAr ? 'اسم شريك جديد (مثال: يوسف)' : 'New partner name'}
+              className="h-9 px-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-[var(--text-main)] text-xs font-bold w-48 sm:w-56"
+            />
+            <button
+              type="submit"
+              disabled={savingPartners || !newPartnerName.trim()}
+              className="h-9 px-3.5 rounded-md bg-neutral-950 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              <span>{isAr ? 'إضافة شريك' : 'Add Partner'}</span>
+            </button>
+          </form>
+        </div>
+
+        {/* Partner Chips */}
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {partners.length === 0 ? (
+            <span className="text-xs text-amber-600 dark:text-amber-400 font-bold">
+              {isAr
+                ? 'أضف أسماء الشركاء أولاً (مثلاً: يوسف، عبد الرحمن) عشان النظام يقسم عليهم المصاريف والأرباح تلقائياً.'
+                : 'Add your partner names first so the system can split expenses & profit automatically.'}
+            </span>
+          ) : (
+            partners.map((name, idx) => (
+              <div
+                key={name}
+                className="inline-flex items-center gap-2 ps-2.5 pe-2 py-1.5 rounded-full bg-[var(--bg-secondary)] border border-[var(--border-color)] text-xs font-extrabold text-[var(--text-main)]"
+              >
+                <span className="w-5 h-5 rounded-full bg-neutral-950 text-[#E8C868] dark:bg-white dark:text-neutral-950 text-[10px] font-black flex items-center justify-center">
+                  {idx + 1}
+                </span>
+                <span>{name}</span>
+                <button
+                  type="button"
+                  onClick={() => openPinModal({ kind: 'remove_partner', partnerName: name })}
+                  className="p-0.5 rounded-full text-[var(--text-secondary)] hover:text-red-600 hover:bg-red-500/10 cursor-pointer print:hidden"
+                  title={isAr ? 'حذف الشريك (يتطلب الرقم السري)' : 'Remove partner (PIN required)'}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* 3. THE THREE SIMPLE EXPENSE CARDS (1. البضاعة | 2. الإعلانات | 3. المصروفات) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* CARD 1: البضاعة ورأس المال */}
+        <div className="rounded-xl border border-indigo-500/30 bg-[var(--card-bg)] shadow-xs flex flex-col overflow-hidden">
+          <div className="p-4 bg-indigo-500/8 border-b border-indigo-500/20 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-md bg-[#D4AF37]/15 text-[#B59224] dark:text-[#E8C868] flex items-center justify-center">
-                {editingEntryId ? <Edit3 className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+              <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                <Package className="h-4 w-4" />
               </div>
               <div>
-                <h2 className="text-sm sm:text-base font-extrabold text-[var(--text-main)]">
-                  {editingEntryId
-                    ? isAr
-                      ? 'تعديل القيد المالي'
-                      : 'Edit Ledger Entry'
-                    : isAr
-                    ? 'تسجيل قيد جديد في الجرد (بضاعة • إعلانات • فلايرات • مصاريف)'
-                    : 'Record New Financial Entry'}
-                </h2>
-                <p className="text-[11px] text-[var(--text-secondary)]">
-                  {isAr
-                    ? 'مثال: يوسف دفع 1000 ج بضاعة • عبد الرحمن دفع 1000 ج إعلانات ممولة'
-                    : 'e.g. Youssef paid 1000 EGP for goods • Abdelrahman paid 1000 EGP for ads'}
+                <h3 className="text-sm font-black text-[var(--text-main)]">
+                  {isAr ? '1) البضاعة ورأس المال' : '1) Goods & Capital'}
+                </h3>
+                <p className="text-[10px] text-[var(--text-secondary)] font-semibold">
+                  {isAr ? 'دفعنا كام بضاعة + اسم اللي دفع' : 'Goods paid + partner name'}
                 </p>
               </div>
             </div>
-            {editingEntryId && (
-              <button
-                type="button"
-                onClick={resetForm}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--border-color)] text-xs font-bold text-red-600 hover:bg-red-500/10 cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-                <span>{isAr ? 'إلغاء التعديل' : 'Cancel Edit'}</span>
-              </button>
-            )}
-          </div>
-
-          {/* 1. Category Selector Pills */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-extrabold text-[var(--text-main)] block">
-              {isAr ? '1) نوع العملية / البند' : '1) Category'}
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-              {FINANCE_CATEGORY_KEYS.map((key) => {
-                const meta = FINANCE_CATEGORIES[key];
-                const selected = category === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setCategory(key)}
-                    className={`p-2.5 rounded-lg border text-start transition-all cursor-pointer flex items-center gap-2 ${
-                      selected
-                        ? 'bg-neutral-950 text-white border-neutral-950 dark:bg-white dark:text-neutral-950 dark:border-white shadow-sm'
-                        : 'bg-[var(--bg-secondary)]/60 text-[var(--text-main)] border-[var(--border-color)] hover:border-neutral-500'
-                    }`}
-                  >
-                    <CategoryIcon
-                      category={key}
-                      className={`h-4 w-4 shrink-0 ${selected ? '' : meta.colorClass}`}
-                    />
-                    <span className="text-[11px] font-extrabold leading-tight">
-                      {isAr ? meta.shortAr : meta.shortEn}
-                    </span>
-                  </button>
-                );
-              })}
+            <div className="text-end">
+              <span className="text-base font-black font-mono text-indigo-700 dark:text-indigo-300 block">
+                {formatPrice(totalGoods, 'EGP', locale)}
+              </span>
+              <span className="text-[10px] text-[var(--text-secondary)]">
+                {goodsEntries.length} {isAr ? 'قيد' : 'items'}
+              </span>
             </div>
           </div>
 
-          {/* 2. Main Inputs Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-            {/* Paid By / Partner Name */}
-            <div className="lg:col-span-3 space-y-1.5">
-              <label className="text-xs font-extrabold text-[var(--text-main)] block">
-                {category === 'partner_withdrawal'
-                  ? isAr
-                    ? '2) اسم الشريك المستلم *'
-                    : '2) Partner Name *'
-                  : isAr
-                  ? '2) مين اللي دفع؟ (اسم الشخص) *'
-                  : '2) Paid By (Person Name) *'}
-              </label>
-              <input
-                type="text"
-                required
-                value={paidBy}
-                onChange={(e) => setPaidBy(e.target.value)}
-                placeholder={isAr ? 'مثال: يوسف / عبد الرحمن' : 'e.g. Youssef / Abdelrahman'}
-                className="w-full h-10 px-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-[var(--text-main)] text-xs font-bold focus:outline-none focus:border-neutral-900 dark:focus:border-white"
-              />
-              <div className="flex flex-wrap gap-1 pt-0.5">
-                {partnerChips.slice(0, 6).map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    onClick={() => setPaidBy(name)}
-                    className={`px-2 py-0.5 rounded text-[10px] font-extrabold border transition-colors cursor-pointer ${
-                      paidBy.trim() === name
-                        ? 'bg-neutral-950 text-white border-neutral-950 dark:bg-white dark:text-neutral-950'
-                        : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-[var(--text-main)]'
-                    }`}
+          {/* Quick Add Goods Form */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createQuickEntry({
+                category: 'capital_goods',
+                paidBy: goodsPartner,
+                amountStr: goodsAmount,
+                title: goodsTitle,
+                defaultTitle: isAr ? 'شراء بضاعة' : 'Goods Purchase',
+                setBusy: setSavingGoods,
+                onSuccess: () => {
+                  setGoodsAmount('');
+                  setGoodsTitle('');
+                },
+              });
+            }}
+            className="p-3.5 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/40 space-y-2 print:hidden"
+          >
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] font-bold text-[var(--text-secondary)] block mb-1">
+                  {isAr ? 'مين اللي دفع؟ *' : 'Who paid? *'}
+                </label>
+                {partners.length > 0 ? (
+                  <select
+                    value={goodsPartner}
+                    onChange={(e) => setGoodsPartner(e.target.value)}
+                    className="w-full h-9 px-2.5 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-xs font-bold text-[var(--text-main)]"
                   >
-                    {name}
-                  </button>
-                ))}
+                    {partners.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    required
+                    value={goodsPartner}
+                    onChange={(e) => setGoodsPartner(e.target.value)}
+                    placeholder={isAr ? 'مثال: يوسف' : 'Partner name'}
+                    className="w-full h-9 px-2.5 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-xs font-bold text-[var(--text-main)]"
+                  />
+                )}
               </div>
-            </div>
 
-            {/* Amount EGP */}
-            <div className="lg:col-span-2 space-y-1.5">
-              <label className="text-xs font-extrabold text-[var(--text-main)] block">
-                {isAr ? '3) المبلغ (ج.م) *' : '3) Amount (EGP) *'}
-              </label>
-              <div className="relative">
+              <div>
+                <label className="text-[10px] font-bold text-[var(--text-secondary)] block mb-1">
+                  {isAr ? 'المبلغ (ج.م) *' : 'Amount (EGP) *'}
+                </label>
                 <input
                   type="text"
                   inputMode="decimal"
                   dir="ltr"
                   lang="en"
                   required
-                  value={amountInput}
-                  onChange={(e) => setAmountInput(normalizeDigits(e.target.value))}
+                  value={goodsAmount}
+                  onChange={(e) => setGoodsAmount(normalizeDigits(e.target.value))}
                   placeholder="1000"
-                  className="w-full h-10 px-3 pe-11 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-[var(--text-main)] font-mono font-black text-sm focus:outline-none focus:border-neutral-900 dark:focus:border-white"
+                  className="w-full h-9 px-2.5 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] font-mono font-black text-xs text-[var(--text-main)]"
                 />
-                <span className="absolute end-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-[var(--text-secondary)]">
-                  {isAr ? 'ج.م' : 'EGP'}
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1 pt-0.5">
-                {[500, 1000, 2000, 5000].map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => setAmountInput(String(v))}
-                    className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-color)] hover:text-[var(--text-main)] cursor-pointer"
-                  >
-                    {v}
-                  </button>
-                ))}
               </div>
             </div>
 
-            {/* Description / Title */}
-            <div className="lg:col-span-4 space-y-1.5">
-              <label className="text-xs font-extrabold text-[var(--text-main)] block">
-                {isAr ? '4) البيان / التفاصيل *' : '4) Description / Item *'}
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={goodsTitle}
+                onChange={(e) => setGoodsTitle(e.target.value)}
+                placeholder={isAr ? 'تفاصيل البضاعة (اختياري)' : 'Goods details (optional)'}
+                className="flex-1 h-9 px-2.5 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-xs font-semibold text-[var(--text-main)]"
+              />
+              <button
+                type="submit"
+                disabled={savingGoods}
+                className="h-9 px-3.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{isAr ? 'إضافة' : 'Add'}</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Goods Entries List */}
+          <div className="flex-1 divide-y divide-[var(--border-color)] max-h-72 overflow-y-auto">
+            {goodsEntries.length === 0 ? (
+              <p className="p-6 text-center text-xs text-[var(--text-secondary)]">
+                {isAr ? 'لم يتم تسجيل مشتريات بضاعة في هذا الشهر' : 'No goods recorded this month'}
+              </p>
+            ) : (
+              goodsEntries.map((entry) => (
+                <div key={entry.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-[var(--bg-secondary)]/40">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-black text-xs text-[var(--text-main)]">{entry.paidBy}</span>
+                      <span className="text-[11px] text-[var(--text-secondary)] truncate">
+                        • {entry.title}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-mono text-[var(--text-secondary)]">{entry.date}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="font-mono font-black text-xs text-indigo-700 dark:text-indigo-300">
+                      {formatPrice(entry.amount, 'EGP', locale)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openPinModal({ kind: 'edit_entry', entry })}
+                      className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)] cursor-pointer print:hidden"
+                      title={isAr ? 'تعديل (برقم سري)' : 'Edit (PIN)'}
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openPinModal({ kind: 'delete_entry', entry })}
+                      className="p-1 rounded text-red-500 hover:bg-red-500/10 cursor-pointer print:hidden"
+                      title={isAr ? 'حذف (برقم سري)' : 'Delete (PIN)'}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        {/* CARD 2: الإعلانات الممولة */}
+        <div className="rounded-xl border border-rose-500/30 bg-[var(--card-bg)] shadow-xs flex flex-col overflow-hidden">
+          <div className="p-4 bg-rose-500/8 border-b border-rose-500/20 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
+                <Megaphone className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-black text-[var(--text-main)]">
+                  {isAr ? '2) الإعلانات الممولة' : '2) Paid Advertising'}
+                </h3>
+                <p className="text-[10px] text-[var(--text-secondary)] font-semibold">
+                  {isAr ? 'دفعنا كام إعلانات + اسم اللي دفع' : 'Ad spend + partner name'}
+                </p>
+              </div>
+            </div>
+            <div className="text-end">
+              <span className="text-base font-black font-mono text-rose-600 dark:text-rose-400 block">
+                {formatPrice(totalAds, 'EGP', locale)}
+              </span>
+              <span className="text-[10px] text-[var(--text-secondary)]">
+                {adsEntries.length} {isAr ? 'قيد' : 'items'}
+              </span>
+            </div>
+          </div>
+
+          {/* Quick Add Ads Form */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createQuickEntry({
+                category: 'ads',
+                paidBy: adsPartner,
+                amountStr: adsAmount,
+                title: adsTitle,
+                defaultTitle: isAr ? 'إعلانات ممولة' : 'Paid Ads',
+                setBusy: setSavingAds,
+                onSuccess: () => {
+                  setAdsAmount('');
+                  setAdsTitle('');
+                },
+              });
+            }}
+            className="p-3.5 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/40 space-y-2 print:hidden"
+          >
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] font-bold text-[var(--text-secondary)] block mb-1">
+                  {isAr ? 'مين اللي دفع؟ *' : 'Who paid? *'}
+                </label>
+                {partners.length > 0 ? (
+                  <select
+                    value={adsPartner}
+                    onChange={(e) => setAdsPartner(e.target.value)}
+                    className="w-full h-9 px-2.5 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-xs font-bold text-[var(--text-main)]"
+                  >
+                    {partners.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    required
+                    value={adsPartner}
+                    onChange={(e) => setAdsPartner(e.target.value)}
+                    placeholder={isAr ? 'مثال: عبد الرحمن' : 'Partner name'}
+                    className="w-full h-9 px-2.5 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-xs font-bold text-[var(--text-main)]"
+                  />
+                )}
+              </div>
+
+              <div>
+                <label className="text-[10px] font-bold text-[var(--text-secondary)] block mb-1">
+                  {isAr ? 'المبلغ (ج.م) *' : 'Amount (EGP) *'}
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  dir="ltr"
+                  lang="en"
+                  required
+                  value={adsAmount}
+                  onChange={(e) => setAdsAmount(normalizeDigits(e.target.value))}
+                  placeholder="1000"
+                  className="w-full h-9 px-2.5 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] font-mono font-black text-xs text-[var(--text-main)]"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={adsTitle}
+                onChange={(e) => setAdsTitle(e.target.value)}
+                placeholder={isAr ? 'المنصة / التفاصيل (فيسبوك، تيك توك...)' : 'Platform (Meta, TikTok...)'}
+                className="flex-1 h-9 px-2.5 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-xs font-semibold text-[var(--text-main)]"
+              />
+              <button
+                type="submit"
+                disabled={savingAds}
+                className="h-9 px-3.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{isAr ? 'إضافة' : 'Add'}</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Ads Entries List */}
+          <div className="flex-1 divide-y divide-[var(--border-color)] max-h-72 overflow-y-auto">
+            {adsEntries.length === 0 ? (
+              <p className="p-6 text-center text-xs text-[var(--text-secondary)]">
+                {isAr ? 'لم يتم تسجيل إعلانات في هذا الشهر' : 'No ads recorded this month'}
+              </p>
+            ) : (
+              adsEntries.map((entry) => (
+                <div key={entry.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-[var(--bg-secondary)]/40">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-black text-xs text-[var(--text-main)]">{entry.paidBy}</span>
+                      <span className="text-[11px] text-[var(--text-secondary)] truncate">
+                        • {entry.title}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-mono text-[var(--text-secondary)]">{entry.date}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="font-mono font-black text-xs text-rose-600 dark:text-rose-400">
+                      {formatPrice(entry.amount, 'EGP', locale)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openPinModal({ kind: 'edit_entry', entry })}
+                      className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)] cursor-pointer print:hidden"
+                      title={isAr ? 'تعديل (برقم سري)' : 'Edit (PIN)'}
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openPinModal({ kind: 'delete_entry', entry })}
+                      className="p-1 rounded text-red-500 hover:bg-red-500/10 cursor-pointer print:hidden"
+                      title={isAr ? 'حذف (برقم سري)' : 'Delete (PIN)'}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        {/* CARD 3: المصروفات (فلايرات الشحن، تغليف، وأي مصاريف أخرى) */}
+        <div className="rounded-xl border border-amber-500/30 bg-[var(--card-bg)] shadow-xs flex flex-col overflow-hidden">
+          <div className="p-4 bg-amber-500/8 border-b border-amber-500/20 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0">
+                <Receipt className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-black text-[var(--text-main)]">
+                  {isAr ? '3) المصروفات' : '3) Expenses'}
+                </h3>
+                <p className="text-[10px] text-[var(--text-secondary)] font-semibold">
+                  {isAr ? 'اسم الحاجة + سعرها + مين دفعها' : 'Item description + price + payer'}
+                </p>
+              </div>
+            </div>
+            <div className="text-end">
+              <span className="text-base font-black font-mono text-amber-700 dark:text-amber-300 block">
+                {formatPrice(totalExpenses, 'EGP', locale)}
+              </span>
+              <span className="text-[10px] text-[var(--text-secondary)]">
+                {expenseEntries.length} {isAr ? 'قيد' : 'items'}
+              </span>
+            </div>
+          </div>
+
+          {/* Quick Add Expense Form */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!expTitle.trim()) {
+                alert(isAr ? 'اكتب الحاجة اللي دفعنا فيها (مثلاً: فلايرات شحن)' : 'Enter expense description');
+                return;
+              }
+              createQuickEntry({
+                category: 'other_expenses',
+                paidBy: expPartner || (isAr ? 'خزنة المتجر' : 'Store Safe'),
+                amountStr: expAmount,
+                title: expTitle,
+                defaultTitle: isAr ? 'مصروفات' : 'Expense',
+                setBusy: setSavingExp,
+                onSuccess: () => {
+                  setExpTitle('');
+                  setExpAmount('');
+                },
+              });
+            }}
+            className="p-3.5 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/40 space-y-2 print:hidden"
+          >
+            <div>
+              <label className="text-[10px] font-bold text-[var(--text-secondary)] block mb-1">
+                {isAr ? 'الحاجة اللي دفعنا فيها *' : 'What was paid for? *'}
               </label>
               <input
                 type="text"
                 required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder={
-                  isAr
-                    ? `مثال: ${FINANCE_CATEGORIES[category].exampleAr}`
-                    : `e.g. ${FINANCE_CATEGORIES[category].exampleEn}`
-                }
-                className="w-full h-10 px-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-[var(--text-main)] text-xs font-bold focus:outline-none focus:border-neutral-900 dark:focus:border-white"
-              />
-              <div className="h-[22px] flex items-center text-[10px] text-[var(--text-secondary)] truncate">
-                {isAr ? FINANCE_CATEGORIES[category].labelAr : FINANCE_CATEGORIES[category].labelEn}
-              </div>
-            </div>
-
-            {/* Date */}
-            <div className="lg:col-span-3 space-y-1.5">
-              <label className="text-xs font-extrabold text-[var(--text-main)] block">
-                {isAr ? '5) التاريخ' : '5) Date'}
-              </label>
-              <input
-                type="date"
-                value={entryDate}
-                onChange={(e) => setEntryDate(e.target.value)}
-                className="w-full h-10 px-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-[var(--text-main)] font-mono text-xs font-bold focus:outline-none focus:border-neutral-900 dark:focus:border-white"
-              />
-              <div className="h-[22px] flex items-center text-[10px] text-[var(--text-secondary)]">
-                {isAr ? `يُسجّل تلقائياً في شهر: ${entryDate.slice(0, 7)}` : `Logged in month: ${entryDate.slice(0, 7)}`}
-              </div>
-            </div>
-          </div>
-
-          {/* 3. Payment Source + Optional Notes + Save CTA */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end pt-1">
-            <div className="sm:col-span-4">
-              <label className="text-[11px] font-bold text-[var(--text-secondary)] block mb-1">
-                {isAr ? 'مصدر / طريقة الدفع' : 'Payment Source'}
-              </label>
-              <select
-                value={paymentSource}
-                onChange={(e) => setPaymentSource(e.target.value as FinancePaymentSource)}
-                className="w-full h-10 px-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-[var(--text-main)] text-xs font-bold"
-              >
-                {(Object.keys(PAYMENT_SOURCE_META) as FinancePaymentSource[]).map((k) => (
-                  <option key={k} value={k}>
-                    {isAr ? PAYMENT_SOURCE_META[k].ar : PAYMENT_SOURCE_META[k].en}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="sm:col-span-5">
-              <label className="text-[11px] font-bold text-[var(--text-secondary)] block mb-1">
-                {isAr ? 'ملاحظات إضافية (اختياري)' : 'Notes (Optional)'}
-              </label>
-              <input
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder={isAr ? 'رقم فاتورة، اسم المورد، تفاصيل الحملة...' : 'Invoice #, supplier, campaign details...'}
-                className="w-full h-10 px-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-[var(--text-main)] text-xs font-medium"
+                value={expTitle}
+                onChange={(e) => setExpTitle(e.target.value)}
+                placeholder={isAr ? 'مثال: فلايرات شحن، بوكسات، أكياس، طباعة...' : 'e.g. Shipping flyers, boxes, printing...'}
+                className="w-full h-9 px-2.5 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-xs font-semibold text-[var(--text-main)]"
               />
             </div>
 
-            <div className="sm:col-span-3">
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full h-10 px-4 rounded-md bg-neutral-950 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 shadow-sm"
-              >
-                <Check className="h-4 w-4" />
-                <span>
-                  {submitting
-                    ? isAr ? 'جاري الحفظ...' : 'Saving...'
-                    : editingEntryId
-                    ? isAr ? 'حفظ التعديلات' : 'Save Changes'
-                    : isAr ? 'إضافة إلى الجرد' : 'Add to Ledger'}
-                </span>
-              </button>
-            </div>
-          </div>
-        </form>
-      )}
-
-      {/* EXECUTIVE MONTHLY KPI SUMMARY CARDS (6 Cards) */}
-      {activeSummary && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {/* 1. True Final Net Profit */}
-          <div
-            className={`p-5 rounded-xl border-2 shadow-xs ${
-              activeSummary.finalNetProfit >= 0
-                ? 'border-emerald-500/45 bg-emerald-500/8 dark:bg-emerald-950/25'
-                : 'border-red-500/45 bg-red-500/8 dark:bg-red-950/25'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-extrabold text-[var(--text-main)]">
-                {isAr ? 'صافي الربح النهائي الحقيقي' : 'True Final Net Profit'}
-              </span>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-black font-mono ${
-                  activeSummary.finalNetProfit >= 0
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-red-600 text-white'
-                }`}
-              >
-                {activeSummary.finalProfitMarginPct}%
-              </span>
-            </div>
-            <p
-              className={`text-2xl sm:text-3xl font-black font-mono mt-2 ${
-                activeSummary.finalNetProfit >= 0
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-red-600 dark:text-red-400'
-              }`}
-            >
-              {formatPrice(activeSummary.finalNetProfit, 'EGP', locale)}
-            </p>
-            <p className="text-[11px] text-[var(--text-secondary)] font-semibold mt-1.5 leading-relaxed">
-              {isAr
-                ? `مجمل ربح الطلبات (${activeSummary.grossOrderProfit.toLocaleString('en-US')}) − إعلانات ومصاريف (${activeSummary.operatingExpensesTotal.toLocaleString('en-US')})${activeSummary.extraIncome > 0 ? ` + إيراد إضافي (${activeSummary.extraIncome.toLocaleString('en-US')})` : ''}`
-                : `Order profit (${activeSummary.grossOrderProfit.toLocaleString('en-US')}) − Ads & OpEx (${activeSummary.operatingExpensesTotal.toLocaleString('en-US')})`}
-            </p>
-          </div>
-
-          {/* 2. Product Sales (Excl. Shipping) & Order Profit */}
-          <div className="p-5 rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] shadow-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-extrabold text-[var(--text-secondary)]">
-                {isAr ? 'مبيعات المنتجات (بدون الشحن)' : 'Product Sales (Excl. Ship)'}
-              </span>
-              <TrendingUp className="h-4 w-4 text-sky-500" />
-            </div>
-            <p className="text-2xl font-black font-mono text-[var(--text-main)] mt-2">
-              {formatPrice(activeSummary.productSales, 'EGP', locale)}
-            </p>
-            <div className="mt-1.5 space-y-0.5 text-[11px] text-[var(--text-secondary)] font-semibold">
-              <div className="flex justify-between">
-                <span>{isAr ? 'تكلفة البضاعة المباعة (COGS):' : 'Sold Goods Cost:'}</span>
-                <span className="font-mono font-bold text-[var(--text-main)]">
-                  {formatPrice(activeSummary.cogsTotal, 'EGP', locale)}
-                </span>
+            <div className="grid grid-cols-12 gap-2 items-end">
+              <div className="col-span-4">
+                <label className="text-[10px] font-bold text-[var(--text-secondary)] block mb-1">
+                  {isAr ? 'السعر (ج.م) *' : 'Price *'}
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  dir="ltr"
+                  lang="en"
+                  required
+                  value={expAmount}
+                  onChange={(e) => setExpAmount(normalizeDigits(e.target.value))}
+                  placeholder="250"
+                  className="w-full h-9 px-2.5 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] font-mono font-black text-xs text-[var(--text-main)]"
+                />
               </div>
-              <div className="flex justify-between">
-                <span>{isAr ? 'مجمل ربح المبيعات (قبل الإعلانات):' : 'Gross Order Profit:'}</span>
-                <span className="font-mono font-extrabold text-emerald-600 dark:text-emerald-400">
-                  {formatPrice(activeSummary.grossOrderProfit, 'EGP', locale)}
-                </span>
-              </div>
-              <div className="text-[10px] text-[var(--text-secondary)]/80 pt-0.5">
-                {isAr
-                  ? `${activeSummary.ordersCount} طلب (${activeSummary.itemsSold} قطعة) • شحن منفصل: ${activeSummary.shippingFeesTotal.toLocaleString('en-US')} ج.م`
-                  : `${activeSummary.ordersCount} orders (${activeSummary.itemsSold} pcs) • Ship excl: ${activeSummary.shippingFeesTotal.toLocaleString('en-US')} EGP`}
-              </div>
-            </div>
-          </div>
 
-          {/* 3. Product Capital Paid (Goods Purchases) */}
-          <div className="p-5 rounded-xl border border-indigo-500/30 bg-[var(--card-bg)] shadow-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-extrabold text-indigo-700 dark:text-indigo-300">
-                {isAr ? 'رأس المال المدفوع في البضاعة' : 'Product Capital / Goods Paid'}
-              </span>
-              <Package className="h-4 w-4 text-indigo-500" />
-            </div>
-            <p className="text-2xl font-black font-mono text-[var(--text-main)] mt-2">
-              {formatPrice(activeSummary.capitalGoodsSpent, 'EGP', locale)}
-            </p>
-            <p className="text-[11px] text-[var(--text-secondary)] font-semibold mt-1.5">
-              {isAr
-                ? `قيمة المخزون المتبقي بالموقع بالتكلفة: ${formatPrice(data?.warehouseInventory.inventoryCostValue || 0, 'EGP', locale)}`
-                : `Current stock value at cost: ${formatPrice(data?.warehouseInventory.inventoryCostValue || 0, 'EGP', locale)}`}
-            </p>
-          </div>
-
-          {/* 4. Paid Ads Spend + ROAS */}
-          <div className="p-5 rounded-xl border border-rose-500/30 bg-[var(--card-bg)] shadow-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-extrabold text-rose-700 dark:text-rose-300">
-                {isAr ? 'فلوس الإعلانات الممولة' : 'Paid Advertising Spend'}
-              </span>
-              <Megaphone className="h-4 w-4 text-rose-500" />
-            </div>
-            <p className="text-2xl font-black font-mono text-[var(--text-main)] mt-2">
-              {formatPrice(activeSummary.adsSpent, 'EGP', locale)}
-            </p>
-            <p className="text-[11px] text-[var(--text-secondary)] font-semibold mt-1.5">
-              {activeSummary.adsSpent > 0 ? (
-                isAr ? (
-                  <>
-                    عائد الإعلانات (ROAS):{' '}
-                    <strong className="font-mono text-emerald-600 dark:text-emerald-400">
-                      {activeSummary.roas}x
-                    </strong>{' '}
-                    مبيعات لكل جنيه إعلان
-                  </>
+              <div className="col-span-5">
+                <label className="text-[10px] font-bold text-[var(--text-secondary)] block mb-1">
+                  {isAr ? 'مين اللي دفع؟' : 'Paid by'}
+                </label>
+                {partners.length > 0 ? (
+                  <select
+                    value={expPartner}
+                    onChange={(e) => setExpPartner(e.target.value)}
+                    className="w-full h-9 px-2 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-xs font-bold text-[var(--text-main)]"
+                  >
+                    {partners.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                    <option value={isAr ? 'خزنة المتجر' : 'Store Safe'}>
+                      {isAr ? 'خزنة المتجر' : 'Store Safe'}
+                    </option>
+                  </select>
                 ) : (
-                  <>
-                    Ad ROAS: <strong className="font-mono text-emerald-600">{activeSummary.roas}x</strong>
-                  </>
-                )
-              ) : isAr ? (
-                'لم تُسجّل مصاريف إعلانات في هذه الفترة بعد'
-              ) : (
-                'No ad spend logged for this period'
-              )}
-            </p>
-          </div>
-
-          {/* 5. Shipping Flyers + Other Expenses */}
-          <div className="p-5 rounded-xl border border-amber-500/30 bg-[var(--card-bg)] shadow-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-extrabold text-amber-700 dark:text-amber-300">
-                {isAr ? 'فلايرات الشحن ومصاريف أخرى' : 'Flyers & Other Expenses'}
-              </span>
-              <Box className="h-4 w-4 text-amber-500" />
-            </div>
-            <p className="text-2xl font-black font-mono text-[var(--text-main)] mt-2">
-              {formatPrice(
-                activeSummary.packagingFlyersSpent + activeSummary.otherExpensesSpent,
-                'EGP',
-                locale
-              )}
-            </p>
-            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[var(--text-secondary)] font-semibold">
-              <span>
-                {isAr ? 'فلايرات وتغليف:' : 'Flyers:'}{' '}
-                <strong className="font-mono text-[var(--text-main)]">
-                  {activeSummary.packagingFlyersSpent.toLocaleString('en-US')}
-                </strong>
-              </span>
-              <span>
-                {isAr ? 'مصاريف أخرى:' : 'Other:'}{' '}
-                <strong className="font-mono text-[var(--text-main)]">
-                  {activeSummary.otherExpensesSpent.toLocaleString('en-US')}
-                </strong>
-              </span>
-            </div>
-          </div>
-
-          {/* 6. Total Cash Out & Real Cash Flow */}
-          <div className="p-5 rounded-xl border border-[var(--border-color)] bg-neutral-950 text-white dark:bg-[#111114] shadow-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-extrabold text-neutral-300">
-                {isAr ? 'إجمالي المنصرف وجرد الكاش' : 'Total Spent & Cash Flow'}
-              </span>
-              <Wallet className="h-4 w-4 text-[#E8C868]" />
-            </div>
-            <p className="text-2xl font-black font-mono text-white mt-2">
-              {formatPrice(activeSummary.totalCashSpent, 'EGP', locale)}
-            </p>
-            <div className="mt-1.5 flex items-center justify-between text-[11px] font-bold">
-              <span className="text-neutral-400">{isAr ? 'صافي الكاش (داخل − خارج):' : 'Net Cash Flow:'}</span>
-              <span
-                className={`font-mono ${
-                  activeSummary.realCashFlow >= 0 ? 'text-emerald-400' : 'text-amber-400'
-                }`}
-              >
-                {activeSummary.realCashFlow >= 0 ? '+' : ''}
-                {formatPrice(activeSummary.realCashFlow, 'EGP', locale)}
-              </span>
-            </div>
-            {activeSummary.partnerWithdrawals > 0 && (
-              <div className="text-[10px] text-purple-300 font-semibold mt-0.5">
-                {isAr
-                  ? `مسحوبات شركاء: ${formatPrice(activeSummary.partnerWithdrawals, 'EGP', locale)}`
-                  : `Partner draws: ${formatPrice(activeSummary.partnerWithdrawals, 'EGP', locale)}`}
+                  <input
+                    type="text"
+                    value={expPartner}
+                    onChange={(e) => setExpPartner(e.target.value)}
+                    placeholder={isAr ? 'الاسم أو الخزنة' : 'Name / Safe'}
+                    className="w-full h-9 px-2.5 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-xs font-bold text-[var(--text-main)]"
+                  />
+                )}
               </div>
+
+              <div className="col-span-3">
+                <button
+                  type="submit"
+                  disabled={savingExp}
+                  className="w-full h-9 px-2 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'إضافة' : 'Add'}</span>
+                </button>
+              </div>
+            </div>
+          </form>
+
+          {/* Expenses Entries List */}
+          <div className="flex-1 divide-y divide-[var(--border-color)] max-h-72 overflow-y-auto">
+            {expenseEntries.length === 0 ? (
+              <p className="p-6 text-center text-xs text-[var(--text-secondary)]">
+                {isAr ? 'لم يتم تسجيل مصروفات في هذا الشهر' : 'No expenses recorded this month'}
+              </p>
+            ) : (
+              expenseEntries.map((entry) => (
+                <div key={entry.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-[var(--bg-secondary)]/40">
+                  <div className="min-w-0">
+                    <div className="font-black text-xs text-[var(--text-main)] truncate">
+                      {entry.title}
+                    </div>
+                    <span className="text-[10px] text-[var(--text-secondary)] font-semibold">
+                      {entry.paidBy} • <span className="font-mono">{entry.date}</span>
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="font-mono font-black text-xs text-amber-700 dark:text-amber-300">
+                      {formatPrice(entry.amount, 'EGP', locale)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openPinModal({ kind: 'edit_entry', entry })}
+                      className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)] cursor-pointer print:hidden"
+                      title={isAr ? 'تعديل (برقم سري)' : 'Edit (PIN)'}
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openPinModal({ kind: 'delete_entry', entry })}
+                      className="p-1 rounded text-red-500 hover:bg-red-500/10 cursor-pointer print:hidden"
+                      title={isAr ? 'حذف (برقم سري)' : 'Delete (PIN)'}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))
             )}
           </div>
         </div>
-      )}
+      </div>
 
-      {/* SMART PARTNER ACCOUNTS & FAIR SETTLEMENT SECTION */}
-      <div className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] p-5 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--border-color)]">
-          <div className="flex items-center gap-2">
-            <Users className="h-5 w-5 text-[#D4AF37]" />
+      {/* 4. MONTHLY INCOME INPUT + FINAL NET PROFIT & PARTNER SPLIT */}
+      <div className="rounded-xl border-2 border-emerald-500/40 bg-[var(--card-bg)] p-5 sm:p-6 shadow-sm space-y-5">
+        <div className="flex items-center gap-2.5 pb-3 border-b border-[var(--border-color)]">
+          <div className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+            <Calculator className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-base sm:text-lg font-black text-[var(--text-main)]">
+              {isAr
+                ? `التصفية النهائية وصافي الربح — ${formatMonthLabel(selectedMonth, locale)}`
+                : `Final Monthly Settlement — ${formatMonthLabel(selectedMonth, locale)}`}
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              {isAr
+                ? 'اكتب إجمالي الدخل الشهري والنظام يصفي منه البضاعة + الإعلانات + المصروفات ويقسم صافي الربح على الشركاء'
+                : 'Enter total monthly income to automatically deduct goods, ads & expenses and split net profit'}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Monthly Income Input Box */}
+          <form
+            onSubmit={handleSaveMonthlyIncome}
+            className="lg:col-span-5 p-4 rounded-xl bg-[var(--bg-secondary)]/70 border border-[var(--border-color)] space-y-3"
+          >
+            <label className="text-xs font-black text-[var(--text-main)] flex items-center gap-1.5">
+              <Banknote className="h-4 w-4 text-emerald-600" />
+              <span>{isAr ? 'إجمالي الدخل الشهري (ج.م)' : 'Total Monthly Income (EGP)'}</span>
+            </label>
+
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  dir="ltr"
+                  lang="en"
+                  value={incomeInput}
+                  onChange={(e) => setIncomeInput(normalizeDigits(e.target.value))}
+                  placeholder="0"
+                  className="w-full h-12 px-4 pe-12 rounded-lg border-2 border-emerald-500/50 bg-[var(--bg-main)] text-[var(--text-main)] font-mono font-black text-xl focus:outline-none focus:border-emerald-600"
+                />
+                <span className="absolute end-3.5 top-1/2 -translate-y-1/2 text-xs font-extrabold text-[var(--text-secondary)]">
+                  {isAr ? 'ج.م' : 'EGP'}
+                </span>
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingIncome}
+                className="h-12 px-5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 print:hidden"
+              >
+                {savedMonthlyIncome > 0 && draftIncomeNum !== savedMonthlyIncome ? (
+                  <Lock className="h-3.5 w-3.5" />
+                ) : (
+                  <Check className="h-4 w-4" />
+                )}
+                <span>{isAr ? 'حفظ' : 'Save'}</span>
+              </button>
+            </div>
+
+            {websiteMonthSales > 0 && (
+              <div className="flex items-center justify-between gap-2 pt-1 text-[11px] print:hidden">
+                <span className="text-[var(--text-secondary)] font-semibold">
+                  {isAr ? 'مبيعات الموقع هذا الشهر (بدون الشحن):' : 'Store sales this month (excl. ship):'}{' '}
+                  <strong className="font-mono text-[var(--text-main)]">
+                    {formatPrice(websiteMonthSales, 'EGP', locale)}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIncomeInput(String(websiteMonthSales))}
+                  className="text-emerald-600 dark:text-emerald-400 font-extrabold hover:underline cursor-pointer shrink-0"
+                >
+                  {isAr ? 'استخدام الرقم' : 'Use value'}
+                </button>
+              </div>
+            )}
+
+            {savedMonthlyIncome > 0 && (
+              <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold">
+                {isAr
+                  ? `الدخل المحفوظ للشهر: ${formatPrice(savedMonthlyIncome, 'EGP', locale)} ✓`
+                  : `Saved income: ${formatPrice(savedMonthlyIncome, 'EGP', locale)} ✓`}
+              </p>
+            )}
+          </form>
+
+          {/* Clean Accounting Summary Equation */}
+          <div className="lg:col-span-7 space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+              <div className="p-3 rounded-lg bg-indigo-500/8 border border-indigo-500/20">
+                <span className="text-[10px] font-bold text-indigo-700 dark:text-indigo-300 block">
+                  {isAr ? 'البضاعة ورأس المال' : 'Goods'}
+                </span>
+                <strong className="text-sm font-black font-mono text-[var(--text-main)] block mt-0.5">
+                  {formatPrice(totalGoods, 'EGP', locale)}
+                </strong>
+              </div>
+              <div className="p-3 rounded-lg bg-rose-500/8 border border-rose-500/20">
+                <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 block">
+                  {isAr ? 'الإعلانات' : 'Ads'}
+                </span>
+                <strong className="text-sm font-black font-mono text-[var(--text-main)] block mt-0.5">
+                  {formatPrice(totalAds, 'EGP', locale)}
+                </strong>
+              </div>
+              <div className="p-3 rounded-lg bg-amber-500/8 border border-amber-500/20">
+                <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 block">
+                  {isAr ? 'المصروفات' : 'Expenses'}
+                </span>
+                <strong className="text-sm font-black font-mono text-[var(--text-main)] block mt-0.5">
+                  {formatPrice(totalExpenses, 'EGP', locale)}
+                </strong>
+              </div>
+              <div className="p-3 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)]">
+                <span className="text-[10px] font-bold text-[var(--text-secondary)] block">
+                  {isAr ? 'إجمالي المنصرف' : 'Total Spent'}
+                </span>
+                <strong className="text-sm font-black font-mono text-[var(--text-main)] block mt-0.5">
+                  {formatPrice(totalAllSpent, 'EGP', locale)}
+                </strong>
+                <span className="text-[9px] text-[var(--text-secondary)] font-bold block mt-0.5">
+                  {isAr
+                    ? `لكل شريك: ${perPartnerExpenseShare.toLocaleString('en-US')}`
+                    : `Per partner: ${perPartnerExpenseShare.toLocaleString('en-US')}`}
+                </span>
+              </div>
+            </div>
+
+            {/* Big Final Net Profit & Split Banner */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div
+                className={`p-4 rounded-xl border-2 ${
+                  netProfit >= 0
+                    ? 'border-emerald-500/50 bg-emerald-500/10 dark:bg-emerald-950/30'
+                    : 'border-red-500/50 bg-red-500/10 dark:bg-red-950/30'
+                }`}
+              >
+                <span className="text-xs font-extrabold text-[var(--text-secondary)] block">
+                  {isAr ? 'صافي الربح الشهري (بعد تصفية كل حاجة)' : 'Final Monthly Net Profit'}
+                </span>
+                <strong
+                  className={`text-2xl sm:text-3xl font-black font-mono block mt-1 ${
+                    netProfit >= 0
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-red-600 dark:text-red-400'
+                  }`}
+                >
+                  {formatPrice(netProfit, 'EGP', locale)}
+                </strong>
+                <span className="text-[10px] text-[var(--text-secondary)] font-semibold block mt-1">
+                  {isAr
+                    ? `الدخل (${activeMonthlyIncome.toLocaleString('en-US')}) − إجمالي المنصرف (${totalAllSpent.toLocaleString('en-US')})`
+                    : `Income (${activeMonthlyIncome.toLocaleString('en-US')}) − Spent (${totalAllSpent.toLocaleString('en-US')})`}
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-neutral-950 text-white border border-[#D4AF37]/50 shadow-md">
+                <span className="text-xs font-extrabold text-[#E8C868] block">
+                  {isAr
+                    ? `نصيب كل شريك من صافي الربح (÷ ${partnersCount})`
+                    : `Net Profit Per Partner (÷ ${partnersCount})`}
+                </span>
+                <strong className="text-2xl sm:text-3xl font-black font-mono text-white block mt-1">
+                  {formatPrice(perPartnerProfitShare, 'EGP', locale)}
+                </strong>
+                <span className="text-[10px] text-neutral-400 font-semibold block mt-1">
+                  {isAr
+                    ? `نصيب كل شريك من المصاريف: ${formatPrice(perPartnerExpenseShare, 'EGP', locale)}`
+                    : `Expense share per partner: ${formatPrice(perPartnerExpenseShare, 'EGP', locale)}`}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 5. PER-PARTNER FINAL SETTLEMENT CARDS (تصفية حساب كل شريك بالتفصيل) */}
+      {partnerBreakdowns.length > 0 && (
+        <div className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] p-5 shadow-xs space-y-4">
+          <div className="flex items-center gap-2 pb-3 border-b border-[var(--border-color)]">
+            <Wallet className="h-5 w-5 text-[#D4AF37]" />
             <div>
-              <h2 className="text-sm sm:text-base font-extrabold text-[var(--text-main)]">
-                {isAr ? 'كشف حسابات الشركاء — من دفع كم؟' : 'Partner Contributions & Accounts'}
+              <h2 className="text-sm sm:text-base font-black text-[var(--text-main)]">
+                {isAr ? 'حساب وتصفية كل شريك في نهاية الشهر' : 'Partner-by-Partner Final Settlement'}
               </h2>
               <p className="text-[11px] text-[var(--text-secondary)]">
                 {isAr
-                  ? 'اضغط على بطاقة أي شخص لفلترة كل مصروفاته بالأسفل'
-                  : 'Click any partner card to filter their transactions below'}
+                  ? 'كل شريك يسترد إجمالي اللي دفعه (بضاعة + إعلانات + مصروفات) + نصيبه من صافي الربح'
+                  : 'Each partner receives back what they paid + their equal share of net profit'}
               </p>
             </div>
           </div>
 
-          {partnerFilter && (
-            <button
-              type="button"
-              onClick={() => setPartnerFilter('')}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-neutral-900 text-white dark:bg-white dark:text-black text-[11px] font-extrabold cursor-pointer self-start"
-            >
-              <X className="h-3.5 w-3.5" />
-              <span>
-                {isAr ? `إلغاء فلتر: ${partnerFilter}` : `Clear partner: ${partnerFilter}`}
-              </span>
-            </button>
-          )}
-        </div>
-
-        {activePartners.length === 0 ? (
-          <div className="py-8 text-center text-xs text-[var(--text-secondary)]">
-            {isAr
-              ? 'لم يتم تسجيل أي مدفوعات للشركاء في هذه الفترة بعد — أضف أول قيد بالأعلى (مثلاً: يوسف دفع 1000 ج بضاعة).'
-              : 'No partner entries recorded for this period yet — add your first entry above.'}
-          </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {activePartners.map((partner) => {
-                const isSelected = partnerFilter.toLowerCase() === partner.name.toLowerCase();
-                return (
-                  <button
-                    key={partner.name}
-                    type="button"
-                    onClick={() =>
-                      setPartnerFilter((prev) =>
-                        prev.toLowerCase() === partner.name.toLowerCase() ? '' : partner.name
-                      )
-                    }
-                    className={`p-4 rounded-xl border text-start transition-all cursor-pointer space-y-3 ${
-                      isSelected
-                        ? 'border-neutral-950 dark:border-white bg-neutral-950/5 dark:bg-white/5 ring-2 ring-[#D4AF37]/50'
-                        : 'border-[var(--border-color)] bg-[var(--bg-secondary)]/40 hover:border-[#D4AF37]/70'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-9 h-9 rounded-full bg-neutral-950 text-[#E8C868] dark:bg-white dark:text-neutral-950 font-black text-sm flex items-center justify-center shrink-0">
-                          {partner.name.charAt(0).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="font-black text-sm text-[var(--text-main)] truncate">
-                            {partner.name}
-                          </p>
-                          <p className="text-[10px] text-[var(--text-secondary)] font-bold">
-                            {partner.entriesCount} {isAr ? 'عملية مسجلة' : 'entries'}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="px-2 py-0.5 rounded-full bg-[#D4AF37]/15 text-[#9A7A14] dark:text-[#E8C868] text-[11px] font-black font-mono shrink-0">
-                        {partner.contributionSharePct}%
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {partnerBreakdowns.map((p) => (
+              <div
+                key={p.name}
+                className="p-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)]/45 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-full bg-neutral-950 text-[#E8C868] dark:bg-white dark:text-neutral-950 font-black text-sm flex items-center justify-center shrink-0">
+                      {p.name.charAt(0).toUpperCase()}
+                    </div>
+                    <div>
+                      <h3 className="font-black text-sm text-[var(--text-main)]">{p.name}</h3>
+                      <span className="text-[10px] font-bold text-[var(--text-secondary)]">
+                        {p.isConfiguredPartner
+                          ? isAr ? 'شريك أساسي' : 'Partner'
+                          : isAr ? 'مدفوعات مسجلة' : 'Recorded Payer'}
                       </span>
                     </div>
-
-                    <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                      <div className="p-2 rounded-md bg-[var(--card-bg)] border border-[var(--border-color)]">
-                        <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold block">
-                          {isAr ? 'بضاعة ورأس مال' : 'Goods Capital'}
-                        </span>
-                        <strong className="font-mono font-extrabold text-[var(--text-main)]">
-                          {formatPrice(partner.capitalGoods, 'EGP', locale)}
-                        </strong>
-                      </div>
-                      <div className="p-2 rounded-md bg-[var(--card-bg)] border border-[var(--border-color)]">
-                        <span className="text-[10px] text-rose-600 dark:text-rose-400 font-bold block">
-                          {isAr ? 'إعلانات ممولة' : 'Paid Ads'}
-                        </span>
-                        <strong className="font-mono font-extrabold text-[var(--text-main)]">
-                          {formatPrice(partner.ads, 'EGP', locale)}
-                        </strong>
-                      </div>
-                      <div className="p-2 rounded-md bg-[var(--card-bg)] border border-[var(--border-color)]">
-                        <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold block">
-                          {isAr ? 'فلايرات وتغليف' : 'Flyers'}
-                        </span>
-                        <strong className="font-mono font-extrabold text-[var(--text-main)]">
-                          {formatPrice(partner.packagingFlyers, 'EGP', locale)}
-                        </strong>
-                      </div>
-                      <div className="p-2 rounded-md bg-[var(--card-bg)] border border-[var(--border-color)]">
-                        <span className="text-[10px] text-slate-600 dark:text-slate-400 font-bold block">
-                          {isAr ? 'مصاريف أخرى' : 'Other'}
-                        </span>
-                        <strong className="font-mono font-extrabold text-[var(--text-main)]">
-                          {formatPrice(partner.otherExpenses, 'EGP', locale)}
-                        </strong>
-                      </div>
-                    </div>
-
-                    <div className="pt-2 border-t border-[var(--border-color)] flex items-center justify-between text-xs">
-                      <span className="font-bold text-[var(--text-secondary)]">
-                        {isAr ? 'إجمالي ما دفعه:' : 'Total Paid:'}
-                      </span>
-                      <span className="font-mono font-black text-sm text-[var(--text-main)]">
-                        {formatPrice(partner.totalContributed, 'EGP', locale)}
-                      </span>
-                    </div>
-
-                    {partner.withdrawals > 0 && (
-                      <div className="flex items-center justify-between text-[11px] text-purple-600 dark:text-purple-400 font-bold">
-                        <span>{isAr ? 'مسحوبات / استرداد:' : 'Withdrawals:'}</span>
-                        <span className="font-mono">
-                          -{formatPrice(partner.withdrawals, 'EGP', locale)} ({isAr ? 'صافي:' : 'Net:'}{' '}
-                          {formatPrice(partner.netBalance, 'EGP', locale)})
-                        </span>
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Smart Fair Settlement Box when 2+ partners exist */}
-            {partnerSettlement && (
-              <div className="p-4 rounded-lg bg-[var(--bg-secondary)]/80 border border-[var(--border-color)] space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-extrabold text-[var(--text-main)]">
-                    <Scale className="h-4 w-4 text-[#D4AF37]" />
-                    <span>
-                      {isAr
-                        ? `التسوية الذكية بين ${partnerSettlement.count} شركاء (بالتساوي)`
-                        : `Smart Equal Settlement (${partnerSettlement.count} Partners)`}
-                    </span>
                   </div>
-                  <div className="text-[11px] font-bold text-[var(--text-secondary)] flex flex-wrap gap-3">
-                    <span>
-                      {isAr ? 'المتوسط العادل لكل شريك:' : 'Fair avg paid/partner:'}{' '}
-                      <strong className="font-mono text-[var(--text-main)]">
-                        {formatPrice(partnerSettlement.avgPerPartner, 'EGP', locale)}
-                      </strong>
+                  <div className="text-end">
+                    <span className="text-[10px] text-[var(--text-secondary)] block font-bold">
+                      {isAr ? 'إجمالي اللي دفعه' : 'Total Paid'}
                     </span>
-                    <span>
-                      {isAr ? 'نصيب كل شريك من صافي الربح:' : 'Equal net profit share:'}{' '}
-                      <strong
-                        className={`font-mono ${
-                          partnerSettlement.profitPerPartner >= 0
+                    <strong className="font-mono font-black text-sm text-[var(--text-main)]">
+                      {formatPrice(p.totalPaid, 'EGP', locale)}
+                    </strong>
+                  </div>
+                </div>
+
+                {/* 3 Breakdown Mini Pills */}
+                <div className="grid grid-cols-3 gap-1.5 text-center text-[11px]">
+                  <div className="p-2 rounded-md bg-[var(--card-bg)] border border-[var(--border-color)]">
+                    <span className="text-[9px] text-indigo-600 dark:text-indigo-400 font-bold block">
+                      {isAr ? 'بضاعة' : 'Goods'}
+                    </span>
+                    <strong className="font-mono font-extrabold text-[var(--text-main)]">
+                      {p.goods.toLocaleString('en-US')}
+                    </strong>
+                  </div>
+                  <div className="p-2 rounded-md bg-[var(--card-bg)] border border-[var(--border-color)]">
+                    <span className="text-[9px] text-rose-600 dark:text-rose-400 font-bold block">
+                      {isAr ? 'إعلانات' : 'Ads'}
+                    </span>
+                    <strong className="font-mono font-extrabold text-[var(--text-main)]">
+                      {p.ads.toLocaleString('en-US')}
+                    </strong>
+                  </div>
+                  <div className="p-2 rounded-md bg-[var(--card-bg)] border border-[var(--border-color)]">
+                    <span className="text-[9px] text-amber-600 dark:text-amber-400 font-bold block">
+                      {isAr ? 'مصروفات' : 'Expenses'}
+                    </span>
+                    <strong className="font-mono font-extrabold text-[var(--text-main)]">
+                      {p.expenses.toLocaleString('en-US')}
+                    </strong>
+                  </div>
+                </div>
+
+                {p.isConfiguredPartner && (
+                  <div className="pt-2.5 border-t border-[var(--border-color)] space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[var(--text-secondary)] font-semibold">
+                        {isAr ? 'نصيبه من المصاريف الكلية:' : 'Expense share:'}
+                      </span>
+                      <span className="font-mono font-bold text-[var(--text-main)]">
+                        {formatPrice(p.expenseShare, 'EGP', locale)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-[var(--text-secondary)] font-semibold">
+                        {isAr ? 'فرق المصاريف:' : 'Expense diff:'}
+                      </span>
+                      <span
+                        className={`font-mono font-extrabold ${
+                          p.expenseDiff > 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : p.expenseDiff < 0
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {p.expenseDiff > 0
+                          ? isAr
+                            ? `دافع زيادة +${p.expenseDiff.toLocaleString('en-US')} ج.م`
+                            : `+${p.expenseDiff.toLocaleString('en-US')} EGP`
+                          : p.expenseDiff < 0
+                          ? isAr
+                            ? `أقل بـ ${Math.abs(p.expenseDiff).toLocaleString('en-US')} ج.م`
+                            : `${p.expenseDiff.toLocaleString('en-US')} EGP`
+                          : isAr
+                          ? 'متعادل ✓'
+                          : 'Balanced ✓'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-[var(--text-secondary)] font-semibold">
+                        {isAr ? 'نصيبه من صافي الربح:' : 'Net profit share:'}
+                      </span>
+                      <span
+                        className={`font-mono font-black ${
+                          p.profitShare >= 0
                             ? 'text-emerald-600 dark:text-emerald-400'
                             : 'text-red-500'
                         }`}
                       >
-                        {formatPrice(partnerSettlement.profitPerPartner, 'EGP', locale)}
-                      </strong>
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {partnerSettlement.rows.map((r) => (
-                    <div
-                      key={r.name}
-                      className={`px-3 py-1.5 rounded-md border text-[11px] font-extrabold flex items-center gap-2 ${
-                        r.diffFromAvg > 0
-                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-                          : r.diffFromAvg < 0
-                          ? 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300'
-                          : 'bg-[var(--card-bg)] border-[var(--border-color)] text-[var(--text-main)]'
-                      }`}
-                    >
-                      <span>{r.name}:</span>
-                      <span className="font-mono">
-                        {r.diffFromAvg > 0
-                          ? isAr
-                            ? `دافع زيادة +${r.diffFromAvg.toLocaleString('en-US')} ج.م`
-                            : `Overpaid +${r.diffFromAvg.toLocaleString('en-US')} EGP`
-                          : r.diffFromAvg < 0
-                          ? isAr
-                            ? `عليه فرق ${Math.abs(r.diffFromAvg).toLocaleString('en-US')} ج.م`
-                            : `Owes ${Math.abs(r.diffFromAvg).toLocaleString('en-US')} EGP`
-                          : isAr
-                          ? 'متعادل 0 ج.م ✓'
-                          : 'Balanced 0 EGP ✓'}
+                        {p.profitShare >= 0 ? '+' : ''}
+                        {formatPrice(p.profitShare, 'EGP', locale)}
                       </span>
                     </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </div>
 
-      {/* LIVE WAREHOUSE STOCK VALUATION STRIP + 12-MONTH COMPARISON CHART */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* 12-Month Audit Bar Chart */}
-        <div className="lg:col-span-8 rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] p-5 shadow-xs space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm sm:text-base font-extrabold text-[var(--text-main)]">
-                {isAr ? 'مقارنة الأداء الشهري (آخر 12 شهراً)' : 'Monthly Performance Comparison (12 Months)'}
-              </h2>
-              <p className="text-[11px] text-[var(--text-secondary)]">
-                {isAr
-                  ? 'اضغط على أي شهر لمراجعة جرده ومصروفاته وأرباحه بالتفصيل'
-                  : 'Click any month column to inspect its full audit'}
-              </p>
-            </div>
-            <div className="flex items-center gap-3 text-[10px] font-bold">
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-xs bg-sky-500 inline-block" />
-                {isAr ? 'مبيعات' : 'Sales'}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-xs bg-rose-500 inline-block" />
-                {isAr ? 'مصروفات' : 'Spent'}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 inline-block" />
-                {isAr ? 'صافي ربح' : 'Net Profit'}
-              </span>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto pb-1">
-            <div className="min-w-[560px] grid grid-cols-12 gap-1.5 items-end h-44 pt-4">
-              {(data?.monthlySeries || []).map((m) => {
-                const isSelected = scope === 'month' && m.month === selectedMonth;
-                const salesH = Math.max(4, Math.round((m.productSales / maxChartVal) * 100));
-                const spentH = Math.max(4, Math.round((m.totalCashSpent / maxChartVal) * 100));
-                const profitH = Math.max(4, Math.round((Math.abs(m.finalNetProfit) / maxChartVal) * 100));
-                const shortMonth = m.month.slice(5);
-                return (
-                  <button
-                    key={m.month}
-                    type="button"
-                    onClick={() => {
-                      setScope('month');
-                      setSelectedMonth(m.month);
-                    }}
-                    title={`${m.month} | ${isAr ? 'مبيعات' : 'Sales'}: ${m.productSales} | ${isAr ? 'منصرف' : 'Spent'}: ${m.totalCashSpent} | ${isAr ? 'ربح' : 'Profit'}: ${m.finalNetProfit}`}
-                    className={`flex flex-col items-center justify-end h-full p-1 rounded-md transition-all cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#D4AF37]/15 ring-1 ring-[#D4AF37]'
-                        : 'hover:bg-[var(--bg-secondary)]'
-                    }`}
-                  >
-                    <div className="w-full flex-1 flex items-end justify-center gap-0.5">
-                      <div
-                        className="w-2 rounded-t bg-sky-500/85 transition-all"
-                        style={{ height: `${m.productSales > 0 ? salesH : 2}%` }}
-                      />
-                      <div
-                        className="w-2 rounded-t bg-rose-500/85 transition-all"
-                        style={{ height: `${m.totalCashSpent > 0 ? spentH : 2}%` }}
-                      />
-                      <div
-                        className={`w-2 rounded-t transition-all ${
-                          m.finalNetProfit >= 0 ? 'bg-emerald-500' : 'bg-amber-500'
-                        }`}
-                        style={{ height: `${m.finalNetProfit !== 0 ? profitH : 2}%` }}
-                      />
-                    </div>
-                    <span
-                      className={`text-[10px] font-mono mt-1.5 ${
-                        isSelected ? 'font-black text-[var(--text-main)]' : 'font-bold text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      {shortMonth}/{m.month.slice(2, 4)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Live Warehouse Inventory Card */}
-        <div className="lg:col-span-4 rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] p-5 shadow-xs flex flex-col justify-between space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Warehouse className="h-5 w-5 text-indigo-500" />
-              <div>
-                <h2 className="text-sm font-extrabold text-[var(--text-main)]">
-                  {isAr ? 'جرد المخزون الحالي بالموقع' : 'Live Warehouse Stock Audit'}
-                </h2>
-                <p className="text-[10px] text-[var(--text-secondary)]">
-                  {isAr ? 'محسوب تلقائياً من كمية وتكلفة كل منتج' : 'Auto-calculated from product stock & cost'}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-2.5 text-xs">
-            <div className="flex items-center justify-between p-2.5 rounded-lg bg-[var(--bg-secondary)]/70">
-              <span className="text-[var(--text-secondary)] font-semibold">
-                {isAr ? 'إجمالي المنتجات والقطع المتاحة:' : 'Products & Units in Stock:'}
-              </span>
-              <strong className="font-mono font-black text-[var(--text-main)]">
-                {(data?.warehouseInventory.totalProducts || 0).toLocaleString(numLocale)} •{' '}
-                {(data?.warehouseInventory.totalUnitsInStock || 0).toLocaleString(numLocale)}{' '}
-                {isAr ? 'قطعة' : 'pcs'}
-              </strong>
-            </div>
-
-            <div className="flex items-center justify-between p-2.5 rounded-lg bg-indigo-500/8 border border-indigo-500/20">
-              <span className="text-indigo-700 dark:text-indigo-300 font-bold">
-                {isAr ? 'قيمة البضاعة بالتكلفة (رأس المال):' : 'Inventory Cost Value:'}
-              </span>
-              <strong className="font-mono font-black text-indigo-700 dark:text-indigo-300">
-                {formatPrice(data?.warehouseInventory.inventoryCostValue || 0, 'EGP', locale)}
-              </strong>
-            </div>
-
-            <div className="flex items-center justify-between p-2.5 rounded-lg bg-[var(--bg-secondary)]/70">
-              <span className="text-[var(--text-secondary)] font-semibold">
-                {isAr ? 'القيمة البيعية المتوقعة للمخزون:' : 'Expected Retail Value:'}
-              </span>
-              <strong className="font-mono font-black text-[var(--text-main)]">
-                {formatPrice(data?.warehouseInventory.inventoryRetailValue || 0, 'EGP', locale)}
-              </strong>
-            </div>
-
-            <div className="flex items-center justify-between p-2.5 rounded-lg bg-emerald-500/8 border border-emerald-500/20">
-              <span className="text-emerald-700 dark:text-emerald-300 font-bold">
-                {isAr ? 'الربح المتوقع عند بيع المخزون:' : 'Projected Stock Profit:'}
-              </span>
-              <strong className="font-mono font-black text-emerald-700 dark:text-emerald-300">
-                {formatPrice(data?.warehouseInventory.expectedInventoryProfit || 0, 'EGP', locale)}
-              </strong>
-            </div>
-          </div>
-
-          {(data?.warehouseInventory.productsMissingCost || 0) > 0 && (
-            <Link
-              href={`/${locale}/admin/products`}
-              className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11px] font-bold flex items-center justify-between gap-2 hover:bg-amber-500/15 transition-colors"
-            >
-              <span>
-                {isAr
-                  ? `تنبيه: ${data?.warehouseInventory.productsMissingCost} منتج بدون سعر تكلفة`
-                  : `Note: ${data?.warehouseInventory.productsMissingCost} products missing cost price`}
-              </span>
-              <span className="underline shrink-0">{isAr ? 'تعديل' : 'Edit'}</span>
-            </Link>
-          )}
-        </div>
-      </div>
-
-      {/* DETAILED TRANSACTIONS LEDGER TABLE + FILTERS */}
-      <div className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] shadow-xs overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-[var(--border-color)] space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm sm:text-base font-extrabold text-[var(--text-main)]">
-                {isAr
-                  ? `سجل الجرد والقيود المالية (${filteredEntries.length})`
-                  : `Financial Ledger Entries (${filteredEntries.length})`}
-              </h2>
-              <p className="text-[11px] text-[var(--text-secondary)]">
-                {isAr
-                  ? `إجمالي القيود المعروضة: ${formatPrice(filteredTotalAmount, 'EGP', locale)}`
-                  : `Sum of displayed entries: ${formatPrice(filteredTotalAmount, 'EGP', locale)}`}
-              </p>
-            </div>
-          </div>
-
-          {/* Search & Filters */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 print:hidden">
-            <div className="sm:col-span-5 relative">
-              <Search className="h-4 w-4 text-[var(--text-secondary)] absolute start-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={isAr ? 'بحث بالبيان، اسم الشريك، الملاحظات...' : 'Search description, partner, notes...'}
-                className="w-full h-9 ps-9 pe-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-xs font-semibold text-[var(--text-main)]"
-              />
-            </div>
-
-            <div className="sm:col-span-4">
-              <select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                className="w-full h-9 px-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-xs font-bold text-[var(--text-main)]"
-              >
-                <option value="">{isAr ? 'كل البنود والتصنيفات' : 'All Categories'}</option>
-                {FINANCE_CATEGORY_KEYS.map((k) => (
-                  <option key={k} value={k}>
-                    {isAr ? FINANCE_CATEGORIES[k].labelAr : FINANCE_CATEGORIES[k].labelEn}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="sm:col-span-3">
-              <select
-                value={partnerFilter}
-                onChange={(e) => setPartnerFilter(e.target.value)}
-                className="w-full h-9 px-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-xs font-bold text-[var(--text-main)]"
-              >
-                <option value="">{isAr ? 'كل الشركاء والأشخاص' : 'All Partners'}</option>
-                {(data?.knownPartners || []).map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </div>
-
-        {loading && !data ? (
-          <div className="p-12 text-center text-xs text-[var(--text-secondary)]">
-            <RefreshCw className="h-5 w-5 animate-spin mx-auto mb-2" />
-            <span>{isAr ? 'جاري تحميل سجل الجرد...' : 'Loading ledger...'}</span>
-          </div>
-        ) : filteredEntries.length === 0 ? (
-          <div className="p-12 text-center space-y-2">
-            <Filter className="h-8 w-8 mx-auto text-[var(--text-secondary)] opacity-35" />
-            <p className="text-sm font-bold text-[var(--text-main)]">
-              {isAr ? 'لا توجد قيود مالية في هذا العرض' : 'No ledger entries in this view'}
-            </p>
-            <p className="text-xs text-[var(--text-secondary)]">
-              {isAr
-                ? 'استخدم نموذج التسجيل بالأعلى لإضافة رأس مال البضاعة أو الإعلانات أو الفلايرات.'
-                : 'Use the form above to record stock capital, ads, flyers, or other expenses.'}
-            </p>
-          </div>
-        ) : (
-          <>
-            {/* Mobile Cards */}
-            <div className="md:hidden divide-y divide-[var(--border-color)]">
-              {filteredEntries.map((entry) => {
-                const meta = FINANCE_CATEGORIES[entry.category];
-                return (
-                  <div key={entry.id} className="p-4 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-1 min-w-0">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-extrabold ${meta.badgeClass}`}
-                        >
-                          <CategoryIcon category={entry.category} className="h-3 w-3" />
-                          {isAr ? meta.shortAr : meta.shortEn}
-                        </span>
-                        <p className="text-sm font-extrabold text-[var(--text-main)]">{entry.title}</p>
-                        <p className="text-[11px] text-[var(--text-secondary)] font-semibold">
-                          {isAr ? 'بواسطة:' : 'By:'}{' '}
-                          <strong className="text-[var(--text-main)]">{entry.paidBy}</strong> •{' '}
-                          <span className="font-mono">{entry.date}</span>
-                        </p>
-                        {entry.notes && (
-                          <p className="text-[11px] text-[var(--text-secondary)]">{entry.notes}</p>
-                        )}
-                      </div>
-                      <div className="text-end shrink-0">
-                        <span
-                          className={`font-mono font-black text-sm block ${
-                            entry.category === 'extra_income'
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-[var(--text-main)]'
-                          }`}
-                        >
-                          {entry.category === 'extra_income' ? '+' : ''}
-                          {formatPrice(entry.amount, 'EGP', locale)}
-                        </span>
-                        <span className="text-[10px] text-[var(--text-secondary)]">
-                          {isAr
-                            ? PAYMENT_SOURCE_META[entry.paymentSource]?.ar
-                            : PAYMENT_SOURCE_META[entry.paymentSource]?.en}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-end gap-2 pt-1 print:hidden">
-                      <button
-                        type="button"
-                        onClick={() => openPinModal('edit', entry)}
-                        className="px-2.5 py-1 rounded border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-main)] inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Lock className="h-3 w-3 text-[#D4AF37]" />
-                        <span>{isAr ? 'تعديل' : 'Edit'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={deletingId === entry.id}
-                        onClick={() => openPinModal('delete', entry)}
-                        className="px-2.5 py-1 rounded border border-red-300 dark:border-red-900 bg-red-500/10 text-red-600 dark:text-red-400 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        <span>{isAr ? 'حذف' : 'Delete'}</span>
-                      </button>
+                    <div className="mt-2 p-2.5 rounded-lg bg-emerald-600 text-white flex items-center justify-between">
+                      <span className="text-[11px] font-extrabold">
+                        {isAr ? 'إجمالي المستحق له:' : 'Final Payout:'}
+                      </span>
+                      <strong className="font-mono font-black text-sm">
+                        {formatPrice(p.finalPayout, 'EGP', locale)}
+                      </strong>
                     </div>
                   </div>
-                );
-              })}
-            </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
-            {/* Desktop Table */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-xs text-start">
-                <thead className="bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-b border-[var(--border-color)]">
-                  <tr>
-                    <th className="py-3 px-4 text-start font-bold">{isAr ? 'التاريخ' : 'Date'}</th>
-                    <th className="py-3 px-4 text-start font-bold">{isAr ? 'البند / التصنيف' : 'Category'}</th>
-                    <th className="py-3 px-4 text-start font-bold">{isAr ? 'البيان والتفاصيل' : 'Description'}</th>
-                    <th className="py-3 px-4 text-start font-bold">{isAr ? 'الشخص (الشريك)' : 'Paid By'}</th>
-                    <th className="py-3 px-4 text-start font-bold">{isAr ? 'طريقة الدفع' : 'Source'}</th>
-                    <th className="py-3 px-4 text-start font-bold">{isAr ? 'المبلغ' : 'Amount'}</th>
-                    <th className="py-3 px-4 text-end font-bold print:hidden">{isAr ? 'إجراءات' : 'Actions'}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-color)]">
-                  {filteredEntries.map((entry) => {
-                    const meta = FINANCE_CATEGORIES[entry.category];
-                    return (
-                      <tr key={entry.id} className="hover:bg-[var(--bg-secondary)]/50 transition-colors">
-                        <td className="py-3 px-4 font-mono font-bold text-[var(--text-secondary)] whitespace-nowrap">
-                          {entry.date}
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-extrabold ${meta.badgeClass}`}
-                          >
-                            <CategoryIcon category={entry.category} className="h-3.5 w-3.5" />
-                            {isAr ? meta.shortAr : meta.shortEn}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="font-bold text-[var(--text-main)]">{entry.title}</div>
-                          {entry.notes && (
-                            <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                              {entry.notes}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => setPartnerFilter(entry.paidBy)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-secondary)] border border-[var(--border-color)] font-extrabold text-[var(--text-main)] hover:border-[#D4AF37] cursor-pointer"
-                          >
-                            <span className="w-4 h-4 rounded-full bg-neutral-950 text-[#E8C868] dark:bg-white dark:text-black text-[9px] flex items-center justify-center">
-                              {entry.paidBy.charAt(0).toUpperCase()}
-                            </span>
-                            <span>{entry.paidBy}</span>
-                          </button>
-                        </td>
-                        <td className="py-3 px-4 text-[var(--text-secondary)] whitespace-nowrap">
-                          {isAr
-                            ? PAYMENT_SOURCE_META[entry.paymentSource]?.ar
-                            : PAYMENT_SOURCE_META[entry.paymentSource]?.en}
-                        </td>
-                        <td className="py-3 px-4 font-mono font-black text-sm whitespace-nowrap">
-                          <span
-                            className={
-                              entry.category === 'extra_income'
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-[var(--text-main)]'
-                            }
-                          >
-                            {entry.category === 'extra_income' ? '+' : ''}
-                            {formatPrice(entry.amount, 'EGP', locale)}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-end whitespace-nowrap print:hidden">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openPinModal('edit', entry)}
-                              className="p-1.5 rounded border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)] cursor-pointer"
-                              title={isAr ? 'تعديل (يتطلب الرقم السري)' : 'Edit (PIN required)'}
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={deletingId === entry.id}
-                              onClick={() => openPinModal('delete', entry)}
-                              className="p-1.5 rounded border border-red-200 dark:border-red-900/60 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-600 hover:text-white cursor-pointer disabled:opacity-40"
-                              title={isAr ? 'حذف (يتطلب الرقم السري)' : 'Delete (PIN required)'}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-      </div>
-      {/* PIN PROTECTION MODAL FOR EDITING OR DELETING LEDGER ENTRIES */}
-      {pinModalAction && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] text-[var(--text-main)] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="p-4 sm:p-5 border-b border-[var(--border-color)] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div
-                  className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                    pinModalAction.mode === 'delete'
-                      ? 'bg-red-500/15 text-red-600 dark:text-red-400'
-                      : 'bg-[#D4AF37]/15 text-[#9A7A14] dark:text-[#E8C868]'
+      {/* 6. QUICK 6-MONTH ARCHIVE STRIP */}
+      {data?.monthlySeries && data.monthlySeries.length > 0 && (
+        <div className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] p-4 sm:p-5 shadow-xs space-y-3 print:hidden">
+          <h3 className="text-xs font-black text-[var(--text-secondary)] uppercase tracking-wider">
+            {isAr ? 'أرشيف الشهور الأخيرة (اضغط على أي شهر لمراجعته)' : 'Recent Months Archive'}
+          </h3>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            {data.monthlySeries.map((m) => {
+              const inc = data.monthlyIncomeMap?.[m.month]?.monthlyIncome || 0;
+              const spent = m.totalCashSpent;
+              const profit = roundMoney(inc - spent);
+              const isSelected = m.month === selectedMonth;
+              return (
+                <button
+                  key={m.month}
+                  type="button"
+                  onClick={() => setSelectedMonth(m.month)}
+                  className={`p-3 rounded-lg border text-start transition-all cursor-pointer space-y-1 ${
+                    isSelected
+                      ? 'border-[#D4AF37] bg-[#D4AF37]/12 ring-1 ring-[#D4AF37]'
+                      : 'border-[var(--border-color)] bg-[var(--bg-secondary)]/50 hover:border-neutral-500'
                   }`}
                 >
+                  <span className="text-xs font-black font-mono text-[var(--text-main)] block">
+                    {m.month}
+                  </span>
+                  <div className="text-[10px] text-[var(--text-secondary)] font-semibold">
+                    {isAr ? 'منصرف:' : 'Spent:'} <span className="font-mono">{spent.toLocaleString('en-US')}</span>
+                  </div>
+                  <div className="text-[10px] text-[var(--text-secondary)] font-semibold">
+                    {isAr ? 'دخل:' : 'Income:'} <span className="font-mono">{inc.toLocaleString('en-US')}</span>
+                  </div>
+                  <div
+                    className={`text-[11px] font-mono font-black ${
+                      profit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'
+                    }`}
+                  >
+                    {isAr ? 'ربح:' : 'Profit:'} {profit.toLocaleString('en-US')}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* PIN VERIFICATION MODAL (442001) */}
+      {pinAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] text-[var(--text-main)] shadow-2xl overflow-hidden">
+            <div className="p-4 border-b border-[var(--border-color)] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-[#D4AF37]/15 text-[#9A7A14] dark:text-[#E8C868] flex items-center justify-center">
                   <Lock className="h-4.5 w-4.5" />
                 </div>
                 <div>
                   <h3 className="text-sm font-black">
-                    {pinModalAction.mode === 'delete'
-                      ? isAr
-                        ? 'تأكيد حذف القيد بالرقم السري'
-                        : 'Confirm Entry Deletion (PIN Required)'
-                      : isAr
-                      ? 'تأكيد تعديل القيد بالرقم السري'
-                      : 'Unlock Entry Editing (PIN Required)'}
+                    {pinAction.kind === 'delete_entry'
+                      ? isAr ? 'حذف القيد بالرقم السري' : 'Delete Entry (PIN)'
+                      : pinAction.kind === 'edit_entry'
+                      ? isAr ? 'تعديل القيد بالرقم السري' : 'Edit Entry (PIN)'
+                      : pinAction.kind === 'remove_partner'
+                      ? isAr ? 'حذف الشريك بالرقم السري' : 'Remove Partner (PIN)'
+                      : isAr ? 'تعديل الدخل الشهري بالرقم السري' : 'Update Monthly Income (PIN)'}
                   </h3>
                   <p className="text-[11px] text-[var(--text-secondary)]">
-                    {isAr
-                      ? 'أدخل الرقم السري الخاص بنظام الجرد للمتابعة'
-                      : 'Enter the ledger security PIN to proceed'}
+                    {isAr ? 'أدخل الرقم السري للمتابعة' : 'Enter the security PIN to proceed'}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setPinModalAction(null)}
-                className="p-1.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-main)] hover:bg-[var(--bg-secondary)] cursor-pointer"
-                aria-label={isAr ? 'إغلاق' : 'Close'}
+                onClick={() => setPinAction(null)}
+                className="p-1.5 rounded text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <form onSubmit={handleConfirmPinAction} className="p-4 sm:p-5 space-y-4">
-              {/* Target Entry Summary */}
-              <div className="p-3 rounded-lg bg-[var(--bg-secondary)]/80 border border-[var(--border-color)] text-xs space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-extrabold text-[var(--text-main)] truncate">
-                    {pinModalAction.entry.title}
-                  </span>
-                  <span className="font-mono font-black text-sm shrink-0">
-                    {formatPrice(pinModalAction.entry.amount, 'EGP', locale)}
-                  </span>
-                </div>
-                <div className="text-[11px] text-[var(--text-secondary)] flex items-center justify-between">
-                  <span>
-                    {isAr ? 'بواسطة:' : 'By:'} <strong>{pinModalAction.entry.paidBy}</strong>
-                  </span>
-                  <span className="font-mono">{pinModalAction.entry.date}</span>
-                </div>
-              </div>
-
-              {/* PIN Input */}
+            <form onSubmit={handleConfirmPin} className="p-4 sm:p-5 space-y-4">
               <div className="space-y-1.5">
                 <label className="text-xs font-extrabold block">
                   {isAr ? 'الرقم السري (PIN)' : 'Security PIN'}
@@ -1846,25 +1794,25 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
                   <button
                     type="button"
                     onClick={() => setShowPin((s) => !s)}
-                    className="absolute end-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)] hover:text-[var(--text-main)] cursor-pointer"
+                    className="absolute end-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)] cursor-pointer"
                     tabIndex={-1}
                   >
                     {showPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
                 {pinError && (
-                  <p className="text-xs font-extrabold text-red-600 dark:text-red-400 flex items-center gap-1.5 pt-0.5">
+                  <p className="text-xs font-extrabold text-red-600 dark:text-red-400 flex items-center gap-1.5">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                     <span>{pinError}</span>
                   </p>
                 )}
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-1">
+              <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setPinModalAction(null)}
-                  className="h-10 px-4 rounded-md border border-[var(--border-color)] text-xs font-bold text-[var(--text-main)] hover:bg-[var(--bg-secondary)] cursor-pointer"
+                  onClick={() => setPinAction(null)}
+                  className="h-10 px-4 rounded-md border border-[var(--border-color)] text-xs font-bold cursor-pointer"
                 >
                   {isAr ? 'إلغاء' : 'Cancel'}
                 </button>
@@ -1872,19 +1820,106 @@ export function AdminFinanceClient({ locale }: { locale: Locale }) {
                   type="submit"
                   disabled={verifyingPin}
                   className={`h-10 px-5 rounded-md text-xs font-black text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
-                    pinModalAction.mode === 'delete'
+                    pinAction.kind === 'delete_entry' || pinAction.kind === 'remove_partner'
                       ? 'bg-red-600 hover:bg-red-700'
-                      : 'bg-neutral-950 hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200'
+                      : 'bg-neutral-950 hover:bg-neutral-800 dark:bg-white dark:text-neutral-950'
                   }`}
                 >
                   <Lock className="h-3.5 w-3.5" />
                   <span>
                     {verifyingPin
-                      ? isAr ? 'جاري التحقق...' : 'Verifying...'
-                      : pinModalAction.mode === 'delete'
-                      ? isAr ? 'تأكيد الحذف نهائياً' : 'Confirm Delete'
-                      : isAr ? 'فتح للتعديل' : 'Unlock & Edit'}
+                      ? isAr ? 'جاري التحقق...' : 'Checking...'
+                      : isAr ? 'تأكيد' : 'Confirm'}
                   </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT ENTRY MODAL (UNLOCKED AFTER PIN VERIFICATION) */}
+      {editingEntry && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] text-[var(--text-main)] shadow-2xl overflow-hidden">
+            <div className="p-4 border-b border-[var(--border-color)] flex items-center justify-between">
+              <h3 className="text-sm font-black flex items-center gap-2">
+                <Edit3 className="h-4 w-4 text-[#D4AF37]" />
+                <span>{isAr ? 'تعديل القيد المالي' : 'Edit Entry'}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingEntry(null)}
+                className="p-1.5 rounded hover:bg-[var(--bg-secondary)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditedEntry} className="p-4 sm:p-5 space-y-3">
+              <div>
+                <label className="text-xs font-bold block mb-1">{isAr ? 'البيان / التفاصيل' : 'Description'}</label>
+                <input
+                  type="text"
+                  required
+                  value={editingEntry.title}
+                  onChange={(e) => setEditingEntry({ ...editingEntry, title: e.target.value })}
+                  className="w-full h-10 px-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-xs font-bold"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold block mb-1">{isAr ? 'المبلغ (ج.م)' : 'Amount (EGP)'}</label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    dir="ltr"
+                    lang="en"
+                    required
+                    value={editingEntry.amount}
+                    onChange={(e) =>
+                      setEditingEntry({ ...editingEntry, amount: normalizeDigits(e.target.value) })
+                    }
+                    className="w-full h-10 px-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] font-mono font-black text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold block mb-1">{isAr ? 'اسم الشخص' : 'Paid By'}</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingEntry.paidBy}
+                    onChange={(e) => setEditingEntry({ ...editingEntry, paidBy: e.target.value })}
+                    className="w-full h-10 px-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] text-xs font-bold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold block mb-1">{isAr ? 'التاريخ' : 'Date'}</label>
+                <input
+                  type="date"
+                  value={editingEntry.date}
+                  onChange={(e) => setEditingEntry({ ...editingEntry, date: e.target.value })}
+                  className="w-full h-10 px-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-main)] font-mono text-xs font-bold"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingEntry(null)}
+                  className="h-10 px-4 rounded-md border border-[var(--border-color)] text-xs font-bold cursor-pointer"
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="h-10 px-5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                >
+                  {savingEdit ? (isAr ? 'جاري الحفظ...' : 'Saving...') : isAr ? 'حفظ التعديل' : 'Save Changes'}
                 </button>
               </div>
             </form>
