@@ -256,20 +256,39 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
     let deletedOk = false;
     let errorMessage = '';
 
+    // 1. Primary: Authenticated server API delete (works with Admin Session Cookie + Service Account)
     try {
-      // 1. Primary delete using admin-authenticated Firestore client
-      await deleteDoc(doc(writeDb, COLLECTIONS.PRODUCTS, id));
-      // Verify the document is actually gone on Firestore
-      const checkSnap = await getDoc(doc(writeDb, COLLECTIONS.PRODUCTS, id));
-      if (!checkSnap.exists()) {
+      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch(`/api/admin/products?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers,
+        body: JSON.stringify({ productId: id }),
+      });
+      if (res.ok) {
         deletedOk = true;
+      } else {
+        const errJson = await res.json().catch(() => ({}));
+        errorMessage = errJson?.error || '';
       }
-    } catch (clientErr: any) {
-      console.warn('Primary client delete failed, trying server delete fallback:', clientErr);
-      errorMessage = clientErr?.message || '';
+    } catch (serverErr: any) {
+      errorMessage = serverErr?.message || '';
     }
 
-    // 2. Fallback: Server-side delete (Admin SDK or REST DELETE with admin ID token)
+    // 2. Fallback: Client Firestore delete
+    if (!deletedOk) {
+      try {
+        await deleteDoc(doc(writeDb, COLLECTIONS.PRODUCTS, id));
+        const checkSnap = await getDoc(doc(writeDb, COLLECTIONS.PRODUCTS, id));
+        if (!checkSnap.exists()) {
+          deletedOk = true;
+        }
+      } catch (clientErr: any) {
+        console.warn('Client delete fallback failed:', clientErr);
+        errorMessage = errorMessage || clientErr?.message || '';
+      }
+    }
+
+    // 3. Final fallback: legacy revalidate DELETE endpoint
     if (!deletedOk) {
       try {
         const idToken = adminAuth.currentUser ? await adminAuth.currentUser.getIdToken(true) : '';
@@ -318,10 +337,21 @@ export function AdminProductsClient({ locale }: { locale: Locale }) {
     setIsToggling(product.id);
     const writeDb = adminAuth.currentUser ? adminClientDb : db;
     try {
-      await updateDoc(doc(writeDb, COLLECTIONS.PRODUCTS, product.id), {
-        status: nextStatus,
-        updatedAt: new Date().toISOString(),
+      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/admin/products', {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          productId: product.id,
+          updates: { status: nextStatus },
+        }),
       });
+      if (!res.ok) {
+        await updateDoc(doc(writeDb, COLLECTIONS.PRODUCTS, product.id), {
+          status: nextStatus,
+          updatedAt: new Date().toISOString(),
+        });
+      }
       setProducts((prev) => {
         const next = prev.map((p) => (p.id === product.id ? { ...p, status: nextStatus } : p));
         setCachedData(CACHE_KEY, next);

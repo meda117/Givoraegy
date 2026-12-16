@@ -1111,7 +1111,40 @@ function ProductFormInner() {
 
       const writeDb = adminAuth.currentUser ? adminClientDb : db;
       const cleanPayload = stripUndefinedDeep(productPayload);
-      await setDoc(doc(writeDb, COLLECTIONS.PRODUCTS, docId), cleanPayload, { merge: true });
+
+      // Primary: authenticated server API (uses Admin Session + Service Account OAuth2 — immune to client Firestore rule issues!)
+      let savedViaServer = false;
+      let serverErrMsg = '';
+      try {
+        const authHeaders = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+        const saveRes = await fetch('/api/admin/products', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            productId: docId,
+            data: cleanPayload,
+            merge: true,
+          }),
+        });
+        if (saveRes.ok) {
+          savedViaServer = true;
+        } else {
+          const errJson = await saveRes.json().catch(() => ({}));
+          serverErrMsg = errJson?.error || `HTTP ${saveRes.status}`;
+        }
+      } catch (apiErr: any) {
+        serverErrMsg = apiErr?.message || '';
+      }
+
+      // Fallback: authenticated client Firestore write
+      if (!savedViaServer) {
+        try {
+          await setDoc(doc(writeDb, COLLECTIONS.PRODUCTS, docId), cleanPayload, { merge: true });
+        } catch (clientErr: any) {
+          throw new Error(serverErrMsg || clientErr?.message || 'Permission denied');
+        }
+      }
+
       invalidateCache('admin_products_list');
       fetch('/api/admin/products/revalidate', {
         method: 'POST',
@@ -1211,17 +1244,25 @@ function ProductFormInner() {
               ...(coverUrl ? { ogImage: coverUrl } : {}),
             },
           });
-          await setDoc(doc(writeDb, COLLECTIONS.PRODUCTS, docId), cleanTranslationPatch, { merge: true });
+          const patchHeaders = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+          const patchRes = await fetch('/api/admin/products', {
+            method: 'PATCH',
+            headers: patchHeaders,
+            body: JSON.stringify({ productId: docId, updates: cleanTranslationPatch }),
+          });
+          if (!patchRes.ok) {
+            await setDoc(doc(writeDb, COLLECTIONS.PRODUCTS, docId), cleanTranslationPatch, { merge: true });
+          }
         } catch {
           // Non-critical background enhancement
         }
       })();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to save product:', err);
       alert(
         isAr
-          ? 'حصل خطأ أثناء حفظ المنتج، برجاء المحاولة مرة أخرى'
-          : 'An error occurred while saving the product. Please try again.'
+          ? `حصل خطأ أثناء حفظ المنتج، برجاء المحاولة مرة أخرى\n(${err?.message || ''})`
+          : `An error occurred while saving the product. Please try again.\n(${err?.message || ''})`
       );
     } finally {
       setIsSaving(false);
