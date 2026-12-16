@@ -96,6 +96,23 @@ function stripUndefinedDeep<T>(value: T): T {
   return value;
 }
 
+function normalizeVariantNumInput(raw: string): string {
+  const western = String(raw ?? '')
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[٫,]/g, '.');
+  let out = '';
+  let dotSeen = false;
+  for (const ch of western) {
+    if (ch >= '0' && ch <= '9') out += ch;
+    else if (ch === '.' && !dotSeen) {
+      out += '.';
+      dotSeen = true;
+    }
+  }
+  return out;
+}
+
 // Clean reusable editor for any variant category (Colors / Sizes / Materials / Shapes / Custom)
 function VariantGroupEditor({
   title,
@@ -104,8 +121,10 @@ function VariantGroupEditor({
   items,
   onAdd,
   onRemove,
+  onUpdateItem,
   onUpdateDetails,
   basePriceDisplay,
+  baseCostDisplay = 0,
   customTitle,
   onCustomTitleChange,
   showDetails = false,
@@ -118,8 +137,10 @@ function VariantGroupEditor({
   items: ProductVariationItem[];
   onAdd: (item: ProductVariationItem) => void;
   onRemove: (id: string) => void;
+  onUpdateItem?: (id: string, patch: Partial<ProductVariationItem>) => void;
   onUpdateDetails?: (id: string, details: string) => void;
   basePriceDisplay: number;
+  baseCostDisplay?: number;
   customTitle?: string;
   onCustomTitleChange?: (val: string) => void;
   showDetails?: boolean;
@@ -128,6 +149,7 @@ function VariantGroupEditor({
 }) {
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
+  const [costPrice, setCostPrice] = useState('');
   const [details, setDetails] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -147,16 +169,19 @@ function VariantGroupEditor({
 
   const handleAdd = () => {
     if (!name.trim()) return;
-    const priceNum = parseFloat(price);
+    const priceNum = parseFloat(normalizeVariantNumInput(price));
+    const costNum = parseFloat(normalizeVariantNumInput(costPrice));
     onAdd({
       id: `var_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: name.trim(),
       price: !isNaN(priceNum) && priceNum > 0 ? priceNum : null,
+      costPrice: !isNaN(costNum) && costNum > 0 ? costNum : null,
       ...(imageUrl ? { imageUrl } : {}),
       ...(showDetails && details.trim() ? { details: details.trim() } : {}),
     });
     setName('');
     setPrice('');
+    setCostPrice('');
     setDetails('');
     setImageUrl('');
   };
@@ -172,8 +197,8 @@ function VariantGroupEditor({
             <h4 className="text-sm font-black text-[var(--text-main)]">{title}</h4>
             <p className="text-[11px] text-[var(--text-secondary)]">
               {isAr
-                ? 'أضف الاسم — السعر والصورة اختياريين (لو مضفتش سعر بيفضل بسعر المنتج الأساسي)'
-                : 'Add a name — custom price and photo are optional (leaves the base product price if empty)'}
+                ? 'أضف الاسم مع سعر البيع وسعر التكلفة لهذا الخيار (لو فاضي بيستخدم سعر وتكلفة المنتج الأساسية تلقائياً)'
+                : 'Add a name with optional selling price & cost price (defaults to base product price/cost if empty)'}
             </p>
           </div>
         </div>
@@ -195,9 +220,9 @@ function VariantGroupEditor({
         />
       )}
 
-      {/* Quick single-row add form */}
+      {/* Quick single-row add form (Name + Sell Price + Cost Price + Photo + Add) */}
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-        <div className="sm:col-span-5">
+        <div className="sm:col-span-4">
           <label className="text-xs font-bold text-[var(--text-secondary)] block mb-1">
             {isAr ? 'الاسم *' : 'Name *'}
           </label>
@@ -216,16 +241,18 @@ function VariantGroupEditor({
           />
         </div>
 
-        <div className="sm:col-span-3">
+        <div className="sm:col-span-2">
           <label className="text-xs font-bold text-[var(--text-secondary)] block mb-1">
-            {isAr ? 'سعر مخصص (اختياري)' : 'Custom Price (Optional)'}
+            {isAr ? 'سعر البيع' : 'Sell Price'}
           </label>
           <div className="relative">
             <input
-              type="number"
-              min="0"
+              type="text"
+              inputMode="decimal"
+              dir="ltr"
+              lang="en"
               value={price}
-              onChange={(e) => setPrice(e.target.value)}
+              onChange={(e) => setPrice(normalizeVariantNumInput(e.target.value))}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
@@ -233,9 +260,36 @@ function VariantGroupEditor({
                 }
               }}
               placeholder={basePriceDisplay > 0 ? `${basePriceDisplay}` : isAr ? 'الأساسي' : 'Base'}
-              className="w-full h-10 px-3 pe-10 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] text-sm text-[var(--text-main)] focus:outline-none focus:border-[var(--text-main)]"
+              className="w-full h-10 px-2.5 pe-9 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] font-mono font-bold text-sm text-[var(--text-main)] focus:outline-none focus:border-[var(--text-main)]"
             />
-            <span className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[11px] text-[var(--text-secondary)]">
+            <span className="absolute end-2 top-1/2 -translate-y-1/2 text-[10px] text-[var(--text-secondary)]">
+              {isAr ? 'ج.م' : 'EGP'}
+            </span>
+          </div>
+        </div>
+
+        <div className="sm:col-span-2">
+          <label className="text-xs font-bold text-emerald-700 dark:text-emerald-400 block mb-1">
+            {isAr ? 'سعر التكلفة' : 'Cost Price'}
+          </label>
+          <div className="relative">
+            <input
+              type="text"
+              inputMode="decimal"
+              dir="ltr"
+              lang="en"
+              value={costPrice}
+              onChange={(e) => setCostPrice(normalizeVariantNumInput(e.target.value))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAdd();
+                }
+              }}
+              placeholder={baseCostDisplay > 0 ? `${baseCostDisplay}` : isAr ? 'التكلفة' : 'Cost'}
+              className="w-full h-10 px-2.5 pe-9 rounded-sm border border-emerald-500/40 bg-[var(--card-bg)] font-mono font-bold text-sm text-[var(--text-main)] focus:outline-none focus:border-emerald-600"
+            />
+            <span className="absolute end-2 top-1/2 -translate-y-1/2 text-[10px] text-[var(--text-secondary)]">
               {isAr ? 'ج.م' : 'EGP'}
             </span>
           </div>
@@ -319,15 +373,18 @@ function VariantGroupEditor({
         </div>
       )}
 
-      {/* Added items list */}
+      {/* Added items list (with inline Price & Cost Price editing + Live Option Profit badge!) */}
       {items.length > 0 && (
-        <div className={cn('grid gap-2.5 pt-2', showDetails ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3')}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
           {items.map((item, idx) => {
             const itemKey = item.id || String(idx);
+            const effSell = item.price && item.price > 0 ? item.price : basePriceDisplay;
+            const effCost = item.costPrice && item.costPrice > 0 ? item.costPrice : baseCostDisplay;
+            const optProfit = effSell > 0 && effCost > 0 ? Math.round((effSell - effCost) * 100) / 100 : null;
             return (
               <div
                 key={itemKey}
-                className="p-2.5 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-2"
+                className="p-3 rounded-sm border border-[var(--border-color)] bg-[var(--card-bg)] space-y-2.5"
               >
                 <div className="flex items-center gap-2.5">
                   {item.imageUrl ? (
@@ -341,15 +398,20 @@ function VariantGroupEditor({
                   )}
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-extrabold text-[var(--text-main)] truncate">{item.name}</p>
-                    <p className="text-[11px] text-[var(--text-secondary)]">
-                      {item.price && item.price > 0
-                        ? isAr
-                          ? `${item.price.toLocaleString('ar-EG')} ج.م`
-                          : `${item.price.toLocaleString('en-EG')} EGP`
-                        : isAr
-                        ? 'نفس سعر المنتج'
-                        : 'Same as product price'}
-                    </p>
+                    {optProfit !== null ? (
+                      <span
+                        className={`text-[10px] font-black font-mono ${
+                          optProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'
+                        }`}
+                      >
+                        {isAr ? 'ربح الخيار:' : 'Profit:'} {optProfit >= 0 ? '+' : ''}
+                        {optProfit.toLocaleString('en-US')} {isAr ? 'ج.م' : 'EGP'}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-[var(--text-secondary)]">
+                        {isAr ? 'حدّد سعر البيع والتكلفة لحساب الربح' : 'Set sell & cost price for profit'}
+                      </span>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -360,6 +422,48 @@ function VariantGroupEditor({
                     <X className="h-4 w-4" />
                   </button>
                 </div>
+
+                {/* Inline editable Sell Price & Cost Price for this option */}
+                {onUpdateItem && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] font-bold text-[var(--text-secondary)] block mb-0.5">
+                        {isAr ? 'سعر البيع (ج.م)' : 'Sell Price'}
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        dir="ltr"
+                        lang="en"
+                        value={item.price && item.price > 0 ? String(item.price) : ''}
+                        onChange={(e) => {
+                          const v = parseFloat(normalizeVariantNumInput(e.target.value));
+                          onUpdateItem(itemKey, { price: !isNaN(v) && v > 0 ? v : null });
+                        }}
+                        placeholder={basePriceDisplay > 0 ? `${basePriceDisplay}` : isAr ? 'الأساسي' : 'Base'}
+                        className="w-full h-8 px-2 rounded-xs border border-[var(--border-color)] bg-[var(--bg-secondary)]/50 font-mono font-bold text-xs text-[var(--text-main)] focus:outline-none focus:border-[var(--text-main)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 block mb-0.5">
+                        {isAr ? 'سعر التكلفة (ج.م)' : 'Cost Price'}
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        dir="ltr"
+                        lang="en"
+                        value={item.costPrice && item.costPrice > 0 ? String(item.costPrice) : ''}
+                        onChange={(e) => {
+                          const v = parseFloat(normalizeVariantNumInput(e.target.value));
+                          onUpdateItem(itemKey, { costPrice: !isNaN(v) && v > 0 ? v : null });
+                        }}
+                        placeholder={baseCostDisplay > 0 ? `${baseCostDisplay}` : isAr ? 'التكلفة' : 'Cost'}
+                        className="w-full h-8 px-2 rounded-xs border border-emerald-500/40 bg-[var(--bg-secondary)]/50 font-mono font-bold text-xs text-[var(--text-main)] focus:outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {showDetails && onUpdateDetails && (
                   <input
@@ -2303,7 +2407,13 @@ function ProductFormInner() {
                   items={colors}
                   onAdd={(item) => setColors((prev) => [...prev, item])}
                   onRemove={(id) => setColors((prev) => prev.filter((x, i) => (x.id || String(i)) !== id))}
+                  onUpdateItem={(id, patch) =>
+                    setColors((prev) =>
+                      prev.map((x, i) => ((x.id || String(i)) === id ? { ...x, ...patch } : x))
+                    )
+                  }
                   basePriceDisplay={finalSalePrice}
+                  baseCostDisplay={numCost}
                   isAr={isAr}
                 />
               )}
@@ -2316,7 +2426,13 @@ function ProductFormInner() {
                   items={sizes}
                   onAdd={(item) => setSizes((prev) => [...prev, item])}
                   onRemove={(id) => setSizes((prev) => prev.filter((x, i) => (x.id || String(i)) !== id))}
+                  onUpdateItem={(id, patch) =>
+                    setSizes((prev) =>
+                      prev.map((x, i) => ((x.id || String(i)) === id ? { ...x, ...patch } : x))
+                    )
+                  }
                   basePriceDisplay={finalSalePrice}
+                  baseCostDisplay={numCost}
                   isAr={isAr}
                 />
               )}
@@ -2329,6 +2445,11 @@ function ProductFormInner() {
                   items={materials}
                   onAdd={(item) => setMaterials((prev) => [...prev, item])}
                   onRemove={(id) => setMaterials((prev) => prev.filter((x, i) => (x.id || String(i)) !== id))}
+                  onUpdateItem={(id, patch) =>
+                    setMaterials((prev) =>
+                      prev.map((x, i) => ((x.id || String(i)) === id ? { ...x, ...patch } : x))
+                    )
+                  }
                   onUpdateDetails={(id, newDetails) =>
                     setMaterials((prev) =>
                       prev.map((x, i) =>
@@ -2343,6 +2464,7 @@ function ProductFormInner() {
                       : 'e.g. Gold-plated tarnish-free / waterproof & rust-resistant...'
                   }
                   basePriceDisplay={finalSalePrice}
+                  baseCostDisplay={numCost}
                   isAr={isAr}
                 />
               )}
@@ -2355,7 +2477,13 @@ function ProductFormInner() {
                   items={shapes}
                   onAdd={(item) => setShapes((prev) => [...prev, item])}
                   onRemove={(id) => setShapes((prev) => prev.filter((x, i) => (x.id || String(i)) !== id))}
+                  onUpdateItem={(id, patch) =>
+                    setShapes((prev) =>
+                      prev.map((x, i) => ((x.id || String(i)) === id ? { ...x, ...patch } : x))
+                    )
+                  }
                   basePriceDisplay={finalSalePrice}
+                  baseCostDisplay={numCost}
                   isAr={isAr}
                 />
               )}
@@ -2368,7 +2496,13 @@ function ProductFormInner() {
                   items={customOptions}
                   onAdd={(item) => setCustomOptions((prev) => [...prev, item])}
                   onRemove={(id) => setCustomOptions((prev) => prev.filter((x, i) => (x.id || String(i)) !== id))}
+                  onUpdateItem={(id, patch) =>
+                    setCustomOptions((prev) =>
+                      prev.map((x, i) => ((x.id || String(i)) === id ? { ...x, ...patch } : x))
+                    )
+                  }
                   basePriceDisplay={finalSalePrice}
+                  baseCostDisplay={numCost}
                   customTitle={customOptionsLabel}
                   onCustomTitleChange={setCustomOptionsLabel}
                   isAr={isAr}

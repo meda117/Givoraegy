@@ -196,6 +196,7 @@ export interface ProductVariationItem {
   id?: string;
   name: string;
   price?: number | null;
+  costPrice?: number | null;
   imageUrl?: string;
   fileId?: string;
   details?: string;

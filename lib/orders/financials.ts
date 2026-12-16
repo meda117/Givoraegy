@@ -63,22 +63,83 @@ export function isRevenueEligibleOrder(status?: string | null): boolean {
   return s !== 'cancelled' && s !== 'returned';
 }
 
+function normalizeKeyPart(val?: unknown): string {
+  return String(val ?? '').trim().toLowerCase();
+}
+
 export function buildProductCostMap(products: Array<Record<string, any>>): Record<string, number> {
   const map: Record<string, number> = {};
+  const variantGroups: Array<{ prop: string; groupKey: string }> = [
+    { prop: 'colors', groupKey: 'color' },
+    { prop: 'sizes', groupKey: 'size' },
+    { prop: 'materials', groupKey: 'material' },
+    { prop: 'shapes', groupKey: 'shape' },
+    { prop: 'customOptions', groupKey: 'custom' },
+  ];
+
   for (const p of products || []) {
-    const cost = Number(p?.costPrice);
-    if (!Number.isFinite(cost) || cost <= 0) continue;
-    if (p.id) map[String(p.id)] = cost;
-    const slugAr = typeof p.slug === 'object' ? p.slug?.ar : p.slug;
-    const slugEn = typeof p.slug === 'object' ? p.slug?.en : p.slug;
-    const nameAr = typeof p.name === 'object' ? p.name?.ar : p.name;
-    const nameEn = typeof p.name === 'object' ? p.name?.en : p.name;
-    if (slugAr) map[`slug:${String(slugAr).trim().toLowerCase()}`] = cost;
-    if (slugEn) map[`slug:${String(slugEn).trim().toLowerCase()}`] = cost;
-    if (nameAr) map[`name:${String(nameAr).trim().toLowerCase()}`] = cost;
-    if (nameEn) map[`name:${String(nameEn).trim().toLowerCase()}`] = cost;
+    const prodKeys: string[] = [];
+    if (p?.id) prodKeys.push(String(p.id).trim());
+    const slugAr = typeof p?.slug === 'object' ? p.slug?.ar : p?.slug;
+    const slugEn = typeof p?.slug === 'object' ? p.slug?.en : p?.slug;
+    const nameAr = typeof p?.name === 'object' ? p.name?.ar : p?.name;
+    const nameEn = typeof p?.name === 'object' ? p.name?.en : p?.name;
+    if (slugAr) prodKeys.push(`slug:${normalizeKeyPart(slugAr)}`);
+    if (slugEn) prodKeys.push(`slug:${normalizeKeyPart(slugEn)}`);
+    if (nameAr) prodKeys.push(`name:${normalizeKeyPart(nameAr)}`);
+    if (nameEn) prodKeys.push(`name:${normalizeKeyPart(nameEn)}`);
+
+    // 1. Base product costPrice
+    const baseCost = Number(p?.costPrice);
+    if (Number.isFinite(baseCost) && baseCost > 0) {
+      for (const pk of prodKeys) {
+        map[pk] = baseCost;
+      }
+    }
+
+    // 2. Per-option costPrice (Colors, Sizes, Materials, Shapes, Custom Options)
+    for (const { prop, groupKey } of variantGroups) {
+      const arr = p?.[prop];
+      if (!Array.isArray(arr)) continue;
+      for (const opt of arr) {
+        const optCost = Number(opt?.costPrice);
+        const optName = normalizeKeyPart(opt?.name);
+        if (!optName || !Number.isFinite(optCost) || optCost <= 0) continue;
+        for (const pk of prodKeys) {
+          map[`${pk}::${groupKey}::${optName}`] = optCost;
+          if (!map[`${pk}::opt::${optName}`]) {
+            map[`${pk}::opt::${optName}`] = optCost;
+          }
+        }
+      }
+    }
   }
   return map;
+}
+
+export function extractOrderItemOptionLabel(item: Record<string, any>): string {
+  const snap = item?.customizationSnapshot || item?.customizationData || item?.customization || {};
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  const pushVal = (v?: unknown) => {
+    const s = String(v ?? '').trim();
+    if (!s) return;
+    const lc = s.toLowerCase();
+    if (!seen.has(lc)) {
+      seen.add(lc);
+      parts.push(s);
+    }
+  };
+  pushVal(snap.selectedColor);
+  pushVal(snap.selectedSize);
+  pushVal(snap.selectedMaterial);
+  pushVal(snap.selectedShape);
+  if (snap.selectedAttributes && typeof snap.selectedAttributes === 'object') {
+    for (const v of Object.values(snap.selectedAttributes)) {
+      pushVal(v);
+    }
+  }
+  return parts.join(' / ');
 }
 
 export function resolveItemUnitCost(
@@ -89,11 +150,17 @@ export function resolveItemUnitCost(
   if (Number.isFinite(directCost) && directCost > 0) return directCost;
 
   if (!productCostMap) return 0;
-  const pid = String(item?.productId || item?.id || '').trim();
-  if (pid && productCostMap[pid] > 0) return productCostMap[pid];
 
-  const slug = String(item?.productSlug || item?.slug || '').trim().toLowerCase();
-  if (slug && productCostMap[`slug:${slug}`] > 0) return productCostMap[`slug:${slug}`];
+  // Candidate product identifier keys in priority order
+  const prodKeys: string[] = [];
+  const pid = String(item?.productId || item?.id || '').trim();
+  if (pid) prodKeys.push(pid);
+
+  const rawSlug =
+    typeof item?.productSlug === 'object'
+      ? item.productSlug?.ar || item.productSlug?.en
+      : item?.productSlug || item?.slug || '';
+  if (rawSlug) prodKeys.push(`slug:${normalizeKeyPart(rawSlug)}`);
 
   const nameAr =
     typeof item?.productName === 'object'
@@ -107,12 +174,45 @@ export function resolveItemUnitCost(
       : typeof item?.name === 'object'
       ? item.name?.en
       : '';
-  if (nameAr && productCostMap[`name:${String(nameAr).trim().toLowerCase()}`] > 0) {
-    return productCostMap[`name:${String(nameAr).trim().toLowerCase()}`];
+  if (nameAr) prodKeys.push(`name:${normalizeKeyPart(nameAr)}`);
+  if (nameEn) prodKeys.push(`name:${normalizeKeyPart(nameEn)}`);
+
+  // 1. Check option-specific costPrice first (matches storefront selling-price priority:
+  //    color -> size -> material -> shape -> custom / selectedAttributes)
+  const snap = item?.customizationSnapshot || item?.customizationData || item?.customization || {};
+  const specificChecks: Array<{ groupKey: string; value: string }> = [];
+  if (snap.selectedColor) specificChecks.push({ groupKey: 'color', value: normalizeKeyPart(snap.selectedColor) });
+  if (snap.selectedSize) specificChecks.push({ groupKey: 'size', value: normalizeKeyPart(snap.selectedSize) });
+  if (snap.selectedMaterial) specificChecks.push({ groupKey: 'material', value: normalizeKeyPart(snap.selectedMaterial) });
+  if (snap.selectedShape) specificChecks.push({ groupKey: 'shape', value: normalizeKeyPart(snap.selectedShape) });
+
+  for (const { groupKey, value } of specificChecks) {
+    if (!value) continue;
+    for (const pk of prodKeys) {
+      const hit = productCostMap[`${pk}::${groupKey}::${value}`];
+      if (hit > 0) return hit;
+    }
   }
-  if (nameEn && productCostMap[`name:${String(nameEn).trim().toLowerCase()}`] > 0) {
-    return productCostMap[`name:${String(nameEn).trim().toLowerCase()}`];
+
+  if (snap.selectedAttributes && typeof snap.selectedAttributes === 'object') {
+    for (const rawVal of Object.values(snap.selectedAttributes)) {
+      const val = normalizeKeyPart(rawVal);
+      if (!val) continue;
+      for (const pk of prodKeys) {
+        const customHit = productCostMap[`${pk}::custom::${val}`];
+        if (customHit > 0) return customHit;
+        const anyHit = productCostMap[`${pk}::opt::${val}`];
+        if (anyHit > 0) return anyHit;
+      }
+    }
   }
+
+  // 2. Fallback to base product costPrice
+  for (const pk of prodKeys) {
+    const baseHit = productCostMap[pk];
+    if (baseHit > 0) return baseHit;
+  }
+
   return 0;
 }
 

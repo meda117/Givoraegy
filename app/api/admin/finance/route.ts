@@ -14,7 +14,9 @@ import { getCairoDateString } from '@/lib/analytics/sources';
 import {
   buildProductCostMap,
   computeOrderFinancials,
+  extractOrderItemOptionLabel,
   isRevenueEligibleOrder,
+  resolveItemUnitCost,
   roundMoney,
 } from '@/lib/orders/financials';
 import {
@@ -237,13 +239,30 @@ export async function GET(req: NextRequest) {
 
     const allTimeBucket = createEmptyAuditBucket('all');
 
+    interface SoldItemBreakdownRow {
+      key: string;
+      nameAr: string;
+      nameEn: string;
+      optionLabel: string;
+      quantity: number;
+      totalSell: number;
+      totalCost: number;
+      totalProfit: number;
+      avgUnitSell: number;
+      avgUnitCost: number;
+      missingCost: boolean;
+    }
+    const selectedMonthSoldMap = new Map<string, SoldItemBreakdownRow>();
+
     for (const ord of rawOrders) {
       if (!isRevenueEligibleOrder(ord?.status)) continue;
       const fin = computeOrderFinancials(ord, productCostMap);
       const mk = resolveOrderMonth(ord?.createdAt);
-      const itemsSold = Array.isArray(ord?.items)
-        ? ord.items.reduce((sum: number, it: any) => sum + Math.max(1, Number(it?.quantity) || 1), 0)
-        : 0;
+      const ordItems = Array.isArray(ord?.items) ? ord.items : [];
+      const itemsSold = ordItems.reduce(
+        (sum: number, it: any) => sum + Math.max(1, Number(it?.quantity) || 1),
+        0
+      );
 
       const applyOrder = (b: MonthlyAuditBucket) => {
         b.ordersCount += 1;
@@ -257,7 +276,78 @@ export async function GET(req: NextRequest) {
       if (isValidMonthKey(mk)) {
         applyOrder(getBucket(mk));
       }
+
+      // Build detailed product + option sales/cost/profit table for selectedMonth
+      if (mk === selectedMonth) {
+        const discountRatio =
+          fin.subtotal > 0 && fin.discountAmount > 0
+            ? Math.max(0, (fin.subtotal - fin.discountAmount) / fin.subtotal)
+            : 1;
+
+        for (const it of ordItems) {
+          const qty = Math.max(1, Number(it?.quantity) || 1);
+          const unitSellRaw =
+            (Number(it?.unitPrice ?? it?.price) || 0) + (Number(it?.customizationPrice) || 0);
+          const lineSell = unitSellRaw * qty * discountRatio;
+          const unitCost = resolveItemUnitCost(it, productCostMap);
+          const lineCost = unitCost * qty;
+
+          const nameAr =
+            typeof it?.productName === 'object'
+              ? it.productName?.ar || it.productName?.en || 'منتج'
+              : typeof it?.name === 'object'
+              ? it.name?.ar || it.name?.en || 'منتج'
+              : String(it?.productName || it?.name || 'منتج');
+          const nameEn =
+            typeof it?.productName === 'object'
+              ? it.productName?.en || nameAr
+              : typeof it?.name === 'object'
+              ? it.name?.en || nameAr
+              : nameAr;
+          const optionLabel = extractOrderItemOptionLabel(it);
+          const baseKey = String(it?.productId || nameAr).trim().toLowerCase();
+          const rowKey = optionLabel ? `${baseKey}::${optionLabel.toLowerCase()}` : baseKey;
+
+          let row = selectedMonthSoldMap.get(rowKey);
+          if (!row) {
+            row = {
+              key: rowKey,
+              nameAr,
+              nameEn,
+              optionLabel,
+              quantity: 0,
+              totalSell: 0,
+              totalCost: 0,
+              totalProfit: 0,
+              avgUnitSell: 0,
+              avgUnitCost: 0,
+              missingCost: false,
+            };
+            selectedMonthSoldMap.set(rowKey, row);
+          }
+          row.quantity += qty;
+          row.totalSell += lineSell;
+          row.totalCost += lineCost;
+          if (unitCost <= 0) row.missingCost = true;
+        }
+      }
     }
+
+    const selectedMonthSoldItems: SoldItemBreakdownRow[] = Array.from(selectedMonthSoldMap.values())
+      .map((r) => {
+        const totalSell = roundMoney(r.totalSell);
+        const totalCost = roundMoney(r.totalCost);
+        const totalProfit = roundMoney(totalSell - totalCost);
+        return {
+          ...r,
+          totalSell,
+          totalCost,
+          totalProfit,
+          avgUnitSell: r.quantity > 0 ? roundMoney(totalSell / r.quantity) : 0,
+          avgUnitCost: r.quantity > 0 ? roundMoney(totalCost / r.quantity) : 0,
+        };
+      })
+      .sort((a, b) => b.totalSell - a.totalSell);
 
     for (const entry of entries) {
       applyEntryToBucket(allTimeBucket, entry);
@@ -308,6 +398,7 @@ export async function GET(req: NextRequest) {
         monthlySeries,
         availableMonths,
         selectedMonthEntries,
+        selectedMonthSoldItems,
         allEntries: entries,
         partnersSelectedMonth,
         partnersAllTime,
