@@ -1,6 +1,8 @@
 // ============================================================
 // GIVORA — PREMIUM PRINTABLE SHIPPING WAYBILL (بوليصة شحن احترافية)
 // Prints crisply on A4, A5, and 10x15cm thermal shipping label printers
+// Uses an in-app full-screen overlay so Close & Back buttons work 100%
+// reliably in Android/iOS WebView apps, PWAs, and Desktop browsers.
 // ============================================================
 import type { RealAdminOrder } from './admin-orders-client';
 import { computeOrderFinancials } from '@/lib/orders/financials';
@@ -13,6 +15,9 @@ export interface WaybillStoreInfo {
   contactPhone?: string;
   website?: string;
 }
+
+const OVERLAY_ID = 'givora-waybill-overlay';
+let activeOverlayCleanup: (() => void) | null = null;
 
 function escapeHtml(val?: string | number | null): string {
   return String(val ?? '')
@@ -71,7 +76,7 @@ export function printShippingWaybill(
   storeInfo: WaybillStoreInfo = {},
   locale: Locale = 'ar'
 ) {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
   const isAr = locale === 'ar';
   const cur = isAr ? 'ج.م' : 'EGP';
@@ -84,32 +89,26 @@ export function printShippingWaybill(
     (order.orderNotes || '').includes('إخفاء الأسعار') ||
     (order.orderNotes || '').toLowerCase().includes('hide price');
   const fin = computeOrderFinancials(order);
-  const isPaidFull = fin.remainingAmountDue <= 0 && fin.grandTotal > 0;
-  const paidDeposit = fin.totalTransferred;
+  const grandTotal = fin.grandTotal;
+  const paidPrepaid = fin.totalTransferred;
   const cashToCollect = fin.remainingAmountDue;
+  const isPaidFull = cashToCollect <= 0 && grandTotal > 0;
 
   const totalPieces = order.items.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0);
 
+  // Simplified customer-facing payment label (never reveals shipping vs deposit split)
   const paymentMethodLabel = isPaidFull
     ? isAr
       ? 'مدفوع بالكامل مسبقاً'
       : 'Fully Prepaid'
+    : paidPrepaid > 0
+    ? isAr
+      ? 'الدفع عند الاستلام (مدفوع جزء مسبقاً)'
+      : 'Cash on Delivery (Partially Prepaid)'
     : order.paymentMethod === 'cash_on_delivery'
-    ? fin.depositPaid && fin.shippingFeePaid
-      ? isAr
-        ? 'كاش عند الاستلام (الشحن محوّل + ديبوزت منتج)'
-        : 'COD (Shipping Paid + Product Deposit)'
-      : fin.depositPaid
-      ? isAr
-        ? 'كاش عند الاستلام (ديبوزت منتج محوّل)'
-        : 'COD (Product Deposit Prepaid)'
-      : fin.shippingFeePaid && fin.shippingAmount > 0
-      ? isAr
-        ? 'كاش عند الاستلام (رسوم الشحن محوّلة مسبقاً)'
-        : 'COD (Shipping Fee Prepaid)'
-      : isAr
-      ? 'الدفع كاش عند الاستلام'
-      : 'Cash on Delivery (COD)'
+    ? isAr
+      ? 'الدفع عند الاستلام'
+      : 'Cash on Delivery'
     : order.paymentMethod === 'instapay'
     ? isAr
       ? 'إنستاباي (InstaPay)'
@@ -194,6 +193,7 @@ export function printShippingWaybill(
 <html lang="${isAr ? 'ar' : 'en'}" dir="${isAr ? 'rtl' : 'ltr'}">
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${isAr ? 'بوليصة شحن' : 'Shipping Waybill'} #${escapeHtml(order.orderNumber)} — ${escapeHtml(storeNameEn)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -208,31 +208,14 @@ export function printShippingWaybill(
       font-family: 'Alexandria', Tahoma, Arial, sans-serif;
       background: #f3f3f3;
       color: #000;
+      padding: 12px 10px 28px;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
     }
-    .toolbar {
-      max-width: 148mm;
-      margin: 14px auto 10px;
-      display: flex;
-      gap: 10px;
-      justify-content: center;
-    }
-    .toolbar button {
-      font-family: inherit;
-      padding: 10px 22px;
-      border-radius: 6px;
-      font-size: 13px;
-      font-weight: 800;
-      cursor: pointer;
-      border: 1.5px solid #000;
-    }
-    .btn-print { background: #000; color: #fff; }
-    .btn-close { background: #fff; color: #000; }
     .waybill {
       width: 100%;
       max-width: 148mm;
-      margin: 0 auto 20px;
+      margin: 0 auto;
       background: #fff;
       border: 2.5px solid #000;
       border-radius: 6px;
@@ -360,41 +343,75 @@ export function printShippingWaybill(
       line-height: 1.6;
       color: #222;
     }
-    .cod-banner {
-      padding: 12px 18px;
+    .payment-summary {
+      padding: 12px 16px;
       border-bottom: 2px solid #000;
       display: flex;
-      align-items: center;
+      align-items: stretch;
       justify-content: space-between;
       gap: 12px;
       background: ${cashToCollect > 0 ? '#fff' : '#f4f4f4'};
     }
-    .cod-left {
-      font-size: 11.5px;
+    .payment-lines {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 6px;
+    }
+    .pay-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 5px 10px;
+      border: 1px solid #d4d4d4;
+      border-radius: 4px;
+      background: #fafafa;
+      font-size: 12px;
+    }
+    .pay-row-label {
       font-weight: 700;
-      line-height: 1.5;
+      color: #222;
+    }
+    .pay-row-val {
+      font-weight: 900;
+      font-family: 'Courier New', monospace;
+      font-size: 13.5px;
+      color: #000;
+      white-space: nowrap;
     }
     .cod-amount-box {
       border: 2.5px solid #000;
       background: #000;
       color: #fff;
-      padding: 8px 16px;
+      padding: 10px 14px;
       border-radius: 4px;
       text-align: center;
-      min-width: 150px;
+      min-width: 175px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
     }
     .cod-amount-label {
-      font-size: 9.5px;
-      font-weight: 700;
-      color: #ddd;
+      font-size: 10px;
+      font-weight: 800;
+      color: #e5e5e5;
+      line-height: 1.4;
       display: block;
     }
     .cod-amount-num {
-      font-size: 20px;
+      font-size: 21px;
       font-weight: 900;
       font-family: 'Courier New', monospace;
       display: block;
-      margin-top: 2px;
+      margin-top: 4px;
+    }
+    .cod-paid-note {
+      font-size: 9.5px;
+      color: #d4d4d4;
+      margin-top: 4px;
+      font-weight: 700;
     }
     .items-section {
       padding: 12px 16px;
@@ -460,19 +477,36 @@ export function printShippingWaybill(
       margin-top: 18px;
       border-bottom: 1px dashed #444;
     }
+    @media screen and (max-width: 520px) {
+      .grid-2 {
+        grid-template-columns: 1fr;
+      }
+      .cell + .cell {
+        border-right: none;
+        border-left: none;
+        border-top: 1.5px solid #000;
+      }
+      .payment-summary {
+        flex-direction: column;
+      }
+      .cod-amount-box {
+        min-width: 100%;
+      }
+      .wb-header {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .wb-badge {
+        text-align: ${isAr ? 'right' : 'left'};
+      }
+    }
     @media print {
-      body { background: #fff; }
-      .toolbar { display: none !important; }
+      body { background: #fff; padding: 0; }
       .waybill { margin: 0; border-width: 2px; max-width: 100%; }
     }
   </style>
 </head>
 <body>
-  <div class="toolbar">
-    <button class="btn-print" onclick="window.print()">${isAr ? 'طباعة بوليصة الشحن الآن' : 'Print Shipping Waybill'}</button>
-    <button class="btn-close" onclick="window.close()">${isAr ? 'إغلاق' : 'Close'}</button>
-  </div>
-
   <div class="waybill">
     <!-- Top Luxury Brand Header -->
     <div class="wb-header">
@@ -536,37 +570,26 @@ export function printShippingWaybill(
       </div>
     </div>
 
-    <!-- COD Collection Box -->
-    <div class="cod-banner">
-      <div class="cod-left">
-        ${
-          cashToCollect === 0
-            ? `<div style="font-size:13px;font-weight:900;">${isAr ? 'الشحنة مدفوعة بالكامل مسبقاً' : 'Shipment Fully Prepaid'}</div>
-               <div style="color:#444;">${isAr ? 'لا يتم تحصيل أي مبالغ نقدية من العميل عند التسليم.' : 'Do not collect any cash from the customer upon delivery.'}</div>`
-            : `<div style="font-size:12.5px;font-weight:900;">${isAr ? 'تحصيل كاش عند الاستلام (COD)' : 'Cash on Delivery (COD)'}</div>
-               <div style="color:#222;margin-top:2px;">${
-                 isAr
-                   ? `المنتجات: ${fin.productSales.toLocaleString('en-US')} ج.م${fin.discountAmount > 0 ? ` (بعد خصم ${fin.discountAmount.toLocaleString('en-US')} ج.م)` : ''}${fin.depositAmount > 0 ? ` − ديبوزت محوّل ${fin.depositAmount.toLocaleString('en-US')} ج.م = متبقي منتج ${fin.remainingProductDue.toLocaleString('en-US')} ج.م` : ''}`
-                   : `Products: ${fin.productSales.toLocaleString('en-US')} EGP${fin.discountAmount > 0 ? ` (after ${fin.discountAmount.toLocaleString('en-US')} EGP discount)` : ''}${fin.depositAmount > 0 ? ` − deposit ${fin.depositAmount.toLocaleString('en-US')} EGP = product due ${fin.remainingProductDue.toLocaleString('en-US')} EGP` : ''}`
-               }</div>
-               <div style="color:#333;margin-top:2px;">${
-                 isAr
-                   ? fin.shippingAmount <= 0
-                     ? 'الشحن: مجاني (0 ج.م)'
-                     : fin.shippingFeePaid
-                     ? `الشحن (${fin.shippingAmount.toLocaleString('en-US')} ج.م): محوّل مسبقاً ✓ (لا يُحصّل من العميل)`
-                     : `الشحن (${fin.shippingAmount.toLocaleString('en-US')} ج.م): غير محوّل — يُحصّل عند الاستلام`
-                   : fin.shippingAmount <= 0
-                   ? 'Shipping: Free (0 EGP)'
-                   : fin.shippingFeePaid
-                   ? `Shipping (${fin.shippingAmount.toLocaleString('en-US')} EGP): Prepaid ✓`
-                   : `Shipping (${fin.shippingAmount.toLocaleString('en-US')} EGP): Collect on delivery`
-               }</div>`
-        }
+    <!-- Simplified Customer Payment Summary (Total / Paid in Advance / Due on Delivery) -->
+    <div class="payment-summary">
+      <div class="payment-lines">
+        <div class="pay-row">
+          <span class="pay-row-label">${isAr ? 'الإجمالي' : 'Total'}</span>
+          <span class="pay-row-val">${grandTotal.toLocaleString('en-US')} ${cur}</span>
+        </div>
+        <div class="pay-row">
+          <span class="pay-row-label">${isAr ? 'ما تم دفعه مسبقاً' : 'Paid in Advance'}</span>
+          <span class="pay-row-val">${paidPrepaid.toLocaleString('en-US')} ${cur}</span>
+        </div>
       </div>
       <div class="cod-amount-box">
-        <span class="cod-amount-label">${isAr ? 'المطلوب تحصيله من العميل' : 'AMOUNT TO COLLECT'}</span>
-        <span class="cod-amount-num">${cashToCollect.toLocaleString('en-US')} EGP</span>
+        <span class="cod-amount-label">${isAr ? 'المطلوب دفعه للمندوب عند الاستلام' : 'DUE TO COURIER ON DELIVERY'}</span>
+        <span class="cod-amount-num">${cashToCollect.toLocaleString('en-US')} ${cur}</span>
+        ${
+          cashToCollect === 0
+            ? `<span class="cod-paid-note">${isAr ? 'مدفوع بالكامل — لا يُحصّل أي مبلغ' : 'Fully Prepaid — Do Not Collect'}</span>`
+            : ''
+        }
       </div>
     </div>
 
@@ -619,25 +642,214 @@ export function printShippingWaybill(
       </div>
     </div>
   </div>
-
-  <script>
-    window.addEventListener('load', function() {
-      setTimeout(function() { window.print(); }, 350);
-    });
-  </script>
 </body>
 </html>`;
 
-  const printWin = window.open('', '_blank', 'width=860,height=960');
-  if (!printWin) {
-    alert(
-      isAr
-        ? 'المتصفح منع فتح نافذة الطباعة (Pop-up). اسمح بالنوافذ المنبثقة لهذا الموقع وجرب تاني.'
-        : 'Browser blocked the print pop-up window. Please allow pop-ups for this site and try again.'
-    );
-    return;
+  // Cleanly close any previously open waybill overlay first
+  if (activeOverlayCleanup) {
+    activeOverlayCleanup();
+    activeOverlayCleanup = null;
   }
-  printWin.document.open();
-  printWin.document.write(html);
-  printWin.document.close();
+  const existing = document.getElementById(OVERLAY_ID);
+  if (existing) {
+    existing.remove();
+  }
+
+  const prevOverflow = document.body.style.overflow;
+  document.body.style.overflow = 'hidden';
+
+  const overlay = document.createElement('div');
+  overlay.id = OVERLAY_ID;
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.dir = isAr ? 'rtl' : 'ltr';
+  overlay.style.cssText = [
+    'position:fixed',
+    'inset:0',
+    'z-index:2147483000',
+    'background:rgba(9,9,11,0.88)',
+    'display:flex',
+    'flex-direction:column',
+    'width:100%',
+    'height:100%',
+    'font-family:Alexandria,Tahoma,Arial,sans-serif',
+  ].join(';');
+
+  // Top sticky action bar (native DOM -> Close button ALWAYS works in Android/iOS WebViews & Web)
+  const toolbar = document.createElement('div');
+  toolbar.style.cssText = [
+    'flex-shrink:0',
+    'background:#09090b',
+    'color:#ffffff',
+    'border-bottom:1px solid rgba(255,255,255,0.14)',
+    'padding:max(12px, env(safe-area-inset-top)) 14px 12px 14px',
+    'display:flex',
+    'align-items:center',
+    'justify-content:space-between',
+    'gap:10px',
+    'flex-wrap:wrap',
+  ].join(';');
+
+  const titleEl = document.createElement('div');
+  titleEl.style.cssText = 'font-size:13px;font-weight:800;letter-spacing:0.01em;color:#fff;';
+  titleEl.textContent = isAr
+    ? `بوليصة شحن #${order.orderNumber}`
+    : `Shipping Waybill #${order.orderNumber}`;
+
+  const actionsEl = document.createElement('div');
+  actionsEl.style.cssText = 'display:flex;align-items:center;gap:8px;';
+
+  const printBtn = document.createElement('button');
+  printBtn.type = 'button';
+  printBtn.textContent = isAr ? 'طباعة البوليصة' : 'Print Waybill';
+  printBtn.style.cssText = [
+    'height:40px',
+    'padding:0 16px',
+    'border-radius:6px',
+    'border:1.5px solid #ffffff',
+    'background:#ffffff',
+    'color:#000000',
+    'font-family:inherit',
+    'font-size:13px',
+    'font-weight:800',
+    'cursor:pointer',
+    'touch-action:manipulation',
+  ].join(';');
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.textContent = isAr ? 'إغلاق ✕' : 'Close ✕';
+  closeBtn.style.cssText = [
+    'height:40px',
+    'padding:0 16px',
+    'border-radius:6px',
+    'border:1.5px solid rgba(255,255,255,0.35)',
+    'background:#dc2626',
+    'color:#ffffff',
+    'font-family:inherit',
+    'font-size:13px',
+    'font-weight:800',
+    'cursor:pointer',
+    'touch-action:manipulation',
+  ].join(';');
+
+  actionsEl.appendChild(printBtn);
+  actionsEl.appendChild(closeBtn);
+  toolbar.appendChild(titleEl);
+  toolbar.appendChild(actionsEl);
+
+  // Isolated iframe container
+  const frameWrap = document.createElement('div');
+  frameWrap.style.cssText = [
+    'flex:1',
+    'min-height:0',
+    'width:100%',
+    'background:#f3f3f3',
+    'overflow:hidden',
+    'position:relative',
+  ].join(';');
+
+  const iframe = document.createElement('iframe');
+  iframe.title = isAr
+    ? `بوليصة شحن #${order.orderNumber}`
+    : `Shipping Waybill #${order.orderNumber}`;
+  iframe.style.cssText = 'width:100%;height:100%;border:0;display:block;background:#f3f3f3;';
+  iframe.srcdoc = html;
+
+  frameWrap.appendChild(iframe);
+  overlay.appendChild(toolbar);
+  overlay.appendChild(frameWrap);
+  document.body.appendChild(overlay);
+
+  let closed = false;
+  let pushedHistory = false;
+
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    if (activeOverlayCleanup === cleanup) {
+      activeOverlayCleanup = null;
+    }
+    window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('popstate', onPopState);
+    document.body.style.overflow = prevOverflow;
+    overlay.remove();
+  };
+  activeOverlayCleanup = cleanup;
+
+  const closeOverlay = () => {
+    if (closed) return;
+    const shouldPop = pushedHistory && Boolean(window.history.state?.givoraWaybillOverlay);
+    cleanup();
+    if (shouldPop) {
+      try {
+        window.history.back();
+      } catch {
+        // ignore history error
+      }
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeOverlay();
+    }
+  };
+
+  const onPopState = () => {
+    // Hardware/gesture Android Back button closes the waybill cleanly
+    cleanup();
+  };
+
+  try {
+    window.history.pushState({ ...(window.history.state || {}), givoraWaybillOverlay: true }, '');
+    pushedHistory = true;
+  } catch {
+    pushedHistory = false;
+  }
+
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('popstate', onPopState);
+
+  const triggerPrint = () => {
+    try {
+      const win = iframe.contentWindow;
+      if (win) {
+        win.focus();
+        win.print();
+        return;
+      }
+    } catch {
+      // fallback below
+    }
+    try {
+      window.print();
+    } catch {
+      // ignore print unsupported
+    }
+  };
+
+  closeBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    closeOverlay();
+  });
+
+  printBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    triggerPrint();
+  });
+
+  // On desktop browsers only, keep instant print convenience; inside mobile/APK WebView let user preview & tap Print/Close freely
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const isAppOrMobile = /GivoraAdminAndroidApp|GivoraAndroidApp|Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  if (!isAppOrMobile) {
+    iframe.addEventListener('load', () => {
+      setTimeout(() => {
+        if (!closed) triggerPrint();
+      }, 350);
+    });
+  }
 }
