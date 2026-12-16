@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { doc, deleteDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
-import { getAdminSession } from '@/lib/firebase/admin-auth';
+import { getAdminSession, verifyFirebaseIdToken } from '@/lib/firebase/admin-auth';
+import { getGoogleServiceAccessToken } from '@/lib/push/fcm-v1';
 import { normalizeOrderCode, normalizePhoneDigits } from '@/lib/firebase/order-tracking';
 import {
   extractBearerToken,
@@ -29,6 +30,15 @@ async function tryGetAdminDb() {
   }
 }
 
+async function hasAdminAuth(request: NextRequest): Promise<boolean> {
+  const session = await getAdminSession();
+  if (session) return true;
+  const bearer = extractBearerToken(request);
+  if (!bearer) return false;
+  const verified = await verifyFirebaseIdToken(bearer).catch(() => null);
+  return Boolean(verified);
+}
+
 /**
  * GET /api/admin/customers
  * Returns all registered customer profiles merged with push subscription status
@@ -36,8 +46,7 @@ async function tryGetAdminDb() {
  */
 export async function GET(req: NextRequest) {
   try {
-    const session = await getAdminSession();
-    if (!session) {
+    if (!(await hasAdminAuth(req))) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -55,13 +64,15 @@ export async function GET(req: NextRequest) {
         pushDocs = pushSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
       }
     } else {
+      const sa = await getGoogleServiceAccessToken().catch(() => null);
       const idToken = extractBearerToken(req);
-      if (!idToken) {
+      const restToken = sa?.accessToken || idToken;
+      if (!restToken) {
         return NextResponse.json({ customers: [], fallbackToClient: true });
       }
       const [cList, pList] = await Promise.all([
-        restListCollection(COLLECTIONS.CUSTOMERS, idToken).catch(() => []),
-        restListCollection(COLLECTIONS.PUSH_SUBSCRIPTIONS, idToken).catch(() => []),
+        restListCollection(COLLECTIONS.CUSTOMERS, restToken, 500).catch(() => []),
+        restListCollection(COLLECTIONS.PUSH_SUBSCRIPTIONS, restToken, 500).catch(() => []),
       ]);
       customerDocs = cList;
       pushDocs = pList;
@@ -134,8 +145,7 @@ export async function GET(req: NextRequest) {
  */
 export async function DELETE(request: NextRequest) {
   try {
-    const session = await getAdminSession();
-    if (!session) {
+    if (!(await hasAdminAuth(request))) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -155,7 +165,9 @@ export async function DELETE(request: NextRequest) {
     );
 
     const adminDb = await tryGetAdminDb();
+    const sa = !adminDb ? await getGoogleServiceAccessToken().catch(() => null) : null;
     const idToken = extractBearerToken(request);
+    const restToken = sa?.accessToken || idToken;
     let deletedCount = 0;
 
     if (adminDb) {
@@ -204,23 +216,23 @@ export async function DELETE(request: NextRequest) {
           }
         }
       }
-    } else if (idToken) {
+    } else if (restToken) {
       for (const cid of candidateCustomerDocIds) {
-        await restDeleteDoc(COLLECTIONS.CUSTOMERS, cid, idToken).catch(() => {});
+        await restDeleteDoc(COLLECTIONS.CUSTOMERS, cid, restToken).catch(() => {});
         deletedCount++;
       }
       if (uid) {
-        await restDeleteDoc(COLLECTIONS.USERS, uid, idToken).catch(() => {});
+        await restDeleteDoc(COLLECTIONS.USERS, uid, restToken).catch(() => {});
       }
       if (deleteOrders && orderIds.length > 0) {
         for (const o of orderIds) {
           if (o?.id) {
-            await restDeleteDoc(COLLECTIONS.ORDERS, o.id, idToken).catch(() => {});
+            await restDeleteDoc(COLLECTIONS.ORDERS, o.id, restToken).catch(() => {});
             deletedCount++;
           }
           if (o?.orderNumber) {
             const code = normalizeOrderCode(o.orderNumber);
-            await restDeleteDoc(COLLECTIONS.ORDER_TRACKING, code, idToken).catch(() => {});
+            await restDeleteDoc(COLLECTIONS.ORDER_TRACKING, code, restToken).catch(() => {});
           }
         }
       }

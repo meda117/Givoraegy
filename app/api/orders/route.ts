@@ -3,7 +3,7 @@ import { generateOrderNumber } from '@/lib/utils';
 import { doc, setDoc, collection, getDocs, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { COLLECTIONS } from '@/lib/firebase/collections';
-import { getAdminSession } from '@/lib/firebase/admin-auth';
+import { getAdminSession, verifyFirebaseIdToken } from '@/lib/firebase/admin-auth';
 import { buildPublicTrackingDoc, normalizeOrderCode } from '@/lib/firebase/order-tracking';
 import { sendLuxuryPushNotification } from '@/lib/push/server';
 import { getGoogleServiceAccessToken } from '@/lib/push/fcm-v1';
@@ -51,9 +51,10 @@ function stripUndefinedDeep<T>(value: T): T {
 
 async function tryGetAdminDb() {
   if (
-    !process.env.FIREBASE_ADMIN_PROJECT_ID ||
-    !process.env.FIREBASE_ADMIN_CLIENT_EMAIL ||
-    !process.env.FIREBASE_ADMIN_PRIVATE_KEY
+    (!process.env.FIREBASE_ADMIN_PROJECT_ID ||
+      !process.env.FIREBASE_ADMIN_CLIENT_EMAIL ||
+      !process.env.FIREBASE_ADMIN_PRIVATE_KEY) &&
+    !process.env.FIREBASE_SERVICE_ACCOUNT_KEY
   ) {
     return null;
   }
@@ -61,9 +62,18 @@ async function tryGetAdminDb() {
     const mod = await import('@/lib/firebase/admin');
     return mod.adminDb;
   } catch (err) {
-    console.warn('Admin SDK unavailable in /api/orders, falling back to client SDK:', err);
+    console.warn('Admin SDK unavailable in /api/orders, falling back to Service Account REST:', err);
     return null;
   }
+}
+
+async function hasAdminAuth(request: NextRequest): Promise<boolean> {
+  const session = await getAdminSession();
+  if (session) return true;
+  const bearer = extractBearerToken(request);
+  if (!bearer) return false;
+  const verified = await verifyFirebaseIdToken(bearer).catch(() => null);
+  return Boolean(verified);
 }
 
 /**
@@ -71,8 +81,7 @@ async function tryGetAdminDb() {
  */
 export async function GET(request: NextRequest) {
   try {
-    const session = await getAdminSession();
-    if (!session) {
+    if (!(await hasAdminAuth(request))) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -83,11 +92,13 @@ export async function GET(request: NextRequest) {
       const snap = await adminDb.collection(COLLECTIONS.ORDERS).get();
       orders = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     } else {
+      const sa = await getGoogleServiceAccessToken().catch(() => null);
       const idToken = extractBearerToken(request);
-      if (idToken) {
-        orders = await restListCollection(COLLECTIONS.ORDERS, idToken);
+      const restToken = sa?.accessToken || idToken;
+      if (restToken) {
+        orders = await restListCollection(COLLECTIONS.ORDERS, restToken, 500);
       } else {
-        // Without Admin SDK or Bearer token, return empty so client smoothly uses adminClientDb without a noisy 500 error
+        // Without Admin SDK, Service Account, or Bearer token, let client fallback cleanly
         return NextResponse.json({ success: true, orders: [], fallbackToClient: true });
       }
     }
@@ -580,8 +591,7 @@ export async function POST(request: NextRequest) {
  */
 export async function PATCH(request: NextRequest) {
   try {
-    const session = await getAdminSession();
-    if (!session) {
+    if (!(await hasAdminAuth(request))) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -600,10 +610,10 @@ export async function PATCH(request: NextRequest) {
 
     const adminDb = await tryGetAdminDb();
     const idToken = extractBearerToken(request);
-    const saToken = !adminDb && !idToken
+    const saToken = !adminDb
       ? (await getGoogleServiceAccessToken().catch(() => null))?.accessToken
       : undefined;
-    const restToken = idToken || saToken;
+    const restToken = saToken || idToken;
     let trackingSynced = false;
 
     if (adminDb) {
@@ -766,8 +776,7 @@ export async function PATCH(request: NextRequest) {
  */
 export async function DELETE(request: NextRequest) {
   try {
-    const session = await getAdminSession();
-    if (!session) {
+    if (!(await hasAdminAuth(request))) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -781,6 +790,10 @@ export async function DELETE(request: NextRequest) {
 
     const adminDb = await tryGetAdminDb();
     const idToken = extractBearerToken(request);
+    const saToken = !adminDb
+      ? (await getGoogleServiceAccessToken().catch(() => null))?.accessToken
+      : undefined;
+    const restToken = saToken || idToken;
     if (adminDb) {
       if (!orderNumber) {
         try {
@@ -797,15 +810,15 @@ export async function DELETE(request: NextRequest) {
         const code = normalizeOrderCode(orderNumber);
         await adminDb.collection(COLLECTIONS.ORDER_TRACKING).doc(code).delete().catch(() => {});
       }
-    } else if (idToken) {
+    } else if (restToken) {
       if (!orderNumber) {
-        const existing = await restGetDoc(COLLECTIONS.ORDERS, orderId, idToken).catch(() => null);
+        const existing = await restGetDoc(COLLECTIONS.ORDERS, orderId, restToken).catch(() => null);
         if (existing?.orderNumber) orderNumber = existing.orderNumber;
       }
-      await restDeleteDoc(COLLECTIONS.ORDERS, orderId, idToken);
+      await restDeleteDoc(COLLECTIONS.ORDERS, orderId, restToken);
       if (orderNumber) {
         const code = normalizeOrderCode(orderNumber);
-        await restDeleteDoc(COLLECTIONS.ORDER_TRACKING, code, idToken).catch(() => {});
+        await restDeleteDoc(COLLECTIONS.ORDER_TRACKING, code, restToken).catch(() => {});
       }
     } else {
       await deleteDoc(doc(db, COLLECTIONS.ORDERS, orderId));
